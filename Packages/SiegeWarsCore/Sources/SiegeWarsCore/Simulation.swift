@@ -1,0 +1,685 @@
+import Foundation
+
+enum Simulation {
+    static func advance(_ state: inout GameState, delta: Double) {
+        guard delta > 0 else { return }
+        guard state.phase == .playing || state.phase == .mapSelect else { return }
+        if !state.mapLocked { return }
+
+        var remaining = delta
+        while remaining > 0.0001 {
+            let step: Double
+            if remaining > 600 {
+                step = 5
+            } else if remaining > 60 {
+                step = 2
+            } else {
+                step = min(1.0, remaining)
+            }
+            tick(&state, dt: min(step, remaining))
+            remaining -= min(step, remaining)
+        }
+    }
+
+    static func tick(_ state: inout GameState, dt: Double) {
+        state.tick += 1
+        state.gameTime += dt
+        consumeFood(&state, dt: dt)
+        growPopulation(&state, dt: dt)
+        assignWorkers(&state)
+        assignDonkeys(&state)
+        runProduction(&state, dt: dt)
+        enqueueHauls(&state)
+        assignCarriers(&state)
+        moveCarriers(&state, dt: dt)
+        runConstruction(&state, dt: dt)
+        runTraining(&state, dt: dt)
+        maybeProduceDonkeysNeed(&state)
+        TutorialLogic.refresh(&state)
+    }
+
+    static func consumeFood(_ state: inout GameState, dt: Double) {
+        state.foodTimer += dt
+        while state.foodTimer >= Catalog.foodIntervalSeconds {
+            state.foodTimer -= Catalog.foodIntervalSeconds
+            for i in state.people.indices {
+                if eatOneMeal(&state) {
+                    state.people[i].missedMeals = 0
+                } else {
+                    state.people[i].missedMeals += 1
+                }
+            }
+            for _ in state.soldiers {
+                if !eatOneMeal(&state) {
+                    break
+                }
+            }
+        }
+    }
+
+    static func hasFood(_ state: GameState) -> Bool {
+        state.castleStorage.amount(of: .bread) + state.castleStorage.amount(of: .meat) + state.castleStorage.amount(of: .fish) > 0
+    }
+
+    static func eatOneMeal(_ state: inout GameState) -> Bool {
+        for good in [Good.bread, .meat, .fish] {
+            if state.castleStorage.remove(good, 1) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func growPopulation(_ state: inout GameState, dt: Double) {
+        if state.people.count >= state.civilianCap { return }
+        if !hasFood(state) { return }
+
+        for building in state.buildings where building.isOperational && Catalog.housing(for: building.kind, level: building.level) > 0 {
+            state.houseGrowth[building.id, default: 0] += dt
+            while state.houseGrowth[building.id, default: 0] >= Catalog.houseGrowthSeconds && state.people.count < state.civilianCap {
+                state.houseGrowth[building.id, default: 0] -= Catalog.houseGrowthSeconds
+                spawnPerson(&state)
+            }
+        }
+    }
+
+    static func spawnPerson(_ state: inout GameState) {
+        let origin = bestCastleAccess(state) ?? GridPoint(50, 50)
+        let id = state.allocatePersonID()
+        state.people.append(Person(id: id, x: Double(origin.x), y: Double(origin.y)))
+    }
+
+    static func bestCastleAccess(_ state: GameState) -> GridPoint? {
+        guard let castle = state.castle else { return nil }
+        let mask = state.carrierBlockedMask()
+        let tiles = accessTiles(for: castle, state: state)
+        return tiles.max { reachableCount(from: $0, mask: mask, map: state.map) < reachableCount(from: $1, mask: mask, map: state.map) }
+    }
+
+    static func reachableCount(from start: GridPoint, mask: [Bool], map: GameMap) -> Int {
+        guard map.inBounds(start), !mask[map.index(start)] else { return 0 }
+        var seen: Set<GridPoint> = [start]
+        var queue = [start]
+        var index = 0
+        while index < queue.count && seen.count < 400 {
+            let current = queue[index]
+            index += 1
+            for neighbor in current.neighbors4 {
+                guard map.inBounds(neighbor), !mask[map.index(neighbor)], seen.insert(neighbor).inserted else { continue }
+                queue.append(neighbor)
+            }
+        }
+        return seen.count
+    }
+
+    static func assignWorkers(_ state: inout GameState) {
+        let ordered = state.buildings.sorted { $0.buildOrder < $1.buildOrder }
+        for building in ordered where building.isOperational {
+            let needed = Catalog.workers(for: building.kind, level: building.level)
+            guard needed > 0, let profession = building.definition.profession else { continue }
+            guard let bIndex = state.buildingIndex(id: building.id) else { continue }
+            state.buildings[bIndex].workerIDs.removeAll { id in
+                !state.people.contains { $0.id == id }
+            }
+            while state.buildings[bIndex].workerIDs.count < needed {
+                guard let personIndex = bestIdleWorker(state: state, profession: profession) else { break }
+                let personID = state.people[personIndex].id
+                state.people[personIndex].profession = profession
+                state.people[personIndex].buildingID = building.id
+                state.buildings[bIndex].workerIDs.append(personID)
+            }
+        }
+    }
+
+    static func bestIdleWorker(state: GameState, profession: Profession) -> Int? {
+        let idle = state.people.enumerated().filter { $0.element.isIdleCivilian }
+        return idle.max { lhs, rhs in
+            let l = lhs.element.experience[profession.rawValue, default: 0]
+            let r = rhs.element.experience[profession.rawValue, default: 0]
+            if l == r { return lhs.element.id > rhs.element.id }
+            return l < r
+        }?.offset
+    }
+
+    static func assignDonkeys(_ state: inout GameState) {
+        let carrierIDs = state.people.filter(\.isIdleCivilian).map(\.id)
+        state.assignedDonkeyPersonIDs.removeAll { !carrierIDs.contains($0) }
+        for id in carrierIDs where state.assignedDonkeyPersonIDs.count < state.donkeys {
+            if !state.assignedDonkeyPersonIDs.contains(id) {
+                state.assignedDonkeyPersonIDs.append(id)
+            }
+        }
+        if state.assignedDonkeyPersonIDs.count > state.donkeys {
+            state.assignedDonkeyPersonIDs = Array(state.assignedDonkeyPersonIDs.prefix(state.donkeys))
+        }
+    }
+
+    static func runProduction(_ state: inout GameState, dt: Double) {
+        for i in state.buildings.indices {
+            guard state.buildings[i].isOperational else { continue }
+            let def = state.buildings[i].definition
+            guard !def.recipes.isEmpty else { continue }
+            let workers = state.buildings[i].workerIDs
+            guard !workers.isEmpty else { continue }
+
+            let recipeIndex = min(state.selectedRecipe[state.buildings[i].id, default: state.buildings[i].recipeIndex], def.recipes.count - 1)
+            let recipe = def.recipes[max(0, recipeIndex)]
+            state.buildings[i].recipeIndex = max(0, recipeIndex)
+
+            if recipe.producesDonkey {
+                let carriers = state.people.filter(\.isIdleCivilian).count
+                if state.donkeys >= carriers && carriers > 0 { continue }
+                if carriers == 0 && state.donkeys >= Catalog.startingCivilians { continue }
+            }
+
+            let outputSpace = Catalog.bufferCapacity(base: def.outputBufferBase, level: state.buildings[i].level)
+            if !recipe.outputs.isEmpty && state.buildings[i].outputBuffer.total >= outputSpace {
+                continue
+            }
+            if recipe.outputs.keys.contains(.coins) == false && def.kind != .mint {
+                if warehouseFull(state) && state.buildings[i].outputBuffer.total > 0 && consumersNeed(state, goods: Array(recipe.outputs.keys)).isEmpty {
+                    continue
+                }
+            }
+
+            if !recipe.inputs.isEmpty && !state.buildings[i].inputBuffer.has(recipe.inputs) {
+                continue
+            }
+
+            var speed = 0.0
+            for workerID in workers {
+                if let person = state.people.first(where: { $0.id == workerID }), let profession = def.profession {
+                    let level = person.experienceLevel(for: profession)
+                    speed += Catalog.experienceSpeedMultiplier(level: level) * person.efficiency
+                }
+            }
+            speed *= 1.0 + 0.15 * Double(state.buildings[i].level - 1)
+            if speed <= 0 { continue }
+
+            var cycle = recipe.cycleSeconds
+            if !def.gatherTerrain.isEmpty {
+                let distance = Placement.nearestSourceDistance(building: state.buildings[i], map: state.map)
+                cycle += Double(distance) * 2.0
+            }
+
+            state.buildings[i].productionProgress += (dt * speed) / cycle
+
+            for workerID in workers {
+                if let pIndex = state.people.firstIndex(where: { $0.id == workerID }), let profession = def.profession {
+                    state.people[pIndex].experience[profession.rawValue, default: 0] += dt
+                    animateWorker(&state, personIndex: pIndex, building: state.buildings[i], dt: dt)
+                }
+            }
+
+            if state.buildings[i].productionProgress >= 1 {
+                state.buildings[i].productionProgress -= 1
+                completeCycle(&state, buildingIndex: i, recipe: recipe)
+            }
+        }
+    }
+
+    static func completeCycle(_ state: inout GameState, buildingIndex: Int, recipe: Recipe) {
+        if !recipe.inputs.isEmpty {
+            _ = state.buildings[buildingIndex].inputBuffer.consume(recipe.inputs)
+        }
+        if recipe.producesDonkey {
+            state.donkeys += 1
+            return
+        }
+        if state.buildings[buildingIndex].kind == .forester {
+            plantTree(&state, near: state.buildings[buildingIndex])
+            return
+        }
+        if state.buildings[buildingIndex].kind == .woodcutter {
+            cutNearestTree(&state, near: state.buildings[buildingIndex])
+        }
+        for (good, amount) in recipe.outputs {
+            if good == .coins {
+                state.treasury += amount
+            } else {
+                state.buildings[buildingIndex].outputBuffer.add(good, amount)
+            }
+        }
+    }
+
+    static func cutNearestTree(_ state: inout GameState, near building: Building) {
+        if let best = state.map.nearestPoint(from: building.center, matching: { state.map.hasTree(at: $0) }, candidates: state.map.treePoints()) {
+            state.map.setTree(false, at: best)
+        }
+    }
+
+    static func plantTree(_ state: inout GameState, near building: Building) {
+        var candidates: [GridPoint] = []
+        let origin = building.center
+        for dy in -16...16 {
+            for dx in -16...16 {
+                let point = GridPoint(origin.x + dx, origin.y + dy)
+                guard state.map.inBounds(point) else { continue }
+                if state.map.terrain(at: point) == .plains && state.building(at: point) == nil {
+                    let adjacentForest = point.neighbors8.contains { state.map.inBounds($0) && (state.map.terrain(at: $0) == .forest || state.map.hasTree(at: $0)) }
+                    if adjacentForest || building.center.manhattan(to: point) <= 12 {
+                        candidates.append(point)
+                    }
+                }
+            }
+        }
+        if let chosen = candidates.min(by: { building.center.manhattan(to: $0) < building.center.manhattan(to: $1) }) {
+            state.map.setTree(true, at: chosen)
+        }
+    }
+
+    static func animateWorker(_ state: inout GameState, personIndex: Int, building: Building, dt: Double) {
+        let progress = building.productionProgress
+        let homeX = Double(building.center.x)
+        let homeY = Double(building.center.y)
+        if let source = nearestSourcePoint(building: building, map: state.map) {
+            let t = progress < 0.5 ? progress * 2 : (1 - progress) * 2
+            state.people[personIndex].x = homeX + (Double(source.x) - homeX) * t
+            state.people[personIndex].y = homeY + (Double(source.y) - homeY) * t
+        } else {
+            state.people[personIndex].x = homeX
+            state.people[personIndex].y = homeY
+        }
+        _ = dt
+    }
+
+    static func nearestSourcePoint(building: Building, map: GameMap) -> GridPoint? {
+        let wanted = Catalog.definition(for: building.kind).gatherTerrain
+        guard !wanted.isEmpty else { return nil }
+        let candidates = building.kind == .woodcutter ? map.treePoints() : wanted.flatMap { map.points(of: $0) }
+        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
+    }
+
+    static func warehouseFull(_ state: GameState) -> Bool {
+        state.castleStorage.total >= max(1, state.warehouseCapacity)
+    }
+
+    static func consumersNeed(_ state: GameState, goods: [Good]) -> [Building] {
+        state.buildings.filter { building in
+            guard building.isOperational else { return false }
+            let def = building.definition
+            guard !def.recipes.isEmpty else { return false }
+            let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
+            return goods.contains { recipe.inputs[$0, default: 0] > 0 }
+        }
+    }
+
+    static func enqueueHauls(_ state: inout GameState) {
+        // Construction deliveries
+        for building in state.buildings where building.phase == .constructing || building.phase == .upgrading {
+            if building.deliveredPlanks < building.neededPlanks {
+                enqueueIfNeeded(&state, good: .planks, amount: 1, from: nil, to: building.id, purpose: .construction)
+            }
+            if building.deliveredStone < building.neededStone {
+                enqueueIfNeeded(&state, good: .stone, amount: 1, from: nil, to: building.id, purpose: .construction)
+            }
+        }
+
+        // Building inputs from warehouse or producers
+        for building in state.buildings where building.isOperational {
+            let def = building.definition
+            guard !def.recipes.isEmpty else { continue }
+            let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
+            let cap = Catalog.bufferCapacity(base: max(def.inputBufferBase, 20), level: building.level)
+            for (good, needed) in recipe.inputs {
+                let have = building.inputBuffer.amount(of: good) + pendingIncoming(state, buildingID: building.id, good: good)
+                if have < needed && building.inputBuffer.total < cap {
+                    if let producer = producer(of: good, in: state, excluding: building.id) {
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput)
+                    } else if state.castleStorage.amount(of: good) > 0 {
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput)
+                    }
+                }
+            }
+        }
+
+        // Outputs to consumers or warehouse
+        for building in state.buildings where building.isOperational {
+            for good in Good.warehouseGoods {
+                let amount = building.outputBuffer.amount(of: good)
+                guard amount > 0 else { continue }
+                if let consumer = consumer(of: good, in: state, excluding: building.id) {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput)
+                } else if let granary = state.buildings.first(where: { $0.isOperational && $0.kind == .granary }) {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granary.id, purpose: .warehouse)
+                } else if let castle = state.castle {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castle.id, purpose: .warehouse)
+                }
+            }
+        }
+    }
+
+    static func pendingIncoming(_ state: GameState, buildingID: Int, good: Good) -> Int {
+        state.haulQueue.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
+            + state.carrierTasks.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
+    }
+
+    static func producer(of good: Good, in state: GameState, excluding: Int) -> Building? {
+        state.buildings.first { $0.id != excluding && $0.isOperational && $0.outputBuffer.amount(of: good) > 0 }
+    }
+
+    static func consumer(of good: Good, in state: GameState, excluding: Int) -> Building? {
+        state.buildings.first { building in
+            guard building.id != excluding, building.isOperational else { return false }
+            let def = building.definition
+            guard !def.recipes.isEmpty else { return false }
+            let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
+            let cap = Catalog.bufferCapacity(base: max(def.inputBufferBase, 20), level: building.level)
+            return recipe.inputs[good, default: 0] > 0 && building.inputBuffer.total < cap
+        }
+    }
+
+    static func enqueueIfNeeded(_ state: inout GameState, good: Good, amount: Int, from: Int?, to: Int?, purpose: HaulPurpose) {
+        let exists = state.haulQueue.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
+            || state.carrierTasks.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
+        if exists { return }
+        let id = state.allocateHaulID()
+        state.haulQueue.append(HaulRequest(id: id, good: good, amount: amount, fromBuildingID: from, toBuildingID: to, purpose: purpose, createdTick: state.tick))
+    }
+
+    static func assignCarriers(_ state: inout GameState) {
+        let busy = Set(state.carrierTasks.map(\.personID))
+        var idle = state.people.filter { $0.isIdleCivilian && !busy.contains($0.id) }
+        let mask = state.carrierBlockedMask()
+        var deferred: [HaulRequest] = []
+        while !idle.isEmpty && !state.haulQueue.isEmpty {
+            let request = state.haulQueue.removeFirst()
+            let person = idle.removeFirst()
+            let start = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
+            let walkableStart = nearestWalkable(to: start, mask: mask, map: state.map) ?? start
+            guard let path = pathToBuilding(from: walkableStart, buildingID: request.fromBuildingID ?? state.castle?.id, state: state, mask: mask) else {
+                idle.insert(person, at: 0)
+                deferred.append(request)
+                continue
+            }
+            let hasDonkey = state.assignedDonkeyPersonIDs.contains(person.id)
+            let capacity = hasDonkey ? Catalog.carrierCapacityDonkey : Catalog.carrierCapacityFoot
+            state.carrierTasks.append(
+                CarrierTask(
+                    personID: person.id,
+                    requestID: request.id,
+                    good: request.good,
+                    amount: min(capacity, request.amount),
+                    path: path,
+                    pathIndex: 0,
+                    phase: .toPickup,
+                    fromBuildingID: request.fromBuildingID,
+                    toBuildingID: request.toBuildingID,
+                    purpose: request.purpose,
+                    hasDonkey: hasDonkey,
+                    moveProgress: 0
+                )
+            )
+        }
+        state.haulQueue.append(contentsOf: deferred)
+    }
+
+    static func nearestWalkable(to target: GridPoint, mask: [Bool], map: GameMap) -> GridPoint? {
+        if map.inBounds(target), !mask[map.index(target)] {
+            return target
+        }
+        for radius in 1...10 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(target.x + dx, target.y + dy)
+                    if map.inBounds(point), !mask[map.index(point)] {
+                        return point
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    static func pathToBuilding(from start: GridPoint, buildingID: Int?, state: GameState, mask: [Bool]) -> [GridPoint]? {
+        guard let buildingID, let building = state.building(id: buildingID) else { return nil }
+        let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
+        for tile in tiles.prefix(8) {
+            if let path = Pathfinding.findPath(from: start, to: tile, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+                return path
+            }
+        }
+        return nil
+    }
+
+    static func pickupPoint(for request: HaulRequest, state: GameState) -> GridPoint? {
+        if let from = request.fromBuildingID, let building = state.building(id: from) {
+            return accessTile(for: building, state: state)
+        }
+        if let castle = state.castle {
+            return accessTile(for: castle, state: state)
+        }
+        return nil
+    }
+
+    static func dropoffPoint(for task: CarrierTask, state: GameState) -> GridPoint? {
+        if let to = task.toBuildingID, let building = state.building(id: to) {
+            return accessTile(for: building, state: state)
+        }
+        if let castle = state.castle {
+            return accessTile(for: castle, state: state)
+        }
+        return nil
+    }
+
+    static func accessTile(for building: Building, state: GameState) -> GridPoint? {
+        accessTiles(for: building, state: state).first
+    }
+
+    static func accessTiles(for building: Building, state: GameState) -> [GridPoint] {
+        var candidates: [GridPoint] = []
+        var seen: Set<GridPoint> = []
+        for tile in building.tiles {
+            for neighbor in tile.neighbors4 {
+                if state.map.inBounds(neighbor) && !state.isCarrierBlocked(neighbor) && seen.insert(neighbor).inserted {
+                    candidates.append(neighbor)
+                }
+            }
+            if building.kind == .gate && state.map.inBounds(tile) && seen.insert(tile).inserted {
+                candidates.append(tile)
+            }
+        }
+        return candidates
+    }
+
+    static func moveCarriers(_ state: inout GameState, dt: Double) {
+        for i in state.carrierTasks.indices {
+            let speed = state.carrierTasks[i].hasDonkey ? Catalog.carrierSpeedDonkey : Catalog.carrierSpeedFoot
+            state.carrierTasks[i].moveProgress += speed * dt
+            while state.carrierTasks[i].moveProgress >= 1 && state.carrierTasks[i].pathIndex < state.carrierTasks[i].path.count - 1 {
+                state.carrierTasks[i].moveProgress -= 1
+                state.carrierTasks[i].pathIndex += 1
+            }
+            let task = state.carrierTasks[i]
+            if let personIndex = state.people.firstIndex(where: { $0.id == task.personID }) {
+                let point = task.path[min(task.pathIndex, task.path.count - 1)]
+                state.people[personIndex].x = Double(point.x)
+                state.people[personIndex].y = Double(point.y)
+                state.people[personIndex].experience[Profession.carrier.rawValue, default: 0] += dt
+            }
+        }
+
+        var finished: [Int] = []
+        for i in state.carrierTasks.indices {
+            let task = state.carrierTasks[i]
+            let arrived = task.pathIndex >= max(0, task.path.count - 1)
+            guard arrived else { continue }
+            if task.phase == .toPickup {
+                if pickupCargo(&state, taskIndex: i) {
+                    if let drop = dropoffPoint(for: state.carrierTasks[i], state: state) {
+                        let current = state.carrierTasks[i].path.last ?? drop
+                        let start = Pathfinding.nearestWalkable(to: current, from: current, map: state.map, blocked: { state.isCarrierBlocked($0) }) ?? current
+                        let mask = state.carrierBlockedMask()
+                        if let path = pathToBuilding(from: start, buildingID: state.carrierTasks[i].toBuildingID ?? state.castle?.id, state: state, mask: mask) {
+                            state.carrierTasks[i].path = path
+                            state.carrierTasks[i].pathIndex = 0
+                            state.carrierTasks[i].phase = .toDropoff
+                            state.carrierTasks[i].moveProgress = 0
+                        } else {
+                            if let good = state.carrierTasks[i].good {
+                                state.castleStorage.add(good, state.carrierTasks[i].amount)
+                            }
+                            finished.append(i)
+                        }
+                    } else {
+                        if let good = state.carrierTasks[i].good {
+                            state.castleStorage.add(good, state.carrierTasks[i].amount)
+                        }
+                        finished.append(i)
+                    }
+                } else {
+                    finished.append(i)
+                }
+            } else if task.phase == .toDropoff {
+                dropCargo(&state, taskIndex: i)
+                finished.append(i)
+            }
+        }
+        for index in finished.reversed() {
+            state.carrierTasks.remove(at: index)
+        }
+    }
+
+    static func pickupCargo(_ state: inout GameState, taskIndex: Int) -> Bool {
+        let task = state.carrierTasks[taskIndex]
+        guard let good = task.good else { return false }
+        var taken = 0
+        if task.purpose == .construction || (task.fromBuildingID == state.castle?.id && task.purpose == .buildingInput) {
+            let available = state.castleStorage.amount(of: good)
+            taken = min(task.amount, available)
+            if taken > 0 { _ = state.castleStorage.remove(good, taken) }
+        } else if let from = task.fromBuildingID, let bIndex = state.buildingIndex(id: from) {
+            if state.buildings[bIndex].kind == .castle || state.buildings[bIndex].kind == .granary {
+                let available = state.castleStorage.amount(of: good)
+                taken = min(task.amount, available)
+                if taken > 0 { _ = state.castleStorage.remove(good, taken) }
+            } else {
+                let available = state.buildings[bIndex].outputBuffer.amount(of: good)
+                taken = min(task.amount, available)
+                if taken > 0 { _ = state.buildings[bIndex].outputBuffer.remove(good, taken) }
+            }
+        }
+        if taken <= 0 { return false }
+        state.carrierTasks[taskIndex].amount = taken
+        return true
+    }
+
+    static func dropCargo(_ state: inout GameState, taskIndex: Int) {
+        let task = state.carrierTasks[taskIndex]
+        guard let good = task.good, task.amount > 0 else { return }
+        guard let to = task.toBuildingID, let bIndex = state.buildingIndex(id: to) else {
+            state.castleStorage.add(good, task.amount)
+            return
+        }
+        switch task.purpose {
+        case .construction:
+            if good == .planks {
+                state.buildings[bIndex].deliveredPlanks += task.amount
+            } else if good == .stone {
+                state.buildings[bIndex].deliveredStone += task.amount
+            }
+        case .buildingInput:
+            state.buildings[bIndex].inputBuffer.add(good, task.amount)
+        case .warehouse:
+            if warehouseFull(state) {
+                // bounce back to output if warehouse full
+                if let from = task.fromBuildingID, let fIndex = state.buildingIndex(id: from) {
+                    state.buildings[fIndex].outputBuffer.add(good, task.amount)
+                }
+            } else {
+                let space = max(0, state.warehouseCapacity - state.castleStorage.total)
+                let stored = min(space, task.amount)
+                if stored > 0 {
+                    state.castleStorage.add(good, stored)
+                }
+                if stored < task.amount, let from = task.fromBuildingID, let fIndex = state.buildingIndex(id: from) {
+                    state.buildings[fIndex].outputBuffer.add(good, task.amount - stored)
+                }
+            }
+        }
+    }
+
+    static func runConstruction(_ state: inout GameState, dt: Double) {
+        let builders = max(1, state.idleCivilians.count)
+        for i in state.buildings.indices {
+            switch state.buildings[i].phase {
+            case .constructing, .upgrading:
+                guard state.buildings[i].materialsReady else { continue }
+                let duration = max(1, constructionDuration(state.buildings[i]))
+                let builderFactor = min(3.0, 0.5 + Double(builders) * 0.15)
+                let efficiency = state.people.map(\.efficiency).min() ?? 1
+                state.buildings[i].progress += (dt * builderFactor * efficiency) / duration
+                if state.buildings[i].progress >= 1 {
+                    finishConstruction(&state, index: i)
+                }
+            case .demolishing:
+                let duration = max(1, constructionDuration(state.buildings[i]) * 0.5)
+                state.buildings[i].progress += dt / duration
+                if state.buildings[i].progress >= 1 {
+                    finishDemolition(&state, index: i)
+                    return
+                }
+            case .active:
+                break
+            }
+        }
+    }
+
+    static func constructionDuration(_ building: Building) -> Double {
+        if building.phase == .upgrading {
+            return Catalog.upgradeCost(for: building.kind, toLevel: building.level + 1).seconds
+        }
+        return building.definition.constructionSeconds
+    }
+
+    static func finishConstruction(_ state: inout GameState, index: Int) {
+        if state.buildings[index].phase == .upgrading {
+            state.buildings[index].level += 1
+        }
+        state.buildings[index].phase = .active
+        state.buildings[index].progress = 1
+        state.buildings[index].investedPlanks += state.buildings[index].neededPlanks
+        state.buildings[index].investedStone += state.buildings[index].neededStone
+        let hp = Catalog.battleHP(for: state.buildings[index].kind, level: state.buildings[index].level)
+        state.buildings[index].maxHP = hp
+        state.buildings[index].hp = hp
+        TutorialLogic.refresh(&state)
+    }
+
+    static func finishDemolition(_ state: inout GameState, index: Int) {
+        let building = state.buildings[index]
+        let refundPlanks = building.investedPlanks / 2
+        let refundStone = building.investedStone / 2
+        state.castleStorage.add(.planks, refundPlanks)
+        state.castleStorage.add(.stone, refundStone)
+        releaseWorkers(&state, buildingID: building.id)
+        state.houseGrowth.removeValue(forKey: building.id)
+        state.buildings.remove(at: index)
+    }
+
+    static func releaseWorkers(_ state: inout GameState, buildingID: Int) {
+        for i in state.people.indices where state.people[i].buildingID == buildingID {
+            state.people[i].buildingID = nil
+            state.people[i].profession = nil
+        }
+    }
+
+    static func runTraining(_ state: inout GameState, dt: Double) {
+        for i in state.training.indices {
+            state.training[i].remaining -= dt
+        }
+        let finished = state.training.filter { $0.remaining <= 0 }
+        state.training.removeAll { $0.remaining <= 0 }
+        for job in finished {
+            if state.soldiers.count < state.militaryCap {
+                let id = state.allocateSoldierID()
+                state.soldiers.append(Soldier(id: id, kind: job.unit))
+            }
+        }
+        TutorialLogic.refresh(&state)
+    }
+
+    static func maybeProduceDonkeysNeed(_ state: inout GameState) {
+        _ = state
+    }
+}

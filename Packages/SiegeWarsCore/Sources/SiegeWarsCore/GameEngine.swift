@@ -1,0 +1,315 @@
+import Foundation
+
+public final class GameEngine: @unchecked Sendable {
+    public internal(set) var state: GameState
+    public var battle: BattleState?
+    public var scout: ScoutState?
+    public let matchmaking: OnlineMatchmakingService
+
+    public init(state: GameState = .newGame(), matchmaking: OnlineMatchmakingService = SandboxMatchmakingService()) {
+        self.state = state
+        self.matchmaking = matchmaking
+    }
+
+    public func rerollMap() {
+        guard !state.mapLocked else { return }
+        let seed = state.map.seed &+ 1 &+ UInt64(Date().timeIntervalSince1970 * 1000)
+        state.map = MapGenerator.generate(seed: seed == 0 ? 1 : seed)
+        state.statusMessage = "Wylosowano nowy układ mapy."
+    }
+
+    @discardableResult
+    public func placeCastle(at origin: GridPoint) -> PlacementError? {
+        if let error = Placement.validate(kind: .castle, origin: origin, rotation: 0, state: state) {
+            return error
+        }
+        let id = state.allocateBuildingID()
+        var castle = Building(
+            id: id,
+            kind: .castle,
+            origin: origin,
+            rotation: 0,
+            level: 1,
+            phase: .active,
+            progress: 1,
+            neededPlanks: 0,
+            neededStone: 0,
+            investedPlanks: 200,
+            investedStone: 150,
+            buildOrder: 0
+        )
+        castle.hp = Catalog.battleHP(for: .castle, level: 1)
+        castle.maxHP = castle.hp
+        state.buildings.append(castle)
+        state.mapLocked = true
+        state.phase = .playing
+        state.castleStorage = Inventory(Catalog.starterGoods)
+        state.treasury = Catalog.starterCoins
+        for _ in 0..<Catalog.startingCivilians {
+            Simulation.spawnPerson(&state)
+        }
+        state.tutorial.step = .buildWoodcutter
+        state.statusMessage = "Zamek postawiony. Mapa została zablokowana."
+        state.lastSavedAt = Date()
+        return nil
+    }
+
+    @discardableResult
+    public func placeBuilding(kind: BuildingKind, origin: GridPoint, rotation: Int) -> PlacementError? {
+        if kind == .castle {
+            return placeCastle(at: origin)
+        }
+        if let error = Placement.validate(kind: kind, origin: origin, rotation: rotation, state: state) {
+            return error
+        }
+        let def = Catalog.definition(for: kind)
+        let id = state.allocateBuildingID()
+        state.buildCounter += 1
+        let building = Building(
+            id: id,
+            kind: kind,
+            origin: origin,
+            rotation: ((rotation % 4) + 4) % 4,
+            neededPlanks: def.planksCost,
+            neededStone: def.stoneCost,
+            buildOrder: state.buildCounter
+        )
+        state.buildings.append(building)
+        state.statusMessage = "Plac budowy: \(def.polishName)."
+        TutorialLogic.refresh(&state)
+        return nil
+    }
+
+    public func cancelConstruction(buildingID: Int) {
+        guard let index = state.buildingIndex(id: buildingID) else { return }
+        let building = state.buildings[index]
+        guard building.phase == .constructing || building.phase == .upgrading else { return }
+        state.castleStorage.add(.planks, building.deliveredPlanks)
+        state.castleStorage.add(.stone, building.deliveredStone)
+        if building.phase == .constructing {
+            Simulation.releaseWorkers(&state, buildingID: buildingID)
+            state.buildings.remove(at: index)
+        } else {
+            state.buildings[index].phase = .active
+            state.buildings[index].progress = 1
+            state.buildings[index].deliveredPlanks = 0
+            state.buildings[index].deliveredStone = 0
+            state.buildings[index].neededPlanks = 0
+            state.buildings[index].neededStone = 0
+        }
+        state.carrierTasks.removeAll { $0.toBuildingID == buildingID }
+        state.haulQueue.removeAll { $0.toBuildingID == buildingID }
+        state.statusMessage = "Anulowano i zwrócono doniesione materiały."
+    }
+
+    @discardableResult
+    public func upgrade(buildingID: Int) -> Bool {
+        guard let index = state.buildingIndex(id: buildingID) else { return false }
+        let building = state.buildings[index]
+        guard building.phase == .active, building.level < building.definition.maxLevel else { return false }
+        let cost = Catalog.upgradeCost(for: building.kind, toLevel: building.level + 1)
+        state.buildings[index].phase = .upgrading
+        state.buildings[index].progress = 0
+        state.buildings[index].deliveredPlanks = 0
+        state.buildings[index].deliveredStone = 0
+        state.buildings[index].neededPlanks = cost.planks
+        state.buildings[index].neededStone = cost.stone
+        Simulation.releaseWorkers(&state, buildingID: buildingID)
+        state.statusMessage = "Ulepszanie: \(building.kind.polishName)."
+        return true
+    }
+
+    @discardableResult
+    public func demolish(buildingID: Int) -> Bool {
+        guard let index = state.buildingIndex(id: buildingID) else { return false }
+        guard state.buildings[index].kind != .castle else { return false }
+        guard state.buildings[index].phase == .active else { return false }
+        Simulation.releaseWorkers(&state, buildingID: buildingID)
+        state.buildings[index].phase = .demolishing
+        state.buildings[index].progress = 0
+        state.statusMessage = "Wyburzanie: \(state.buildings[index].kind.polishName)."
+        return true
+    }
+
+    public func setRecipe(buildingID: Int, index: Int) {
+        state.selectedRecipe[buildingID] = index
+        if let bIndex = state.buildingIndex(id: buildingID) {
+            state.buildings[bIndex].recipeIndex = index
+        }
+    }
+
+    @discardableResult
+    public func startTraining(barracksID: Int, unit: UnitKind) -> String? {
+        guard let barracks = state.building(id: barracksID), barracks.kind == .barracks, barracks.isOperational else {
+            return "Baraki nie są gotowe."
+        }
+        if state.training.contains(where: { $0.barracksID == barracksID }) {
+            return "W tych barakach trwa już szkolenie."
+        }
+        if state.soldiers.count + state.training.count >= state.militaryCap {
+            return "Brak wolnego limitu wojskowego."
+        }
+        let cost = Catalog.unitCoinCost(unit)
+        guard state.treasury >= cost else { return "Za mało pieniędzy." }
+        let equipment = Catalog.unitEquipment(unit)
+        guard state.castleStorage.has(equipment) else { return "Brak pełnego zestawu broni." }
+        _ = state.castleStorage.consume(equipment)
+        state.treasury -= cost
+        state.training.append(TrainingJob(barracksID: barracksID, unit: unit, remaining: Catalog.trainingSeconds))
+        state.statusMessage = "Szkolenie: \(unit.polishName)."
+        return nil
+    }
+
+    public func assignDefender(soldierID: Int, buildingID: Int?) {
+        guard let index = state.soldiers.firstIndex(where: { $0.id == soldierID }) else { return }
+        state.soldiers[index].assignedDefenseBuildingID = buildingID
+    }
+
+    public func tick(realDelta: Double) {
+        let delta = realDelta * max(0.1, state.simulationSpeed)
+        Simulation.advance(&state, delta: delta)
+        if var battle {
+            BattleEngine.tick(state: &battle, dt: realDelta)
+            self.battle = battle
+        }
+        if var scout {
+            ScoutEngine.tick(state: &scout, dt: realDelta)
+            self.scout = scout
+        }
+    }
+
+    public func skipOffline(hours: Double) {
+        Simulation.advance(&state, delta: hours * 3600)
+        state.statusMessage = "Przesymulowano \(Int(hours)) h."
+    }
+
+    public func applyOfflineCatchUp(now: Date = Date()) {
+        let elapsed = now.timeIntervalSince(state.lastSavedAt)
+        guard elapsed > 2 else { return }
+        let capped = min(elapsed, 48 * 3600)
+        Simulation.advance(&state, delta: capped)
+        state.statusMessage = "Nadrobiiono \(Int(capped / 60)) min offline."
+        state.lastSavedAt = now
+    }
+
+    public func setSimulationSpeed(_ speed: Double) {
+        state.simulationSpeed = speed
+    }
+
+    public func markSaved(at date: Date = Date()) {
+        state.lastSavedAt = date
+    }
+
+    public func replaceState(_ newState: GameState) {
+        state = newState
+        battle = nil
+        scout = nil
+    }
+
+    public func dismissTutorial() {
+        state.tutorial.dismissed = true
+    }
+
+    public func visualAgents() -> [VisualAgent] {
+        var agents: [VisualAgent] = []
+        for task in state.carrierTasks {
+            if let person = state.people.first(where: { $0.id == task.personID }) {
+                agents.append(VisualAgent(id: person.id, x: person.x, y: person.y, kind: .carrier, cargo: task.phase == .toDropoff ? task.good : nil, hasDonkey: task.hasDonkey))
+            }
+        }
+        for person in state.people where person.buildingID != nil {
+            agents.append(VisualAgent(id: person.id, x: person.x, y: person.y, kind: .worker, cargo: nil, hasDonkey: false))
+        }
+        if let scout {
+            agents.append(VisualAgent(id: 9999, x: scout.x, y: scout.y, kind: .scout, cargo: nil, hasDonkey: false))
+        }
+        return agents
+    }
+
+    public func findOpponent() async throws -> OpponentCastle {
+        let opponent = try await matchmaking.findOpponent(for: state)
+        state.pendingOpponent = opponent
+        return opponent
+    }
+
+    public func beginScout() {
+        guard let opponent = state.pendingOpponent else { return }
+        scout = ScoutEngine.start(opponent: opponent)
+        state.phase = .scouting
+    }
+
+    public func finishScout() {
+        if let scout {
+            state.lastScoutReport = ScoutEngine.report(state: scout)
+        }
+        scout = nil
+        state.phase = .playing
+    }
+
+    public func beginBattle() {
+        guard let opponent = state.pendingOpponent else { return }
+        battle = BattleEngine.start(player: state, opponent: opponent)
+        state.phase = .battling
+        scout = nil
+    }
+
+    public func deploy(kind: UnitKind, at point: GridPoint) -> Bool {
+        guard var battle else { return false }
+        let ok = BattleEngine.deploy(state: &battle, kind: kind, at: point)
+        self.battle = battle
+        return ok
+    }
+
+    public func selectBattleUnits(_ ids: [Int]) {
+        guard var battle else { return }
+        BattleEngine.select(state: &battle, ids: ids)
+        self.battle = battle
+    }
+
+    public func commandBattle(target: GridPoint) {
+        guard var battle else { return }
+        BattleEngine.command(state: &battle, target: target)
+        self.battle = battle
+    }
+
+    @discardableResult
+    public func finishBattleIfNeeded() -> BattleResult? {
+        guard let battle, battle.finished, let opponent = state.pendingOpponent else { return nil }
+        let result = BattleEngine.makeResult(state: battle, opponent: opponent, player: &state)
+        state.lastBattleResult = result
+        state.phase = .playing
+        self.battle = nil
+        state.pendingOpponent = nil
+        return result
+    }
+
+    public func forceFinishBattle() -> BattleResult? {
+        guard var battle else { return nil }
+        battle.finished = true
+        self.battle = battle
+        return finishBattleIfNeeded()
+    }
+
+    public func exportJSON() throws -> Data {
+        try Persistence.encode(state)
+    }
+
+    public func importJSON(_ data: Data) throws {
+        state = try Persistence.decode(data)
+    }
+}
+
+public enum Persistence {
+    public static func encode(_ state: GameState) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(state)
+    }
+
+    public static func decode(_ data: Data) throws -> GameState {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(GameState.self, from: data)
+    }
+}

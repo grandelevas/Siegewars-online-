@@ -1,0 +1,181 @@
+# Ustalenia dotyczące gry
+
+## Założenia ogólne
+
+- Gra ekonomiczna o zamku na Apple iOS.
+- Tylko online, bez mapy świata.
+- Rozgrywka w czasie rzeczywistym, bez tur.
+- Gracz buduje własną gospodarkę i prawdziwą armię na miarę możliwości swojej gospodarki.
+- Każdy człowiek musi jeść i mieć kwaterę.
+- Rozwój zamku ma trwać miesiące.
+
+## Mapa i start gry
+
+- Mapa gracza jest duża, wstępnie 100 na 100 pól.
+- Każda mapa ma las, góry, wodę z rybami oraz złoża węgla, żelaza i złota.
+- Losowy jest tylko układ mapy, a dostęp do zasobów jest taki sam dla każdego gracza.
+- Zasoby są nieskończone, z wyjątkiem drzew. Po ścięciu drzewo znika, a leśniczy sadzi nowe.
+- Przy pierwszym stawianiu zamku gracz może bez limitu losować nowy układ mapy.
+- Gracz sam wybiera miejsce zamku i może postawić go dowolnie.
+- Po postawieniu zamku mapa zostaje na stałe.
+- Start gry ma samouczek, a gracz dostaje materiały potrzebne do jego ukończenia.
+
+## Budynki i ustawianie
+
+- Budynki gospodarcze można stawiać dowolnie, także poza murami.
+- Odległość od źródła surowca zwiększa czas pozyskiwania.
+- Drwal, leśniczy i myśliwy naturalnie stoją przy lesie. Kamień pozyskuje się z gór, a węgiel, żelazo i złoto z kopalni.
+- Budynki mają rozmiary na siatce i można je obracać: małe 2 na 2, średnie 3 na 3, duże 4 na 4, zamek 6 na 6.
+- Segment muru zajmuje 1 na 1, brama 3 na 1, a wieża obronna 2 na 2.
+- Spichlerz, baraki, farma, hodowle i huty są dużymi budynkami. Większość budynków produkcyjnych jest średnia, a małe chaty i domy są małe.
+- Robocza lista budynków ekonomicznych: zamek, spichlerz, budynki mieszkalne, baraki, leśniczówka, chata drwala, tartak, chata myśliwego, kamieniołom, kopalnia węgla, kopalnia żelaza, kopalnia złota, farma pszenicy, młyn, piekarnia, ujęcie wody, hodowla świń, rzeźnia, chata rybaka, huta żelaza, huta złota, mennica, kuźnia broni, płatnerz, łuczarz i hodowla osłów.
+- Kuźnia broni robi miecze i włócznie. Płatnerz robi tarcze, zbroje i lekkie zbroje. Łuczarz robi łuki i strzały.
+
+## Zasoby i produkcja
+
+- Bazą jest wspólna lista towarów z The Settlers III, bez surowców rasowych, alkoholu i many.
+- Nie ma tkanin, cegieł, wapna ani szkła.
+- Narzędzia nie są osobnymi towarami, a pracownik nie potrzebuje konkretnego narzędzia.
+- Towary to: kłody, deski, kamień, pszenica, mąka, chleb, woda, świnia, mięso, ryby, węgiel, ruda żelaza, ruda złota, żelazo, złoto, miecz, włócznia, łuk, tarcza, zbroja, lekka zbroja, strzały i pieniądze.
+- Osioł jest osobnym zwierzęciem transportowym.
+- Drzewo daje kłodę, kłoda daje dwie deski.
+- Pszenica daje mąkę, a mąka i woda dają chleb.
+- Świnia daje dwa mięsa. Mięso pochodzi też z polowania.
+- Ruda i węgiel dają sztabkę żelaza albo złota.
+- Złoto w mennicy daje pieniądze, wstępnie jedno złoto daje dziesięć pieniędzy.
+- Hodowla świni zużywa cztery pszenice i cztery wody oraz trwa dziesięć minut.
+- Produkcja osła zużywa cztery pszenice i cztery wody oraz trwa piętnaście minut.
+- Podstawowe cykle produkcji trwają około jednej minuty, przetwarzanie jedną do dwóch minut, a broń i zbroje pięć do dziesięciu minut.
+- Koszty wyposażenia wstępnie: miecz dwa żelaza i jeden węgiel, włócznia jedno żelazo, jeden węgiel i jedna deska, tarcza dwie deski i jedno żelazo, zbroja cztery żelaza i dwa węgle, lekka zbroja dwa żelaza i jeden węgiel, łuk dwie deski, paczka strzał jedna deska i jedno żelazo.
+
+## Populacja, żywność i pracownicy
+
+- Tylko budynki mieszkalne zwiększają limit populacji cywilnej.
+- Mały dom daje 10 miejsc, średni 25, duży 50.
+- Każdy budynek mieszkalny daje jedną osobę co minutę, aż do osiągnięcia limitu, jeśli jest żywność.
+- Nowi ludzie pojawiają się automatycznie.
+- Pracownik budynku zajmuje jedną osobę z limitu populacji.
+- Przydział pracowników jest automatyczny według kolejności budowy.
+- Automatyczny przydział wybiera wolną osobę z największym doświadczeniem w danym zawodzie.
+- Pracownika nie można przenosić. Po zamknięciu albo wyburzeniu budynku wraca do wolnych ludzi z zachowanym doświadczeniem.
+- Nieprzydzieleni ludzie automatycznie są tragarzami i budowniczymi.
+- Budynek produkcyjny zwykle zaczyna z jednym pracownikiem, a ulepszenie dodaje kolejnych.
+- Po dwóch pracowników na pierwszym poziomie mają farma pszenicy, hodowla świń, kopalnie, huty, kuźnia broni i tartak. Płatnerz i łuczarz zaczynają z jednym pracownikiem.
+- Doświadczenie w zawodzie ma pięć poziomów i zwiększa szybkość pracy o 10% za każdy poziom powyżej pierwszego, maksymalnie o 40%.
+- Doświadczenie rośnie z czasem pracy, także offline. Wstępne progi to drugi poziom po tygodniu pracy, trzeci po miesiącu, czwarty po trzech miesiącach i piąty po sześciu miesiącach.
+- Każdy cywil i żołnierz zużywa na razie co dwie godziny jedną porcję żywności: chleb, mięso albo rybę, zamiennie.
+- Woda jest tylko składnikiem produkcji, nie osobnym napojem.
+- Żołnierze jedzą z tego samego zapasu co cywile. Utrzymanie żołnierza to tylko żywność, bez żołdu.
+- Brak żywności obniża wydajność cywilów i wojska: po pierwszym pominiętym posiłku do 75%, po kolejnym do 50%, minimalnie do 25%. Nikt nie umiera ani nie odchodzi, a po nakarmieniu wydajność wraca od razu do 100%.
+- Żywność jest głównym ograniczeniem utrzymania dużej armii.
+- Skala na razie to 500 cywilów i 1000 żołnierzy, balans do sprawdzenia później.
+
+## Transport i magazyny
+
+- Towary są fizycznie noszone przez tragarzy z populacji.
+- Tragarze chodzą swobodnie najkrótszą drogą, bez budowania dróg.
+- Budynki, mury, las, góry i woda blokują przejście.
+- Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku.
+- Tragarz bez osła niesie jeden towar. Tragarz z osłem niesie cztery towary i porusza się szybciej.
+- Osły nie jedzą, nie mają limitu i są automatycznie przydzielane tragarzom.
+- Hodowla osłów produkuje ciągle, aż każdy tragarz ma osła.
+- Transport działa według kolejności zgłoszeń.
+- Zamek jest początkowym centralnym magazynem. Towar trafia do budynku, który może go przyjąć, albo do spichlerza, a jeśli takiego budynku nie ma, trafia do zamku.
+- Spichlerz przyjmuje wszystkie towary.
+- Zamek, spichlerz i bufory budynków mają ograniczoną pojemność. Po zapełnieniu produkcja staje, także offline.
+- Wszystkie towary zajmują wspólną pojemność magazynową.
+- Wstępna pojemność to 1000 towarów w zamku, 1000 towarów w spichlerzu oraz bufor budynku 20 surowców i 20 gotowych towarów.
+- Pojemność magazynów i buforów rośnie z ulepszeniem.
+- Pieniądze są osobno w skarbcu zamku, a skarbiec nie ma limitu.
+
+## Budowa i ulepszenia
+
+- Budynki kosztują deski i kamień. Kłody służą tylko do produkcji desek.
+- Wstępne koszty: mały budynek 20 desek i 10 kamieni, średni 50 desek i 30 kamieni, duży 100 desek i 60 kamieni, ulepszenia i zamek w setkach materiałów.
+- Wolni ludzie stają się budowniczymi, a tragarze fizycznie donoszą materiały na plac budowy.
+- Małe budynki budują się w minutach, duże i ulepszenia zamku w godzinach, a najwyższe poziomy nawet w dniach i tygodniach.
+- Zwykłe budynki mają maksymalnie trzy poziomy. Domy to mały, średni i duży poziom. Zamek ma pięć poziomów.
+- Ulepszać można wszystkie budynki.
+- Ulepszenie budynku produkcyjnego zwiększa szybkość produkcji, pojemność buforów i liczbę pracowników.
+- Ulepszenie domu zwiększa pojemność mieszkalną. Ulepszenie baraku zwiększa limit wojskowy. Ulepszenie spichlerza zwiększa pojemność magazynową. Ulepszenie zamku zwiększa pojemność magazynu i wytrzymałość w bitwie.
+- Podczas ulepszenia budynek nie produkuje, a tragarze donoszą deski i kamień.
+- Wyburzenie zwraca 50% desek i kamienia, trwa określony czas i wymaga budowniczych.
+- Budowę albo ulepszenie można anulować i odzyskać doniesione materiały.
+- Offline działają produkcja, budowa, ulepszenia, szkolenie, przyrost ludności, jedzenie, głód i doświadczenie pracowników, aż do osiągnięcia limitów albo zapełnienia magazynów.
+
+## Wojsko i obrona
+
+- Limit wojskowy tworzą baraki, osobno od limitu populacji cywilnej.
+- Barak daje 50 miejsc wojskowych, a każde ulepszenie dodaje kolejne 50.
+- Żołnierz powstaje w ramach limitu baraków i nie zabiera osoby z populacji cywilnej.
+- Podstawowe jednostki to miecznik, włócznik i łucznik.
+- Zestaw miecznika to miecz, tarcza i zbroja.
+- Zestaw włócznika to włócznia, tarcza i zbroja.
+- Zestaw łucznika to łuk, strzały i lekka zbroja.
+- Szkolenie zużywa pieniądze i cały zestaw broni.
+- Koszt szkolenia wstępnie to 50 pieniędzy i zestaw dla miecznika oraz włócznika, a 40 pieniędzy i zestaw dla łucznika.
+- Szkolenie trwa pięć minut. W jednym baraku szkoli się jeden żołnierz naraz, a więcej baraków szkoli równolegle.
+- Liczba jednostek w oblężeniu wynika z gospodarki. Wyszkolenie 100 łuczników daje 100 łuczników w oblężeniu.
+- Segment muru kosztuje dwa kamienie, brama 20 desek i 20 kamieni, wieża 30 desek i 50 kamieni.
+- Ulepszenie murów, bram i wież zwiększa wytrzymałość oraz liczbę miejsc dla obrońców i łuczników.
+- Gracz wcześniej ustawia budynki, mury, wieże obronne i pozycje jednostek na własnej mapie, a układ jest przenoszony do meczu.
+
+## Mecz i dobieranie przeciwnika
+
+- Po naciśnięciu przycisku Atakuj gra szuka przeciwnika online.
+- Obrońca musi zaakceptować mecz i zawsze może go odrzucić.
+- Strony muszą się zmieniać: gracz raz atakuje, raz broni.
+- Odrzucenie konkretnego meczu nie zmienia kolejności stron.
+- Przeciwnik ma być online i nie może aktualnie walczyć. Wstępnie ma minąć co najmniej pięć minut od jego walki, dokładna zasada do doprecyzowania.
+
+## Zwiad
+
+- Zwiad jest osobną fazą przed atakiem.
+- Zwiadowcy atakującego mogą przeniknąć do zamku. Po powrocie albo przekazaniu raportu ujawniają to, co zobaczyli.
+- Obrońca obserwuje miasto i porusza tylko strażnikami.
+- Złapani zwiadowcy tracą raport, a obrońca zdobywa częściowe informacje o atakującym.
+- Umiejętności zwiadowców kupuje się za SP. Przykładowe umiejętności to gołąb albo kruk dający od razu mniejszą, częściową informację o mapie, przebranie, dodatkowe sterowanie i podwójny strażnik.
+- Częściowy raport atakującego i informacje obrońcy mogą wystąpić jednocześnie.
+
+## Bitwa
+
+- Przygotowanie obrony odbywa się poza meczem.
+- Atakujący stawia wcześniej wyszkolone jednostki podczas meczu, za darmo, poza murami w wyznaczonej strefie.
+- Gracz może zaznaczać jedną albo kilka jednostek.
+- Ludzie niebiorący udziału w walce chowają się w zamku.
+- Mecz kończy się po limicie czasu, po wyczerpaniu limitu jednostek albo po zniszczeniu wszystkich budynków.
+- Po bitwie jednostki i budynki wracają do normalnego stanu. Zmieniają się tylko zasoby, pieniądze i doświadczenie.
+- Zasoby są zabierane obrońcy, a ich ilość rośnie wraz z uszkodzeniami i zniszczeniami.
+- Obrońca otrzymuje tylko doświadczenie, nie zasoby.
+- Zniszczenie liczy się z całkowitego zdrowia: budynki, w tym mury i wieże, stanowią 75%, a jednostki obronne 25%.
+- Dokładnie 50% zniszczenia się liczy.
+- Żadna strona nie traci elementów rankingowych.
+
+## Ranking
+
+- Atakujący dostaje 0 elementów poniżej 50% zniszczenia, 1 element od 50% do poniżej 75%, 2 elementy od 75% do poniżej 100% i 3 elementy za 100%.
+- Obrońca dostaje 3 elementy przy zniszczeniu od 0% do 25%, 2 elementy powyżej 25% do 50%, 1 element powyżej 50% do 75% i 0 elementów powyżej 75%.
+- Pełny znak rankingowy to miecz i dwa wieńce laurowe.
+- Pełny znak daje jeden punkt rankingowy.
+- Ranking pokazuje ukończone znaki.
+- Nadmiarowe elementy przechodzą na następny znak, który trzeba zebrać od nowa.
+
+## Poziom gracza, SP i rozwój
+
+- Obie strony zdobywają doświadczenie zależnie od wyniku bitwy.
+- Doświadczenie podnosi poziom gracza.
+- Gracz dostaje jeden SP za poziom.
+- Gracz dostaje jeden SP tylko za zdobycie trzech elementów w jednym meczu.
+- Jeden SP kupuje jedno rozwinięcie.
+- Gracz może rozwijać ekonomię i pole bitwy swobodnie w obu kierunkach.
+- Ocalone jednostki zdobywają własne doświadczenie, poprawiają zdolności bojowe i mają własne drzewko rozwoju.
+- Szczegóły drzewek rozwoju są odłożone na później.
+
+## Do doprecyzowania później
+
+- Dokładna zasada pięciu minut przy dobieraniu przeciwnika.
+- Dokładny przebieg i czasy akceptacji meczu oraz zwiadu.
+- Zwycięzca po limicie czasu albo wyczerpaniu jednostek atakującego.
+- Dokładny sposób liczenia łupu.
+- Szczegóły drzewek rozwoju gracza, zwiadowców i jednostek.
+- Technologia wykonania gry oraz ewentualne wersje poza Apple iOS.
