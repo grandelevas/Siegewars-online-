@@ -9,6 +9,9 @@ final class GameSession: ObservableObject {
     @Published var placingKind: BuildingKind?
     @Published var placingRotation: Int = 0
     @Published var previewOrigin: GridPoint?
+    @Published var layoutEditMode = false
+    @Published var relocatingBuildingID: Int?
+    @Published var relocatingRotation: Int = 0
     @Published var showBuildMenu = false
     @Published var showWarehouse = false
     @Published var showBarracks = false
@@ -51,6 +54,10 @@ final class GameSession: ObservableObject {
         if engine.battle?.finished == true {
             _ = engine.finishBattleIfNeeded()
         }
+        if layoutEditMode, engine.isEnemyWaveActive {
+            exitLayoutEdit()
+            alertText = "Nie można przesuwać budynków podczas ataku wroga."
+        }
         revision += 1
         if engine.state.tick % 20 == 0 {
             save()
@@ -79,6 +86,11 @@ final class GameSession: ObservableObject {
             return
         }
 
+        if layoutEditMode {
+            handleLayoutTap(point)
+            return
+        }
+
         if let kind = placingKind, let origin = previewOrigin ?? Optional(point) {
             if let error = engine.placeBuilding(kind: kind, origin: origin, rotation: placingRotation) {
                 alertText = polish(error)
@@ -104,15 +116,119 @@ final class GameSession: ObservableObject {
     }
 
     func rotatePlacement() {
-        placingRotation = (placingRotation + 1) % 4
+        if layoutEditMode, relocatingBuildingID != nil {
+            relocatingRotation = (relocatingRotation + 1) % 4
+        } else {
+            placingRotation = (placingRotation + 1) % 4
+        }
         revision += 1
     }
 
     func beginPlace(_ kind: BuildingKind) {
+        exitLayoutEdit()
         placingKind = kind
         placingRotation = 0
         showBuildMenu = false
         revision += 1
+    }
+
+    func toggleLayoutEdit() {
+        if layoutEditMode {
+            exitLayoutEdit()
+            bump()
+            return
+        }
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            return
+        }
+        placingKind = nil
+        previewOrigin = nil
+        selectedBuildingID = nil
+        relocatingBuildingID = nil
+        layoutEditMode = true
+        bump()
+    }
+
+    func exitLayoutEdit() {
+        layoutEditMode = false
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+    }
+
+    func cancelRelocation() {
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+        revision += 1
+    }
+
+    func beginRelocate(_ buildingID: Int) {
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            return
+        }
+        guard let building = state.building(id: buildingID) else { return }
+        placingKind = nil
+        layoutEditMode = true
+        relocatingBuildingID = buildingID
+        relocatingRotation = building.rotation
+        previewOrigin = building.origin
+        selectedBuildingID = buildingID
+        bump()
+    }
+
+    func confirmRelocation() {
+        guard layoutEditMode, let buildingID = relocatingBuildingID, let origin = previewOrigin else { return }
+        if let error = engine.moveBuilding(id: buildingID, to: origin, rotation: relocatingRotation) {
+            alertText = polish(error)
+            revision += 1
+            return
+        }
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+        bump()
+    }
+
+    var relocatingBuilding: Building? {
+        guard let relocatingBuildingID else { return nil }
+        return state.building(id: relocatingBuildingID)
+    }
+
+    var relocationPreviewIsValid: Bool {
+        guard let building = relocatingBuilding, let origin = previewOrigin else { return false }
+        return Relocation.validate(building: building, origin: origin, rotation: relocatingRotation, state: state) == nil
+            && engine.canEditVillageLayout()
+    }
+
+    private func handleLayoutTap(_ point: GridPoint) {
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            exitLayoutEdit()
+            bump()
+            return
+        }
+
+        if relocatingBuildingID != nil {
+            previewOrigin = point
+            confirmRelocation()
+            return
+        }
+
+        if let building = state.building(at: point) {
+            relocatingBuildingID = building.id
+            relocatingRotation = building.rotation
+            previewOrigin = building.origin
+            selectedBuildingID = building.id
+        } else {
+            selectedBuildingID = nil
+        }
+        bump()
     }
 
     func save() {
@@ -138,6 +254,8 @@ final class GameSession: ObservableObject {
 
     func newGame() {
         engine.replaceState(.newGame())
+        exitLayoutEdit()
+        placingKind = nil
         bump()
     }
 
@@ -156,6 +274,17 @@ final class GameSession: ObservableObject {
         case .uniqueBuilding: return "Ten budynek już istnieje."
         case .insufficientResources: return "Za mało surowców."
         case .unknownBuilding: return "Nieznany budynek."
+        }
+    }
+
+    private func polish(_ error: RelocationError) -> String {
+        switch error {
+        case .unknownBuilding: return "Nieznany budynek."
+        case .castleRequired: return "Najpierw postaw zamek."
+        case .outOfBounds: return "Poza mapą."
+        case .occupied: return "Pole zajęte."
+        case .invalidTerrain: return "Zły teren lub brak źródła surowca w pobliżu."
+        case .combatActive: return "Nie można przesuwać budynków podczas ataku wroga."
         }
     }
 }

@@ -51,5 +51,6 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 
 - Przeciąganie przesuwa kamerę, szczypanie przybliża mapę.
 - Na starcie losuj mapę i wskaż miejsce zamku.
+- **Układ** włącza edycję rozmieszczenia: można przesunąć zamek, budynki i mury za darmo, także od razu po starcie samouczka.
 - **Buduj** otwiera katalog. Przed postawieniem można obrócić budynek.
-- **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę.
+- **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę. Edycja układu jest wtedy wstrzymana.

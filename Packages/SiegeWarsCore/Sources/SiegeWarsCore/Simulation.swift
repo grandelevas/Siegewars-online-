@@ -682,4 +682,62 @@ enum Simulation {
     static func maybeProduceDonkeysNeed(_ state: inout GameState) {
         _ = state
     }
+
+    static func refreshAfterRelocation(_ state: inout GameState, buildingID: Int, previousTiles: Set<GridPoint>) {
+        guard let building = state.building(id: buildingID) else { return }
+        let mask = state.carrierBlockedMask()
+        let newCenter = building.center
+
+        for i in state.people.indices {
+            if state.people[i].buildingID == buildingID {
+                state.people[i].x = Double(newCenter.x)
+                state.people[i].y = Double(newCenter.y)
+                continue
+            }
+            let current = GridPoint(Int(state.people[i].x.rounded()), Int(state.people[i].y.rounded()))
+            if previousTiles.contains(current) || state.isCarrierBlocked(current) {
+                if let walkable = nearestWalkable(to: current, mask: mask, map: state.map) {
+                    state.people[i].x = Double(walkable.x)
+                    state.people[i].y = Double(walkable.y)
+                } else if let access = bestCastleAccess(state) {
+                    state.people[i].x = Double(access.x)
+                    state.people[i].y = Double(access.y)
+                }
+            }
+        }
+
+        if building.kind == .castle, let access = bestCastleAccess(state) {
+            for i in state.people.indices where state.people[i].isIdleCivilian {
+                let current = GridPoint(Int(state.people[i].x.rounded()), Int(state.people[i].y.rounded()))
+                let nearOldCastle = previousTiles.contains(current)
+                    || previousTiles.contains { current.manhattan(to: $0) <= 8 }
+                if nearOldCastle {
+                    state.people[i].x = Double(access.x)
+                    state.people[i].y = Double(access.y)
+                }
+            }
+        }
+
+        for i in state.carrierTasks.indices {
+            let task = state.carrierTasks[i]
+            let involvesMoved = task.fromBuildingID == buildingID
+                || task.toBuildingID == buildingID
+                || (building.kind == .castle && (task.fromBuildingID == nil || task.toBuildingID == nil))
+            guard involvesMoved else { continue }
+            guard let person = state.people.first(where: { $0.id == task.personID }) else { continue }
+            let startPoint = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
+            let walkableStart = nearestWalkable(to: startPoint, mask: mask, map: state.map) ?? startPoint
+            let targetID: Int?
+            if task.phase == .toPickup {
+                targetID = task.fromBuildingID ?? state.castle?.id
+            } else {
+                targetID = task.toBuildingID ?? state.castle?.id
+            }
+            if let path = pathToBuilding(from: walkableStart, buildingID: targetID, state: state, mask: mask) {
+                state.carrierTasks[i].path = path
+                state.carrierTasks[i].pathIndex = 0
+                state.carrierTasks[i].moveProgress = 0
+            }
+        }
+    }
 }

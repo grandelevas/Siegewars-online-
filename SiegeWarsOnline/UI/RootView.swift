@@ -42,11 +42,13 @@ struct PlayScreen: View {
                 HUDBar()
                 if session.state.phase == .mapSelect {
                     MapSelectBar()
+                } else if session.layoutEditMode {
+                    LayoutEditBar()
                 } else if session.placingKind != nil {
                     PlacementBar()
                 }
                 Spacer()
-                if let id = session.selectedBuildingID, let building = session.state.building(id: id) {
+                if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode {
                     BuildingPanel(building: building)
                 }
                 BottomBar()
@@ -76,6 +78,20 @@ struct HUDBar: View {
                     .font(.headline)
                     .foregroundStyle(MedievalTheme.gold)
                 Spacer()
+                if state.phase != .mapSelect {
+                    Button(session.layoutEditMode ? "Gotowe" : "Układ") {
+                        session.toggleLayoutEdit()
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(session.layoutEditMode ? MedievalTheme.void : MedievalTheme.gold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(session.layoutEditMode ? MedievalTheme.gold : MedievalTheme.woodDark.opacity(0.55))
+                    )
+                    .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edytuj układ wioski")
+                }
                 RankingEmblemView(ranking: state.progress.ranking)
             }
             HStack(spacing: 8) {
@@ -149,12 +165,45 @@ struct PlacementBar: View {
     }
 }
 
+struct LayoutEditBar: View {
+    @EnvironmentObject var session: GameSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(hint)
+                .font(.caption.bold())
+                .clashText()
+            HStack(spacing: 10) {
+                if session.relocatingBuildingID != nil {
+                    Button("Obróć 90°") { session.rotatePlacement() }
+                    Button("Postaw") { session.confirmRelocation() }
+                    Button("Anuluj") { session.cancelRelocation() }
+                }
+                Spacer()
+                Button("Zakończ edycję") { session.toggleLayoutEdit() }
+            }
+            .font(.caption.bold())
+            .foregroundStyle(MedievalTheme.gold)
+        }
+        .padding(10)
+        .medievalPanel(corner: 10)
+    }
+
+    private var hint: String {
+        if let building = session.relocatingBuilding {
+            return "Przesuń: \(building.kind.polishName). Wskaż albo przeciągnij nowe miejsce."
+        }
+        return "Wybierz zamek, budynek albo mur, potem wskaż nowe miejsce."
+    }
+}
+
 struct BottomBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
         HStack(spacing: 6) {
             barButton("Buduj", tint: MedievalTheme.moss) { session.showBuildMenu = true }
+            barButton(session.layoutEditMode ? "Gotowe" : "Układ", tint: MedievalTheme.goldSoft) { session.toggleLayoutEdit() }
             barButton("Magazyn", tint: MedievalTheme.goldSoft) { session.showWarehouse = true }
             barButton("Baraki", tint: MedievalTheme.royal) { session.showBarracks = true }
             barButton("Atakuj", tint: MedievalTheme.crimson) { session.showAttack = true }
@@ -184,9 +233,15 @@ struct TutorialOverlay: View {
                     .font(.subheadline)
                     .clashText()
                 HStack {
-                    if session.placingKind != nil {
+                    if session.placingKind != nil || session.relocatingBuildingID != nil {
                         Button("Obróć 90°") { session.rotatePlacement() }
                             .foregroundStyle(MedievalTheme.gold)
+                    }
+                    if session.state.phase != .mapSelect {
+                        Button(session.layoutEditMode ? "Zakończ edycję" : "Układ") {
+                            session.toggleLayoutEdit()
+                        }
+                        .foregroundStyle(MedievalTheme.gold)
                     }
                     Spacer()
                     Button("Pomiń samouczek") {

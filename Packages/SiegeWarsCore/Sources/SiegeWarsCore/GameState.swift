@@ -113,9 +113,9 @@ public struct GameState: Codable, Equatable, Sendable {
         buildings.firstIndex { $0.id == id }
     }
 
-    public func occupiedTiles() -> Set<GridPoint> {
+    public func occupiedTiles(excludingBuildingID: Int? = nil) -> Set<GridPoint> {
         var set: Set<GridPoint> = []
-        for building in buildings {
+        for building in buildings where building.id != excludingBuildingID {
             for tile in building.tiles {
                 set.insert(tile)
             }
