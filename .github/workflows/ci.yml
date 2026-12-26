@@ -5,9 +5,14 @@ on:
     branches: [main, "cursor/**"]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core-linux:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04; setup-swift v2 does not support that image yet.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install Swift
