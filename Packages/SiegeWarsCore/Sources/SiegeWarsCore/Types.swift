@@ -355,6 +355,15 @@ public enum PlacementError: String, Error, Codable, Sendable {
     case unknownBuilding
 }
 
+public enum RelocationError: String, Error, Codable, Sendable {
+    case unknownBuilding
+    case castleRequired
+    case outOfBounds
+    case occupied
+    case invalidTerrain
+    case combatActive
+}
+
 public struct SeededRNG: Sendable {
     public var state: UInt64
 

@@ -49,8 +49,48 @@ public final class GameEngine: @unchecked Sendable {
             Simulation.spawnPerson(&state)
         }
         state.tutorial.step = .buildWoodcutter
-        state.statusMessage = "Zamek postawiony. Mapa została zablokowana."
+        state.statusMessage = "Zamek postawiony. Możesz od razu przesunąć go przyciskiem Układ."
         state.lastSavedAt = Date()
+        return nil
+    }
+
+    public var isEnemyWaveActive: Bool {
+        state.phase == .battling || battle != nil
+    }
+
+    public func canEditVillageLayout() -> Bool {
+        state.mapLocked && !isEnemyWaveActive
+    }
+
+    public func layoutEditBlockReason() -> String? {
+        if !state.mapLocked { return "Najpierw postaw zamek." }
+        if isEnemyWaveActive { return "Nie można przesuwać budynków podczas ataku wroga." }
+        return nil
+    }
+
+    @discardableResult
+    public func moveBuilding(id: Int, to origin: GridPoint, rotation: Int? = nil) -> RelocationError? {
+        if isEnemyWaveActive { return .combatActive }
+        guard state.mapLocked else { return .castleRequired }
+        guard let index = state.buildingIndex(id: id) else { return .unknownBuilding }
+
+        let building = state.buildings[index]
+        let nextRotation = Relocation.normalizedRotation(rotation ?? building.rotation)
+        if let error = Relocation.validate(building: building, origin: origin, rotation: nextRotation, state: state) {
+            return error
+        }
+
+        if building.origin == origin && building.rotation == nextRotation {
+            state.statusMessage = "\(building.kind.polishName) zostaje na swoim miejscu."
+            return nil
+        }
+
+        let previousTiles = Set(building.tiles)
+        state.buildings[index].origin = origin
+        state.buildings[index].rotation = nextRotation
+        Simulation.refreshAfterRelocation(&state, buildingID: id, previousTiles: previousTiles)
+        TutorialLogic.refresh(&state)
+        state.statusMessage = "Przesunięto: \(building.kind.polishName)."
         return nil
     }
 

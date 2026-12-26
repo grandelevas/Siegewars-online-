@@ -271,9 +271,9 @@ public enum TutorialStep: Int, Codable, CaseIterable, Sendable {
     public var polishBody: String {
         switch self {
         case .placeCastle:
-            return "Losuj układ mapy bez limitu, a potem postaw Zamek 6×6 na równinie. Po postawieniu mapa zostaje na stałe."
+            return "Losuj układ mapy bez limitu, a potem postaw Zamek 6×6 na równinie. Po postawieniu możesz od razu przesunąć zamek przyciskiem Układ i w każdej chwili przeplanować budynki oraz mury."
         case .buildWoodcutter:
-            return "Otwórz menu budowy i postaw Chatę drwala przy lesie. Drwal ścina drzewa i przynosi kłody."
+            return "Otwórz menu budowy i postaw Chatę drwala przy lesie. Drwal ścina drzewa i przynosi kłody. Przyciskiem Układ możesz przesunąć zamek oraz dowolnie rozmieścić budynki i mury."
         case .buildSawmill:
             return "Postaw Tartak. Tartacznik przerabia kłodę na dwie deski potrzebne do budowy."
         case .buildQuarry:

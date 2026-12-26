@@ -17,6 +17,8 @@ final class CastleMapScene: SKScene {
     private var vignette: SKSpriteNode?
 
     private var lastPan: CGPoint?
+    private var didPan = false
+    private var draggingRelocation = false
     private var mapSeed: UInt64?
     private var treeSignature: [Bool] = []
     private var buildingSignature = ""
@@ -60,6 +62,17 @@ final class CastleMapScene: SKScene {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         lastPan = touches.first?.location(in: self)
+        didPan = false
+        draggingRelocation = false
+        guard let touch = touches.first, let session = sessionProvider?() else { return }
+        if session.layoutEditMode, session.relocatingBuildingID != nil {
+            let location = touch.location(in: terrainNode)
+            let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
+            if let building = session.relocatingBuilding,
+               building.tiles.contains(point) || previewContains(session, point: point) {
+                draggingRelocation = true
+            }
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -67,7 +80,20 @@ final class CastleMapScene: SKScene {
         let current = touch.location(in: self)
         let dx = current.x - last.x
         let dy = current.y - last.y
+        if draggingRelocation {
+            if hypot(dx, dy) > 2 {
+                didPan = true
+                let location = touch.location(in: terrainNode)
+                let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
+                Task { @MainActor in
+                    self.sessionProvider?()?.updatePreview(point)
+                }
+                lastPan = current
+            }
+            return
+        }
         if hypot(dx, dy) > 6 {
+            didPan = true
             cameraNode.position.x -= dx
             cameraNode.position.y -= dy
             lastPan = current
@@ -78,7 +104,21 @@ final class CastleMapScene: SKScene {
         guard let touch = touches.first, let session = sessionProvider?() else { return }
         let location = touch.location(in: terrainNode)
         let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
-        if session.placingKind != nil || session.state.phase == .mapSelect {
+        if draggingRelocation {
+            Task { @MainActor in
+                session.updatePreview(point)
+            }
+            lastPan = nil
+            draggingRelocation = false
+            didPan = false
+            return
+        }
+        if didPan {
+            lastPan = nil
+            didPan = false
+            return
+        }
+        if session.placingKind != nil || session.state.phase == .mapSelect || session.layoutEditMode {
             Task { @MainActor in
                 session.updatePreview(point)
             }
@@ -87,6 +127,19 @@ final class CastleMapScene: SKScene {
             session.tapTile(point)
         }
         lastPan = nil
+        didPan = false
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        lastPan = nil
+        didPan = false
+        draggingRelocation = false
+    }
+
+    private func previewContains(_ session: GameSession, point: GridPoint) -> Bool {
+        guard let origin = session.previewOrigin, let building = session.relocatingBuilding else { return false }
+        let tiles = Placement.footprintTiles(kind: building.kind, origin: origin, rotation: session.relocatingRotation)
+        return tiles.contains(point)
     }
 
     private func attachVignette() {
@@ -194,13 +247,16 @@ final class CastleMapScene: SKScene {
 
     private func refreshBuildings(_ session: GameSession) {
         let signature = session.state.buildings.map {
-            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\(Int($0.progress * 20)):\($0.hp)"
-        }.joined(separator: "|") + " sel:\(session.selectedBuildingID ?? -1)"
+            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\(Int($0.progress * 20)):\($0.hp):\($0.origin.x),\($0.origin.y)"
+        }.joined(separator: "|") + " sel:\(session.selectedBuildingID ?? -1) reloc:\(session.relocatingBuildingID ?? -1)"
         guard signature != buildingSignature else { return }
         buildingSignature = signature
         propNode.children.filter { $0.name == "building" || $0.name == "fx" }.forEach { $0.removeFromParent() }
 
         for building in session.state.buildings {
+            if session.layoutEditMode, session.relocatingBuildingID == building.id {
+                continue
+            }
             let node = SKNode()
             node.name = "building"
             node.position = buildingCenter(building)
@@ -308,6 +364,26 @@ final class CastleMapScene: SKScene {
 
     private func refreshOverlay(_ session: GameSession) {
         overlayNode.removeAllChildren()
+        if session.layoutEditMode {
+            if let selectedID = session.relocatingBuildingID ?? session.selectedBuildingID,
+               let selected = session.state.building(id: selectedID) {
+                addFootprintHighlights(origin: selected.origin, size: selected.footprint, valid: true, to: overlayNode, z: 15)
+            }
+            if let building = session.relocatingBuilding, let origin = session.previewOrigin {
+                let size = Catalog.definition(for: building.kind).footprint.rotated(session.relocatingRotation)
+                let valid = session.relocationPreviewIsValid
+                addFootprintHighlights(origin: origin, size: size, valid: valid, to: overlayNode, z: 16)
+                addPlacementGhost(
+                    kind: building.kind,
+                    origin: origin,
+                    rotation: session.relocatingRotation,
+                    size: size,
+                    valid: valid
+                )
+            }
+            return
+        }
+
         if let selectedID = session.selectedBuildingID,
            let selected = session.state.building(id: selectedID) {
             addFootprintHighlights(origin: selected.origin, size: selected.footprint, valid: true, to: overlayNode, z: 15)
@@ -317,14 +393,17 @@ final class CastleMapScene: SKScene {
         let size = Catalog.definition(for: kind).footprint.rotated(session.placingRotation)
         let valid = Placement.validate(kind: kind, origin: origin, rotation: session.placingRotation, state: session.state) == nil
         addFootprintHighlights(origin: origin, size: size, valid: valid, to: overlayNode, z: 16)
+        addPlacementGhost(kind: kind, origin: origin, rotation: session.placingRotation, size: size, valid: valid)
+    }
 
+    private func addPlacementGhost(kind: BuildingKind, origin: GridPoint, rotation: Int, size: GridSize, valid: Bool) {
         let ghost: SKSpriteNode
         if kind == .wall {
             ghost = makeAnchoredSprite("wall_0")
         } else if kind == .gate {
             ghost = makeAnchoredSprite(size.width >= size.height ? "bld_gate_h" : "bld_gate_v")
         } else {
-            ghost = makeAnchoredSprite("bld_\(kind.rawValue)_r\(session.placingRotation % 4)")
+            ghost = makeAnchoredSprite("bld_\(kind.rawValue)_r\(rotation % 4)")
         }
         ghost.size = IsoLayout.buildingSpriteSize(footprint: size, texture: ghost.texture ?? art.texture("bld_castle_r0"), tileWidth: tileW)
         ghost.position = IsoLayout.footprintCenter(origin: origin, size: size, tileWidth: tileW, tileHeight: tileH)

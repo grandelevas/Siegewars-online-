@@ -219,6 +219,9 @@ struct BuildingPanel: View {
                         session.bump()
                     }
                 }
+                Button("Przesuń") {
+                    session.beginRelocate(building.id)
+                }
                 if building.definition.recipes.count > 1 {
                     ForEach(building.definition.recipes.indices, id: \.self) { index in
                         Button("Receptura \(index + 1)") {
