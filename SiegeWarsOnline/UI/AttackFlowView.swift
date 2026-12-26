@@ -91,9 +91,22 @@ struct ScoutScreen: View {
             }
             .buttonStyle(.bordered)
             .tint(MedievalTheme.gold)
+            Button(session.engine.scout?.stealth == true ? "Wstań" : "Skradanie") {
+                guard var scout = session.engine.scout else { return }
+                ScoutEngine.toggleStealth(state: &scout)
+                session.engine.scout = scout
+                session.bump()
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MedievalTheme.royal)
             if let scout = session.engine.scout {
                 Text("Pozycja \(Int(scout.x)), \(Int(scout.y))  •  Widziane budynki: \(scout.revealed.count)")
                     .foregroundStyle(MedievalTheme.parchment)
+                if scout.hiddenInForest {
+                    Text("Ukrycie w lesie — wróg zobaczy zwiadowcę tylko z bliska.")
+                        .font(.caption)
+                        .foregroundStyle(MedievalTheme.parchmentDim)
+                }
             }
             Button("Wróć z raportem") {
                 session.engine.finishScout()

@@ -69,16 +69,18 @@ final class EconomyTests: XCTestCase {
         XCTAssertGreaterThan(stone, 0)
     }
 
-    func testWarehouseCapacityPausesWhenFull() {
+    func testWarehouseHasNoStorageCap() {
         let engine = makeEngine()
         finishConstruction(engine, kind: .woodcutter)
-        engine.state.castleStorage = Inventory([.planks: engine.state.warehouseCapacity])
-        let beforeTrees = engine.state.map.treeCount
+        engine.state.castleStorage = Inventory([.planks: 5000])
+        let beforeLogs = engine.state.castleStorage.amount(of: .logs)
+            + engine.state.buildings.reduce(0) { $0 + $1.outputBuffer.amount(of: .logs) }
         engine.skipOffline(hours: 0.2)
-        let woodcutter = engine.state.buildings.first { $0.kind == .woodcutter }!
-        XCTAssertLessThanOrEqual(woodcutter.outputBuffer.total, Catalog.buildingOutputBuffer + 10)
-        XCTAssertLessThanOrEqual(engine.state.castleStorage.total, engine.state.warehouseCapacity)
-        _ = beforeTrees
+        let afterLogs = engine.state.castleStorage.amount(of: .logs)
+            + engine.state.buildings.reduce(0) { $0 + $1.outputBuffer.amount(of: .logs) }
+        XCTAssertGreaterThan(engine.state.castleStorage.total, 1000)
+        XCTAssertGreaterThanOrEqual(afterLogs, beforeLogs)
+        XCTAssertGreaterThan(engine.state.castleStorage.amount(of: .planks), 1000)
     }
 
     func testHouseGrowsPopulationWhenFed() {

@@ -43,7 +43,8 @@ final class RelocationTests: XCTestCase {
 
     func testMoveCastlePreservesStateAndTutorial() {
         let engine = makeEngine()
-        XCTAssertEqual(engine.state.tutorial.step, .buildWoodcutter)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
+        XCTAssertTrue(engine.state.tutorial.dismissed)
         guard let castle = engine.state.castle else {
             return XCTFail("Castle missing")
         }
@@ -68,13 +69,14 @@ final class RelocationTests: XCTestCase {
         XCTAssertEqual(engine.state.people.count, peopleCount)
         XCTAssertEqual(engine.state.castleStorage, storage)
         XCTAssertEqual(engine.state.treasury, treasury)
-        XCTAssertEqual(engine.state.tutorial.step, .buildWoodcutter)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
+        XCTAssertTrue(engine.state.tutorial.dismissed)
         XCTAssertTrue(engine.state.mapLocked)
         XCTAssertEqual(engine.state.phase, .playing)
 
         let woodcutter = firstValidOrigin(engine: engine, kind: .woodcutter)
         XCTAssertNil(engine.placeBuilding(kind: .woodcutter, origin: woodcutter, rotation: 0))
-        XCTAssertEqual(engine.state.tutorial.step, .buildSawmill)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
     }
 
     func testMoveRegularBuildingIsFreeAndKeepsConstruction() {
@@ -202,12 +204,15 @@ final class RelocationTests: XCTestCase {
         XCTAssertEqual(engine.state.castle?.origin, GridPoint(48, 47))
     }
 
-    func testTutorialAllowsImmediateCastleMove() {
+    func testTutorialDisabledStartsFreePlayAndAllowsImmediateCastleMove() {
+        XCTAssertFalse(Catalog.tutorialEnabled)
         let engine = GameEngine(state: .newGame(seed: 11))
-        XCTAssertEqual(engine.state.tutorial.step, .placeCastle)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
+        XCTAssertTrue(engine.state.tutorial.dismissed)
         XCTAssertFalse(engine.canEditVillageLayout())
         XCTAssertNil(engine.placeCastle(at: GridPoint(47, 47)))
-        XCTAssertEqual(engine.state.tutorial.step, .buildWoodcutter)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
+        XCTAssertTrue(engine.state.tutorial.dismissed)
         XCTAssertTrue(engine.canEditVillageLayout())
         XCTAssertTrue(TutorialStep.placeCastle.polishBody.contains("Układ"))
         XCTAssertTrue(TutorialStep.buildWoodcutter.polishBody.contains("Układ"))
@@ -215,10 +220,10 @@ final class RelocationTests: XCTestCase {
             return XCTFail("Castle missing")
         }
         XCTAssertNil(engine.moveBuilding(id: castle.id, to: GridPoint(46, 48)))
-        XCTAssertEqual(engine.state.tutorial.step, .buildWoodcutter)
-        XCTAssertFalse(engine.state.tutorial.dismissed)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
+        XCTAssertTrue(engine.state.tutorial.dismissed)
         engine.tick(realDelta: 1)
-        XCTAssertEqual(engine.state.tutorial.step, .buildWoodcutter)
+        XCTAssertEqual(engine.state.tutorial.step, .completed)
         XCTAssertEqual(engine.state.castle?.origin, GridPoint(46, 48))
     }
 }

@@ -28,7 +28,12 @@ enum Simulation {
         growPopulation(&state, dt: dt)
         assignWorkers(&state)
         assignDonkeys(&state)
+        ForestEcology.advanceGrowth(&state.map, dt: dt)
+        tickWildlife(&state, dt: dt)
+        spawnWildlifeIfNeeded(&state)
+        runHunters(&state, dt: dt)
         runProduction(&state, dt: dt)
+        tickFieldUnits(&state, dt: dt)
         enqueueHauls(&state)
         assignCarriers(&state)
         moveCarriers(&state, dt: dt)
@@ -176,11 +181,6 @@ enum Simulation {
             if !recipe.outputs.isEmpty && state.buildings[i].outputBuffer.total >= outputSpace {
                 continue
             }
-            if recipe.outputs.keys.contains(.coins) == false && def.kind != .mint {
-                if warehouseFull(state) && state.buildings[i].outputBuffer.total > 0 && consumersNeed(state, goods: Array(recipe.outputs.keys)).isEmpty {
-                    continue
-                }
-            }
 
             if !recipe.inputs.isEmpty && !state.buildings[i].inputBuffer.has(recipe.inputs) {
                 continue
@@ -197,6 +197,9 @@ enum Simulation {
             if speed <= 0 { continue }
 
             var cycle = recipe.cycleSeconds
+            if state.buildings[i].kind == .hunter {
+                continue
+            }
             if !def.gatherTerrain.isEmpty {
                 let distance = Placement.nearestSourceDistance(building: state.buildings[i], map: state.map)
                 cycle += Double(distance) * 2.0
@@ -230,8 +233,13 @@ enum Simulation {
             plantTree(&state, near: state.buildings[buildingIndex])
             return
         }
+        if state.buildings[buildingIndex].kind == .hunter {
+            return
+        }
         if state.buildings[buildingIndex].kind == .woodcutter {
-            cutNearestTree(&state, near: state.buildings[buildingIndex])
+            if !cutNearestTree(&state, near: state.buildings[buildingIndex]) {
+                return
+            }
         }
         for (good, amount) in recipe.outputs {
             if good == .coins {
@@ -242,29 +250,268 @@ enum Simulation {
         }
     }
 
-    static func cutNearestTree(_ state: inout GameState, near building: Building) {
-        if let best = state.map.nearestPoint(from: building.center, matching: { state.map.hasTree(at: $0) }, candidates: state.map.treePoints()) {
-            state.map.setTree(false, at: best)
+    @discardableResult
+    static func cutNearestTree(_ state: inout GameState, near building: Building) -> Bool {
+        guard let tree = ForestEcology.nearestMatureTree(on: state.map, from: building.center) else {
+            return false
         }
+        return ForestEcology.fell(&state.map, treeID: tree.id) != nil
     }
 
     static func plantTree(_ state: inout GameState, near building: Building) {
         var candidates: [GridPoint] = []
-        let origin = building.center
-        for dy in -16...16 {
-            for dx in -16...16 {
-                let point = GridPoint(origin.x + dx, origin.y + dy)
-                guard state.map.inBounds(point) else { continue }
-                if state.map.terrain(at: point) == .plains && state.building(at: point) == nil {
-                    let adjacentForest = point.neighbors8.contains { state.map.inBounds($0) && (state.map.terrain(at: $0) == .forest || state.map.hasTree(at: $0)) }
-                    if adjacentForest || building.center.manhattan(to: point) <= 12 {
+        if let zone = state.plantingZone(for: building.id) {
+            for dy in -zone.radius...zone.radius {
+                for dx in -zone.radius...zone.radius {
+                    let point = GridPoint(zone.center.x + dx, zone.center.y + dy)
+                    guard zone.contains(point), state.map.inBounds(point) else { continue }
+                    if (state.map.terrain(at: point) == .plains || state.map.terrain(at: point) == .forest)
+                        && state.building(at: point) == nil
+                        && ForestEcology.livingTrees(on: state.map, at: point).count < 3 {
                         candidates.append(point)
                     }
                 }
             }
+        } else {
+            let origin = building.center
+            for dy in -16...16 {
+                for dx in -16...16 {
+                    let point = GridPoint(origin.x + dx, origin.y + dy)
+                    guard state.map.inBounds(point) else { continue }
+                    if state.map.terrain(at: point) == .plains && state.building(at: point) == nil {
+                        let adjacentForest = point.neighbors8.contains { state.map.inBounds($0) && (state.map.terrain(at: $0) == .forest || state.map.hasTree(at: $0)) }
+                        if adjacentForest || building.center.manhattan(to: point) <= 12 {
+                            candidates.append(point)
+                        }
+                    }
+                }
+            }
         }
-        if let chosen = candidates.min(by: { building.center.manhattan(to: $0) < building.center.manhattan(to: $1) }) {
-            state.map.setTree(true, at: chosen)
+        let anchor = state.plantingZone(for: building.id)?.center ?? building.center
+        if let chosen = candidates.min(by: { anchor.manhattan(to: $0) < anchor.manhattan(to: $1) }) {
+            _ = ForestEcology.plantSapling(&state.map, at: chosen, planted: true)
+        }
+    }
+
+    static func spawnWildlifeIfNeeded(_ state: inout GameState) {
+        if state.wildlife.isEmpty {
+            seedWildlife(&state)
+        }
+        let matureTiles = Set(state.map.treeEntities.filter { $0.stage == .mature }.map(\.tile))
+        guard matureTiles.count >= 6 else { return }
+        let forestWildlife = state.wildlife.count
+        let desired = max(4, matureTiles.count / 18)
+        if forestWildlife >= desired { return }
+        var rng = SeededRNG(seed: state.map.seed &+ UInt64(state.tick) &+ 17)
+        let tiles = Array(matureTiles)
+        guard !tiles.isEmpty else { return }
+        let tile = tiles[rng.int(in: 0..<tiles.count)]
+        let kind: WildlifeKind = rng.bool() ? .deer : .rabbit
+        let id = state.allocateWildlifeID()
+        state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5))
+    }
+
+    static func seedWildlife(_ state: inout GameState) {
+        var rng = SeededRNG(seed: state.map.seed &+ 404)
+        let tiles = state.map.treePoints()
+        guard !tiles.isEmpty else { return }
+        let count = min(18, max(6, tiles.count / 40))
+        for i in 0..<count {
+            let tile = tiles[rng.int(in: 0..<tiles.count)]
+            let kind: WildlifeKind = i % 2 == 0 ? .deer : .rabbit
+            let id = state.allocateWildlifeID()
+            state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.45, y: Double(tile.y) + 0.55))
+        }
+    }
+
+    static func tickWildlife(_ state: inout GameState, dt: Double) {
+        var rng = SeededRNG(seed: state.map.seed &+ UInt64(max(0, state.tick)) &+ 91)
+        for i in state.wildlife.indices {
+            state.wildlife[i].wanderAngle += (rng.bool() ? 0.7 : -0.55) * dt
+            let speed = state.wildlife[i].kind == .rabbit ? 0.85 : 0.55
+            let nx = state.wildlife[i].x + cos(state.wildlife[i].wanderAngle) * speed * dt
+            let ny = state.wildlife[i].y + sin(state.wildlife[i].wanderAngle) * speed * dt
+            let tile = GridPoint(Int(floor(nx)), Int(floor(ny)))
+            if state.map.inBounds(tile), state.map.hasTree(at: tile) || state.map.terrain(at: tile) == .forest {
+                state.wildlife[i].x = nx
+                state.wildlife[i].y = ny
+            } else {
+                state.wildlife[i].wanderAngle += .pi * 0.6
+                let home = GridPoint(Int(state.wildlife[i].homeX.rounded()), Int(state.wildlife[i].homeY.rounded()))
+                if state.map.inBounds(home), state.map.hasTree(at: home) {
+                    state.wildlife[i].x += (state.wildlife[i].homeX - state.wildlife[i].x) * min(1, dt)
+                    state.wildlife[i].y += (state.wildlife[i].homeY - state.wildlife[i].y) * min(1, dt)
+                }
+            }
+        }
+        state.wildlife.removeAll { animal in
+            let tile = GridPoint(Int(floor(animal.x)), Int(floor(animal.y)))
+            return !state.map.inBounds(tile) || (!state.map.hasTree(at: tile) && ForestEcology.matureClusterCount(on: state.map, around: tile, radius: 3) == 0)
+        }
+    }
+
+    static func runHunters(_ state: inout GameState, dt: Double) {
+        let hunterBuildings = state.buildings.filter { $0.kind == .hunter && $0.isOperational }
+        for building in hunterBuildings {
+            for workerID in building.workerIDs {
+                if !state.hunterOutings.contains(where: { $0.personID == workerID }) {
+                    state.hunterOutings.append(HunterOuting(personID: workerID, buildingID: building.id))
+                }
+            }
+        }
+        state.hunterOutings.removeAll { outing in
+            !state.people.contains(where: { $0.id == outing.personID && $0.buildingID == outing.buildingID })
+        }
+
+        for i in state.hunterOutings.indices {
+            tickHunter(&state, index: i, dt: dt)
+        }
+    }
+
+    static func tickHunter(_ state: inout GameState, index: Int, dt: Double) {
+        guard let personIndex = state.people.firstIndex(where: { $0.id == state.hunterOutings[index].personID }),
+              let building = state.building(id: state.hunterOutings[index].buildingID) else { return }
+        state.hunterOutings[index].phaseTime += dt
+        if let profession = building.definition.profession {
+            state.people[personIndex].experience[profession.rawValue, default: 0] += dt
+        }
+
+        switch state.hunterOutings[index].phase {
+        case .atLodge:
+            state.people[personIndex].x = Double(building.center.x)
+            state.people[personIndex].y = Double(building.center.y)
+            if let prey = nearestWildlife(state, from: building.center) {
+                state.hunterOutings[index].targetWildlifeID = prey.id
+                state.hunterOutings[index].phase = .leavingLodge
+                state.hunterOutings[index].phaseTime = 0
+                assignHunterPath(&state, outingIndex: index, to: GridPoint(Int(prey.x.rounded()), Int(prey.y.rounded())))
+            }
+        case .leavingLodge, .stalking:
+            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: 1.8)
+            if let preyID = state.hunterOutings[index].targetWildlifeID,
+               let prey = state.wildlife.first(where: { $0.id == preyID }) {
+                let dist = hypot(state.people[personIndex].x - prey.x, state.people[personIndex].y - prey.y)
+                if dist < 1.3 {
+                    state.hunterOutings[index].phase = .hunting
+                    state.hunterOutings[index].phaseTime = 0
+                } else if hunterArrived(state.hunterOutings[index]) {
+                    assignHunterPath(&state, outingIndex: index, to: GridPoint(Int(prey.x.rounded()), Int(prey.y.rounded())))
+                    state.hunterOutings[index].phase = .stalking
+                }
+            } else if hunterArrived(state.hunterOutings[index]) {
+                state.hunterOutings[index].phase = .returning
+                assignHunterPath(&state, outingIndex: index, to: building.center)
+            }
+        case .hunting:
+            if state.hunterOutings[index].phaseTime >= Catalog.hunterHuntSeconds {
+                if let preyID = state.hunterOutings[index].targetWildlifeID {
+                    state.wildlife.removeAll { $0.id == preyID }
+                }
+                state.hunterOutings[index].carryingGame = true
+                state.hunterOutings[index].phase = .returning
+                state.hunterOutings[index].phaseTime = 0
+                assignHunterPath(&state, outingIndex: index, to: building.center)
+            }
+        case .returning:
+            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: 1.7)
+            if hunterArrived(state.hunterOutings[index]) || building.center.manhattan(to: GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))) <= 1 {
+                state.people[personIndex].x = Double(building.center.x)
+                state.people[personIndex].y = Double(building.center.y)
+                state.hunterOutings[index].phase = .processing
+                state.hunterOutings[index].phaseTime = 0
+            }
+        case .processing:
+            state.people[personIndex].x = Double(building.center.x)
+            state.people[personIndex].y = Double(building.center.y)
+            if state.hunterOutings[index].phaseTime >= Catalog.hunterProcessSeconds {
+                if state.hunterOutings[index].carryingGame, let bIndex = state.buildingIndex(id: building.id) {
+                    let space = Catalog.bufferCapacity(base: building.definition.outputBufferBase, level: building.level)
+                    if state.buildings[bIndex].outputBuffer.total < space {
+                        state.buildings[bIndex].outputBuffer.add(.meat, 1)
+                    }
+                }
+                state.hunterOutings[index].carryingGame = false
+                state.hunterOutings[index].targetWildlifeID = nil
+                state.hunterOutings[index].phase = .atLodge
+                state.hunterOutings[index].phaseTime = 0
+            }
+        }
+    }
+
+    static func nearestWildlife(_ state: GameState, from origin: GridPoint) -> Wildlife? {
+        state.wildlife.min { lhs, rhs in
+            origin.manhattan(to: GridPoint(Int(lhs.x.rounded()), Int(lhs.y.rounded())))
+                < origin.manhattan(to: GridPoint(Int(rhs.x.rounded()), Int(rhs.y.rounded())))
+        }
+    }
+
+    static func assignHunterPath(_ state: inout GameState, outingIndex: Int, to goal: GridPoint) {
+        let start = GridPoint(
+            Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.x.rounded() ?? Double(goal.x)),
+            Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.y.rounded() ?? Double(goal.y))
+        )
+        let mask = state.unitBlockedMask()
+        if let path = Pathfinding.findPath(from: start, to: goal, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+            state.hunterOutings[outingIndex].path = path
+        } else {
+            state.hunterOutings[outingIndex].path = [start, goal]
+        }
+        state.hunterOutings[outingIndex].pathIndex = 0
+        state.hunterOutings[outingIndex].moveProgress = 0
+    }
+
+    static func followHunterPath(_ state: inout GameState, outingIndex: Int, personIndex: Int, dt: Double, speed: Double) {
+        guard !state.hunterOutings[outingIndex].path.isEmpty else { return }
+        state.hunterOutings[outingIndex].moveProgress += speed * dt
+        while state.hunterOutings[outingIndex].moveProgress >= 1
+            && state.hunterOutings[outingIndex].pathIndex < state.hunterOutings[outingIndex].path.count - 1 {
+            state.hunterOutings[outingIndex].moveProgress -= 1
+            state.hunterOutings[outingIndex].pathIndex += 1
+        }
+        let pose = Motion.interpolate(
+            path: state.hunterOutings[outingIndex].path,
+            pathIndex: state.hunterOutings[outingIndex].pathIndex,
+            moveProgress: state.hunterOutings[outingIndex].moveProgress
+        )
+        state.people[personIndex].x = pose.x
+        state.people[personIndex].y = pose.y
+    }
+
+    static func hunterArrived(_ outing: HunterOuting) -> Bool {
+        outing.path.isEmpty || outing.pathIndex >= max(0, outing.path.count - 1)
+    }
+
+    static func tickFieldUnits(_ state: inout GameState, dt: Double) {
+        for i in state.fieldUnits.indices {
+            guard let destination = state.fieldUnits[i].destination else { continue }
+            if state.fieldUnits[i].path.isEmpty {
+                let start = GridPoint(Int(state.fieldUnits[i].x.rounded()), Int(state.fieldUnits[i].y.rounded()))
+                let mask = state.unitBlockedMask()
+                state.fieldUnits[i].path = Pathfinding.findPath(from: start, to: destination, map: state.map, blockedMask: mask, allowGoalBlocked: true) ?? [start, destination]
+                state.fieldUnits[i].pathIndex = 0
+                state.fieldUnits[i].moveProgress = 0
+            }
+            let stealth = state.fieldUnits[i].kind == .scout && state.fieldUnits[i].stealth
+            let speed = stealth ? Catalog.scoutStealthSpeed : (state.fieldUnits[i].kind == .scout ? Catalog.scoutWalkSpeed : Catalog.soldierWalkSpeed)
+            state.fieldUnits[i].moveProgress += speed * dt
+            while state.fieldUnits[i].moveProgress >= 1 && state.fieldUnits[i].pathIndex < state.fieldUnits[i].path.count - 1 {
+                state.fieldUnits[i].moveProgress -= 1
+                state.fieldUnits[i].pathIndex += 1
+            }
+            let pose = Motion.interpolate(
+                path: state.fieldUnits[i].path,
+                pathIndex: state.fieldUnits[i].pathIndex,
+                moveProgress: state.fieldUnits[i].moveProgress
+            )
+            state.fieldUnits[i].x = pose.x
+            state.fieldUnits[i].y = pose.y
+            if pose.moving {
+                state.fieldUnits[i].facing = pose.facing
+            }
+            if state.fieldUnits[i].pathIndex >= max(0, state.fieldUnits[i].path.count - 1) {
+                state.fieldUnits[i].destination = nil
+                state.fieldUnits[i].path = []
+            }
         }
     }
 
@@ -286,22 +533,15 @@ enum Simulation {
     static func nearestSourcePoint(building: Building, map: GameMap) -> GridPoint? {
         let wanted = Catalog.definition(for: building.kind).gatherTerrain
         guard !wanted.isEmpty else { return nil }
-        let candidates = building.kind == .woodcutter ? map.treePoints() : wanted.flatMap { map.points(of: $0) }
-        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
-    }
-
-    static func warehouseFull(_ state: GameState) -> Bool {
-        state.castleStorage.total >= max(1, state.warehouseCapacity)
-    }
-
-    static func consumersNeed(_ state: GameState, goods: [Good]) -> [Building] {
-        state.buildings.filter { building in
-            guard building.isOperational else { return false }
-            let def = building.definition
-            guard !def.recipes.isEmpty else { return false }
-            let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
-            return goods.contains { recipe.inputs[$0, default: 0] > 0 }
+        let candidates: [GridPoint]
+        if building.kind == .woodcutter {
+            candidates = map.treeEntities.filter { $0.stage == .mature }.map(\.tile)
+        } else if building.kind == .hunter {
+            candidates = map.treePoints()
+        } else {
+            candidates = wanted.flatMap { map.points(of: $0) }
         }
+        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
     }
 
     static func enqueueHauls(_ state: inout GameState) {
@@ -492,9 +732,9 @@ enum Simulation {
             }
             let task = state.carrierTasks[i]
             if let personIndex = state.people.firstIndex(where: { $0.id == task.personID }) {
-                let point = task.path[min(task.pathIndex, task.path.count - 1)]
-                state.people[personIndex].x = Double(point.x)
-                state.people[personIndex].y = Double(point.y)
+                let pose = Motion.interpolate(path: task.path, pathIndex: task.pathIndex, moveProgress: task.moveProgress)
+                state.people[personIndex].x = pose.x
+                state.people[personIndex].y = pose.y
                 state.people[personIndex].experience[Profession.carrier.rawValue, default: 0] += dt
             }
         }
@@ -581,21 +821,7 @@ enum Simulation {
         case .buildingInput:
             state.buildings[bIndex].inputBuffer.add(good, task.amount)
         case .warehouse:
-            if warehouseFull(state) {
-                // bounce back to output if warehouse full
-                if let from = task.fromBuildingID, let fIndex = state.buildingIndex(id: from) {
-                    state.buildings[fIndex].outputBuffer.add(good, task.amount)
-                }
-            } else {
-                let space = max(0, state.warehouseCapacity - state.castleStorage.total)
-                let stored = min(space, task.amount)
-                if stored > 0 {
-                    state.castleStorage.add(good, stored)
-                }
-                if stored < task.amount, let from = task.fromBuildingID, let fIndex = state.buildingIndex(id: from) {
-                    state.buildings[fIndex].outputBuffer.add(good, task.amount - stored)
-                }
-            }
+            state.castleStorage.add(good, task.amount)
         }
     }
 
@@ -674,6 +900,17 @@ enum Simulation {
             if state.soldiers.count < state.militaryCap {
                 let id = state.allocateSoldierID()
                 state.soldiers.append(Soldier(id: id, kind: job.unit))
+                let spawn = state.building(id: job.barracksID)?.center ?? state.castle?.center ?? GridPoint(50, 50)
+                let fieldID = state.allocateFieldUnitID()
+                state.fieldUnits.append(
+                    FieldUnit(
+                        id: fieldID,
+                        kind: FieldUnitKind(unit: job.unit),
+                        x: Double(spawn.x) + 0.4,
+                        y: Double(spawn.y) + 1.1,
+                        soldierID: id
+                    )
+                )
             }
         }
         TutorialLogic.refresh(&state)

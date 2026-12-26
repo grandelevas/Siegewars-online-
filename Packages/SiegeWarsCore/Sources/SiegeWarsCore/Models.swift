@@ -337,6 +337,55 @@ public struct VisualAgent: Equatable, Sendable {
     public var kind: VisualAgentKind
     public var cargo: Good?
     public var hasDonkey: Bool
+    public var hidden: Bool
+    public var stealth: Bool
+    public var selected: Bool
+    public var carryingGame: Bool
+    public var facing: Double
+    public var moving: Bool
+    public var action: VisualAction
+
+    public init(
+        id: Int,
+        x: Double,
+        y: Double,
+        kind: VisualAgentKind,
+        cargo: Good? = nil,
+        hasDonkey: Bool = false,
+        hidden: Bool = false,
+        stealth: Bool = false,
+        selected: Bool = false,
+        carryingGame: Bool = false,
+        facing: Double = 0,
+        moving: Bool = false,
+        action: VisualAction = .idle
+    ) {
+        self.id = id
+        self.x = x
+        self.y = y
+        self.kind = kind
+        self.cargo = cargo
+        self.hasDonkey = hasDonkey
+        self.hidden = hidden
+        self.stealth = stealth
+        self.selected = selected
+        self.carryingGame = carryingGame
+        self.facing = facing
+        self.moving = moving
+        self.action = action
+    }
+}
+
+public enum VisualAction: String, Sendable {
+    case idle
+    case walk
+    case stealth
+    case chop
+    case plant
+    case hunt
+    case carryGame
+    case graze
+    case hop
 }
 
 public enum VisualAgentKind: String, Sendable {
@@ -345,4 +394,8 @@ public enum VisualAgentKind: String, Sendable {
     case donkey
     case scout
     case soldier
+    case hunter
+    case deer
+    case rabbit
+    case forester
 }

@@ -13,6 +13,12 @@ public struct BattleUnit: Codable, Equatable, Identifiable, Sendable {
     public var selected: Bool
     public var attackCooldown: Double
     public var experience: Double
+    public var facing: Double
+    public var destX: Double?
+    public var destY: Double?
+    public var lastAspect: AttackAspect
+    public var ambushReady: Bool
+    public var lastAmbush: Bool
 }
 
 public struct BattleBuilding: Codable, Equatable, Identifiable, Sendable {
@@ -74,7 +80,13 @@ public enum BattleEngine {
                     targetBuildingID: nil,
                     selected: false,
                     attackCooldown: 0,
-                    experience: defender.experience
+                    experience: defender.experience,
+                    facing: -.pi / 2,
+                    destX: nil,
+                    destY: nil,
+                    lastAspect: .front,
+                    ambushReady: true,
+                    lastAmbush: false
                 )
             )
             nextID += 1
@@ -124,7 +136,13 @@ public enum BattleEngine {
                 targetBuildingID: nil,
                 selected: false,
                 attackCooldown: 0,
-                experience: 0
+                experience: 0,
+                facing: .pi / 2,
+                destX: nil,
+                destY: nil,
+                lastAspect: .front,
+                ambushReady: true,
+                lastAmbush: false
             )
         )
         state.nextUnitID += 1
@@ -151,8 +169,8 @@ public enum BattleEngine {
             } else {
                 state.units[i].targetBuildingID = nil
                 state.units[i].targetUnitID = nil
-                state.units[i].x = Double(target.x)
-                state.units[i].y = Double(target.y)
+                state.units[i].destX = Double(target.x)
+                state.units[i].destY = Double(target.y)
             }
         }
     }
@@ -241,9 +259,16 @@ public enum BattleEngine {
     }
 
     private static func actAttacker(_ state: inout BattleState, index: Int, dt: Double) {
+        if let destX = state.units[index].destX, let destY = state.units[index].destY, state.units[index].targetUnitID == nil, state.units[index].targetBuildingID == nil {
+            moveToward(&state, index: index, x: destX, y: destY, dt: dt)
+            if hypot(state.units[index].x - destX, state.units[index].y - destY) < 0.2 {
+                state.units[index].destX = nil
+                state.units[index].destY = nil
+            }
+            return
+        }
         if let targetID = state.units[index].targetUnitID, let target = state.units.first(where: { $0.id == targetID && $0.hp > 0 }) {
-            moveToward(&state, index: index, x: target.x, y: target.y, dt: dt)
-            tryAttackUnit(&state, attackerIndex: index, targetID: targetID)
+            engageUnit(&state, index: index, target: target, dt: dt)
             return
         }
         if let buildingID = state.units[index].targetBuildingID, let building = state.buildings.first(where: { $0.id == buildingID && $0.hp > 0 }) {
@@ -262,12 +287,34 @@ public enum BattleEngine {
     }
 
     private static func actDefender(_ state: inout BattleState, index: Int, dt: Double) {
-        if let attacker = state.units.filter({ $0.isAttacker && $0.hp > 0 }).min(by: {
+        let visibleAttackers = state.units.filter { attacker in
+            guard attacker.isAttacker, attacker.hp > 0 else { return false }
+            return true
+        }
+        if let attacker = visibleAttackers.min(by: {
             hypot($0.x - state.units[index].x, $0.y - state.units[index].y) < hypot($1.x - state.units[index].x, $1.y - state.units[index].y)
         }) {
-            moveToward(&state, index: index, x: attacker.x, y: attacker.y, dt: dt)
-            tryAttackUnit(&state, attackerIndex: index, targetID: attacker.id)
+            engageUnit(&state, index: index, target: attacker, dt: dt)
         }
+    }
+
+    private static func engageUnit(_ state: inout BattleState, index: Int, target: BattleUnit, dt: Double) {
+        let kind = state.units[index].kind
+        let dist = hypot(state.units[index].x - target.x, state.units[index].y - target.y)
+        if kind == .archer {
+            if dist < 3.4 {
+                let awayX = state.units[index].x - (target.x - state.units[index].x)
+                let awayY = state.units[index].y - (target.y - state.units[index].y)
+                moveToward(&state, index: index, x: awayX, y: awayY, dt: dt)
+            } else if dist > 5.6 {
+                moveToward(&state, index: index, x: target.x, y: target.y, dt: dt)
+            } else {
+                state.units[index].facing = Tactics.facing(from: (state.units[index].x, state.units[index].y), to: (target.x, target.y))
+            }
+        } else {
+            moveToward(&state, index: index, x: target.x, y: target.y, dt: dt)
+        }
+        tryAttackUnit(&state, attackerIndex: index, targetID: target.id)
     }
 
     private static func towerFire(_ state: inout BattleState, dt: Double) {
@@ -291,8 +338,24 @@ public enum BattleEngine {
         let range = state.units[attackerIndex].kind == .archer ? 6.0 : 1.4
         let dist = hypot(state.units[attackerIndex].x - state.units[targetIndex].x, state.units[attackerIndex].y - state.units[targetIndex].y)
         guard dist <= range, state.units[attackerIndex].attackCooldown <= 0 else { return }
-        let damage = state.units[attackerIndex].kind == .archer ? 10 : 14
+        state.units[attackerIndex].facing = Tactics.facing(
+            from: (state.units[attackerIndex].x, state.units[attackerIndex].y),
+            to: (state.units[targetIndex].x, state.units[targetIndex].y)
+        )
+        let aspect = Tactics.aspect(
+            attacker: (state.units[attackerIndex].x, state.units[attackerIndex].y),
+            target: (state.units[targetIndex].x, state.units[targetIndex].y),
+            targetFacing: state.units[targetIndex].facing
+        )
+        let attackerTile = GridPoint(Int(state.units[attackerIndex].x.rounded()), Int(state.units[attackerIndex].y.rounded()))
+        let onTrail = state.map.inBounds(attackerTile) && state.map.terrain(at: attackerTile).providesAmbushCover
+        let ambush = Tactics.ambushMultiplier(attackerOnTrail: onTrail, firstStrike: state.units[attackerIndex].ambushReady)
+        let base = state.units[attackerIndex].kind == .archer ? 10.0 : 14.0
+        let damage = Int((base * Tactics.damageMultiplier(aspect: aspect, targetKind: state.units[targetIndex].kind) * ambush).rounded())
         state.units[targetIndex].hp -= damage
+        state.units[targetIndex].lastAspect = aspect
+        state.units[attackerIndex].lastAmbush = ambush > 1
+        state.units[attackerIndex].ambushReady = false
         state.units[attackerIndex].attackCooldown = 0.8
         state.units[attackerIndex].experience += 1
     }
@@ -313,6 +376,7 @@ public enum BattleEngine {
         let dy = y - state.units[index].y
         let dist = hypot(dx, dy)
         guard dist > 0.15 else { return }
+        state.units[index].facing = atan2(dy, dx)
         let step = min(dist, speed * dt)
         let nx = state.units[index].x + dx / dist * step
         let ny = state.units[index].y + dy / dist * step
@@ -320,6 +384,10 @@ public enum BattleEngine {
         if !blocked(point, state: state) || state.units[index].kind == .archer {
             state.units[index].x = nx
             state.units[index].y = ny
+            let tile = GridPoint(Int(nx.rounded()), Int(ny.rounded()))
+            if state.map.inBounds(tile), state.map.terrain(at: tile).providesAmbushCover {
+                state.units[index].ambushReady = true
+            }
         }
     }
 
@@ -334,7 +402,7 @@ public enum BattleEngine {
         if state.buildings.contains(where: { $0.hp > 0 && $0.kind != .gate && $0.tiles.contains(point) }) {
             return true
         }
-        return !state.map.terrain(at: point).isWalkableForCarrier && state.map.terrain(at: point) != .plains
+        return !state.map.terrain(at: point).isWalkableForUnit
     }
 }
 
@@ -346,6 +414,9 @@ public struct ScoutState: Codable, Equatable, Sendable {
     public var caught: Bool
     public var elapsed: Double
     public var opponent: OpponentCastle
+    public var stealth: Bool
+    public var hiddenInForest: Bool
+    public var facing: Double
 }
 
 public enum ScoutEngine {
@@ -357,24 +428,43 @@ public enum ScoutEngine {
             returning: false,
             caught: false,
             elapsed: 0,
-            opponent: opponent
+            opponent: opponent,
+            stealth: false,
+            hiddenInForest: false,
+            facing: -.pi / 2
         )
     }
 
     public static func move(state: inout ScoutState, dx: Double, dy: Double) {
         guard !state.caught else { return }
-        state.x = min(Double(state.opponent.map.size - 1), max(0, state.x + dx))
-        state.y = min(Double(state.opponent.map.size - 1), max(0, state.y + dy))
+        let scale = state.stealth ? 0.55 : 1.0
+        state.facing = atan2(dy, dx)
+        state.x = min(Double(state.opponent.map.size - 1), max(0, state.x + dx * scale))
+        state.y = min(Double(state.opponent.map.size - 1), max(0, state.y + dy * scale))
+        state.hiddenInForest = Tactics.isHiddenInForest(map: state.opponent.map, x: state.x, y: state.y)
         reveal(&state)
+    }
+
+    public static func toggleStealth(state: inout ScoutState) {
+        state.stealth.toggle()
     }
 
     public static func tick(state: inout ScoutState, dt: Double) {
         state.elapsed += dt
+        state.hiddenInForest = Tactics.isHiddenInForest(map: state.opponent.map, x: state.x, y: state.y)
         reveal(&state)
-        let castle = state.opponent.buildings.first { $0.kind == .castle }
-        if let castle {
-            let dist = hypot(state.x - Double(castle.center.x), state.y - Double(castle.center.y))
-            if dist < 3.5 && Int(state.elapsed) % 7 == 0 && state.elapsed > 4 {
+        let observers = state.opponent.buildings.filter { $0.kind == .castle || $0.kind == .defenseTower }
+        for observer in observers {
+            let tile = GridPoint(Int(state.x.rounded()), Int(state.y.rounded()))
+            let ambushCover = state.opponent.map.inBounds(tile) && state.opponent.map.terrain(at: tile).providesAmbushCover
+            let detected = Tactics.canDetectScout(
+                observer: (Double(observer.center.x), Double(observer.center.y)),
+                scout: (state.x, state.y),
+                stealth: state.stealth,
+                hiddenInForest: state.hiddenInForest,
+                ambushCover: ambushCover
+            )
+            if detected && observer.kind == .castle && Int(state.elapsed) % 7 == 0 && state.elapsed > 4 {
                 state.caught = true
             }
         }

@@ -64,40 +64,167 @@ struct WarehouseView: View {
     @EnvironmentObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
 
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    private let resourceGoods: [Good] = [
+        .logs, .planks, .stone, .coal, .ironOre, .goldOre, .iron, .gold,
+        .wheat, .flour, .bread, .water, .pig, .meat, .fish,
+        .sword, .spear, .bow, .shield, .armor, .lightArmor, .arrows
+    ]
+
     var body: some View {
         NavigationStack {
-            List {
-                Section("Pojemność \(session.state.castleStorage.total)/\(session.state.warehouseCapacity)") {
-                    ForEach(Good.warehouseGoods, id: \.self) { good in
-                        HStack {
-                            Text(good.polishName)
-                                .foregroundStyle(MedievalTheme.woodDark)
-                            Spacer()
-                            Text("\(session.state.castleStorage.amount(of: good))")
-                                .foregroundStyle(MedievalTheme.gold)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    sectionCard("Skarbiec / Surowce") {
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            IconTile(icon: "icon_coins", title: "Pieniądze", count: session.state.treasury)
+                            ForEach(resourceGoods, id: \.self) { good in
+                                IconTile(icon: iconName(for: good), title: good.polishName, count: session.state.castleStorage.amount(of: good))
+                            }
                         }
                     }
-                }
-                Section("Skarbiec") {
-                    HStack {
-                        Text("Pieniądze")
-                        Spacer()
-                        Text("\(session.state.treasury)")
+
+                    sectionCard("Transport / Stajnia") {
+                        let donkeyCarriers = session.state.assignedDonkeyPersonIDs.count
+                        let footCarriers = max(0, session.state.idleCivilians.count - donkeyCarriers)
+                        let haul = footCarriers * Catalog.carrierCapacityFoot + donkeyCarriers * Catalog.carrierCapacityDonkey
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            IconTile(icon: "icon_donkey", title: "Osły", count: session.state.donkeys)
+                            IconTile(icon: "unit_donkey_0", title: "Przy pracy", count: donkeyCarriers)
+                            IconTile(icon: "icon_carrier", title: "Tragarze", count: session.state.idleCivilians.count)
+                            IconTile(icon: "icon_planks", title: "Udźwig", count: haul)
+                        }
                     }
-                    HStack {
-                        Text("Osły")
-                        Spacer()
-                        Text("\(session.state.donkeys)")
+
+                    sectionCard("Wojsko") {
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            Button {
+                                if let scout = session.state.fieldUnits.first(where: { $0.kind == .scout }) {
+                                    session.selectedFieldUnitID = scout.id
+                                    session.selectedBuildingID = nil
+                                    session.bump()
+                                    dismiss()
+                                }
+                            } label: {
+                                IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
+                            }
+                            armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
+                            armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
+                            armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
+                        }
+                        Button("Otwórz baraki") {
+                            dismiss()
+                            session.showBarracks = true
+                        }
+                        .font(.caption.bold())
+                        .foregroundStyle(MedievalTheme.gold)
+                        .padding(.top, 4)
                     }
                 }
+                .padding(14)
             }
-            .scrollContentBackground(.hidden)
             .background(MedievalSheetBackground())
-            .navigationTitle("Spichlerz i zamek")
+            .navigationTitle("Zamek")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+    }
+
+    private func sectionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(MedievalTheme.gold)
+            content()
+        }
+        .padding(12)
+        .medievalPanel(corner: 14)
+    }
+
+    private func armyTile(_ title: String, _ count: Int, _ icon: String) -> some View {
+        Button {
+            dismiss()
+            session.showBarracks = true
+        } label: {
+            IconTile(icon: icon, title: title, count: count)
+        }
+    }
+
+    private func iconName(for good: Good) -> String {
+        switch good {
+        case .logs: return "icon_logs"
+        case .planks: return "icon_planks"
+        case .stone: return "icon_stone"
+        case .wheat: return "icon_wheat"
+        case .flour: return "icon_flour"
+        case .bread: return "icon_bread"
+        case .water: return "icon_water"
+        case .pig: return "icon_pig"
+        case .meat: return "icon_meat"
+        case .fish: return "icon_fish"
+        case .coal: return "icon_coal"
+        case .ironOre: return "icon_ironOre"
+        case .goldOre: return "icon_goldOre"
+        case .iron: return "icon_iron"
+        case .gold: return "icon_gold"
+        case .sword: return "icon_sword"
+        case .spear: return "icon_spear"
+        case .bow: return "icon_bow"
+        case .shield: return "icon_shield"
+        case .armor: return "icon_armor"
+        case .lightArmor: return "icon_lightArmor"
+        case .arrows: return "icon_arrows"
+        case .coins: return "icon_coins"
+        }
+    }
+}
+
+struct IconTile: View {
+    let icon: String
+    let title: String
+    let count: Int
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(uiImage: MedievalArtCache.shared.uiImage(icon))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 42, height: 42)
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(MedievalTheme.woodDark)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text("\(count)")
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(MedievalTheme.gold)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.93, green: 0.84, blue: 0.62), Color(red: 0.82, green: 0.66, blue: 0.40)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(MedievalTheme.gold, lineWidth: 1.6)
+                )
+                .shadow(color: MedievalTheme.woodDark.opacity(0.28), radius: 3, y: 2)
+        )
+        .overlay(alignment: .top) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.18))
+                .frame(height: 8)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+        }
     }
 }
 
@@ -127,7 +254,14 @@ struct BarracksView: View {
                         }
                     }
                 }
-                Section("Armia") {
+                Section("Wojsko") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
+                        IconTile(icon: "unit_swordsman_0", title: "Miecznik", count: session.state.soldiers.filter { $0.kind == .swordsman }.count)
+                        IconTile(icon: "unit_spearman_0", title: "Włócznik", count: session.state.soldiers.filter { $0.kind == .spearman }.count)
+                        IconTile(icon: "unit_archer_0", title: "Łucznik", count: session.state.soldiers.filter { $0.kind == .archer }.count)
+                    }
+                    .listRowBackground(Color.clear)
                     ForEach(session.state.soldiers) { soldier in
                         HStack {
                             Image(uiImage: MedievalArtCache.shared.uiImage("unit_\(soldier.kind.rawValue)_0"))
@@ -221,6 +355,11 @@ struct BuildingPanel: View {
                 }
                 Button("Przesuń") {
                     session.beginRelocate(building.id)
+                }
+                if building.kind == .forester && building.phase == .active {
+                    Button("Wyznacz obszar sadzenia") {
+                        session.beginPlantingDesignation()
+                    }
                 }
                 if building.definition.recipes.count > 1 {
                     ForEach(building.definition.recipes.indices, id: \.self) { index in

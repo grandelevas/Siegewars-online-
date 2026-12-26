@@ -41,7 +41,14 @@ struct MedievalPanel: ViewModifier {
                                 lineWidth: 2.5
                             )
                     )
-                    .shadow(color: MedievalTheme.woodDark.opacity(0.45), radius: 6, y: 3)
+                    .shadow(color: MedievalTheme.woodDark.opacity(0.38), radius: 8, y: 4)
+                    .overlay(alignment: .top) {
+                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .fill(Color.white.opacity(0.10))
+                            .frame(height: 10)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 3)
+                    }
             )
     }
 }

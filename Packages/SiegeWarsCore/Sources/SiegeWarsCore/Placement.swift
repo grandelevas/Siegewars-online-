@@ -80,6 +80,8 @@ public enum Placement {
         guard !wanted.isEmpty else { return 0 }
         let candidates: [GridPoint]
         if building.kind == .woodcutter {
+            candidates = map.treeEntities.filter { $0.stage == .mature }.map(\.tile)
+        } else if building.kind == .hunter {
             candidates = map.treePoints()
         } else {
             candidates = wanted.flatMap { map.points(of: $0) }
