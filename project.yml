@@ -27,6 +27,10 @@ targets:
         excludes:
           - "**/.DS_Store"
           - "Resources/Info.plist"
+          - "Resources/MedievalArt/**"
+      - path: SiegeWarsOnline/Resources/MedievalArt
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: SiegeWarsCore
         product: SiegeWarsCore

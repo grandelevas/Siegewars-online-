@@ -1,5 +1,6 @@
 import SwiftUI
 import SiegeWarsCore
+import UIKit
 
 struct BuildMenuView: View {
     @EnvironmentObject var session: GameSession
@@ -23,12 +24,16 @@ struct BuildMenuView: View {
                                 session.beginPlace(kind)
                                 dismiss()
                             } label: {
-                                HStack {
+                                HStack(spacing: 10) {
+                                    Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: kind)))
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 42, height: 42)
                                     VStack(alignment: .leading) {
-                                        Text(def.polishName).foregroundStyle(.white)
+                                        Text(def.polishName).foregroundStyle(MedievalTheme.woodDark)
                                         Text("\(def.footprint.width)×\(def.footprint.height)  •  \(def.planksCost) desek, \(def.stoneCost) kamienia")
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(MedievalTheme.wood)
                                     }
                                     Spacer()
                                 }
@@ -38,11 +43,20 @@ struct BuildMenuView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(Color(red: 0.10, green: 0.08, blue: 0.07))
+            .background(MedievalSheetBackground())
             .navigationTitle("Budowa")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
+    }
+
+    private func previewName(for kind: BuildingKind) -> String {
+        switch kind {
+        case .wall: return "wall_15"
+        case .gate: return "bld_gate_h"
+        default: return "bld_\(kind.rawValue)_r0"
+        }
     }
 }
 
@@ -57,8 +71,10 @@ struct WarehouseView: View {
                     ForEach(Good.warehouseGoods, id: \.self) { good in
                         HStack {
                             Text(good.polishName)
+                                .foregroundStyle(MedievalTheme.woodDark)
                             Spacer()
                             Text("\(session.state.castleStorage.amount(of: good))")
+                                .foregroundStyle(MedievalTheme.gold)
                         }
                     }
                 }
@@ -75,10 +91,13 @@ struct WarehouseView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(MedievalSheetBackground())
             .navigationTitle("Spichlerz i zamek")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
     }
 }
 
@@ -93,9 +112,11 @@ struct BarracksView: View {
                     ForEach(session.state.buildings.filter { $0.kind == .barracks && $0.isOperational }) { barracks in
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Baraki poz. \(barracks.level)")
+                                .foregroundStyle(MedievalTheme.woodDark)
                             if let job = session.state.training.first(where: { $0.barracksID == barracks.id }) {
                                 Text("Szkolenie \(job.unit.polishName): \(Int(job.remaining)) s")
                                     .font(.caption)
+                                    .foregroundStyle(MedievalTheme.parchmentDim)
                             } else {
                                 HStack {
                                     trainButton(.swordsman, barracks.id)
@@ -109,16 +130,21 @@ struct BarracksView: View {
                 Section("Armia") {
                     ForEach(session.state.soldiers) { soldier in
                         HStack {
+                            Image(uiImage: MedievalArtCache.shared.uiImage("unit_\(soldier.kind.rawValue)_0"))
+                                .resizable()
+                                .frame(width: 22, height: 26)
                             Text(soldier.kind.polishName)
+                                .foregroundStyle(MedievalTheme.woodDark)
                             Spacer()
                             Text("PD \(Int(soldier.experience))")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MedievalTheme.parchmentDim)
                         }
                     }
                 }
                 Section("Obrona na własnej mapie") {
                     Text("Ustaw mury, bramy i wieże z menu Buduj. Żołnierzy możesz przypisać do wieży.")
                         .font(.caption)
+                        .foregroundStyle(MedievalTheme.parchmentDim)
                     ForEach(session.state.soldiers) { soldier in
                         Menu("\(soldier.kind.polishName) #\(soldier.id)") {
                             Button("Brak przydziału") {
@@ -135,10 +161,13 @@ struct BarracksView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(MedievalSheetBackground())
             .navigationTitle("Baraki")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
     }
 
     private func trainButton(_ unit: UnitKind, _ barracksID: Int) -> some View {
@@ -149,6 +178,7 @@ struct BarracksView: View {
             session.bump()
         }
         .buttonStyle(.bordered)
+        .tint(MedievalTheme.goldSoft)
     }
 }
 
@@ -158,10 +188,18 @@ struct BuildingPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(building.kind.polishName)  •  poz. \(building.level)")
-                .font(.headline)
+            HStack {
+                Image(uiImage: MedievalArtCache.shared.uiImage(building.kind == .wall ? "wall_15" : building.kind == .gate ? "bld_gate_h" : "bld_\(building.kind.rawValue)_r0"))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 36, height: 36)
+                Text("\(building.kind.polishName)  •  poz. \(building.level)")
+                    .font(.headline)
+                    .foregroundStyle(MedievalTheme.gold)
+            }
             Text(statusText)
                 .font(.caption)
+                .foregroundStyle(MedievalTheme.parchment)
             HStack {
                 if building.phase == .constructing || building.phase == .upgrading {
                     Button("Anuluj") {
@@ -191,10 +229,10 @@ struct BuildingPanel: View {
                 }
             }
             .font(.caption.bold())
+            .foregroundStyle(MedievalTheme.gold)
         }
         .padding()
-        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
-        .foregroundStyle(.white)
+        .medievalPanel()
     }
 
     private var statusText: String {
@@ -220,11 +258,14 @@ struct SettingsView: View {
                 Button("Nowa gra", role: .destructive) { session.newGame() }
                 Button("Sterowanie prototypu") { session.showPrototype = true }
             }
+            .scrollContentBackground(.hidden)
+            .background(MedievalSheetBackground())
             .navigationTitle("Ustawienia")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
             .sheet(isPresented: $session.showPrototype) { PrototypeControlsView() }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
     }
 }
 
@@ -257,9 +298,12 @@ struct PrototypeControlsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(MedievalSheetBackground())
             .navigationTitle("Prototyp")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
     }
 }
