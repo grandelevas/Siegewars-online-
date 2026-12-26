@@ -6,16 +6,24 @@ final class MedievalArtCache {
     static let shared = MedievalArtCache()
 
     private var textures: [String: SKTexture] = [:]
+    private var anchors: [String: CGPoint] = [:]
+    private var anchorsLoaded = false
     private let subdirectory = "MedievalArt"
 
     private init() {}
 
     func preload() {
+        loadAnchorsIfNeeded()
         let names = [
             "grass_0", "water_0", "mountain_0", "tree_pine_0", "bld_castle_r0",
             "unit_carrier_0", "fx_vignette", "ui_panel"
         ]
         names.forEach { _ = texture($0) }
+    }
+
+    func anchor(_ name: String) -> CGPoint {
+        loadAnchorsIfNeeded()
+        return anchors[name] ?? CGPoint(x: 0.5, y: 0.18)
     }
 
     func texture(_ name: String) -> SKTexture {
@@ -50,6 +58,22 @@ final class MedievalArtCache {
             return nil
         }
         return UIImage(cgImage: cgImage, scale: 3.0, orientation: .up)
+    }
+
+    private func loadAnchorsIfNeeded() {
+        guard !anchorsLoaded else { return }
+        anchorsLoaded = true
+        let bundle = Bundle.main
+        let url =
+            bundle.url(forResource: "anchors", withExtension: "json", subdirectory: subdirectory)
+            ?? bundle.url(forResource: "anchors", withExtension: "json")
+        guard let url, let data = try? Data(contentsOf: url),
+              let raw = try? JSONSerialization.jsonObject(with: data) as? [String: [Double]] else {
+            return
+        }
+        for (name, pair) in raw where pair.count >= 2 {
+            anchors[name] = CGPoint(x: pair[0], y: pair[1])
+        }
     }
 
     private func fallbackImage() -> UIImage {

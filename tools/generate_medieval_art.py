@@ -931,17 +931,13 @@ def sample_map_preview() -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    grass_variants()
-    water_and_shores()
-    mountain_and_ore()
-    trees_and_rocks()
-    draw_all_buildings()
-    units()
+    # Keep procedural FX, UI badges, and scaffolds, then cut the illustrated isometric atlas.
     effects_and_ui()
-    contact_sheet()
-    sample_map_preview()
-    files = list(OUT.glob("*.png"))
-    print(f"Wrote {len(files)} PNGs to {OUT}")
+    if not (OUT / "scaffold_2x2.png").exists():
+        draw_all_buildings()
+    from generate_iso_art import main as iso_main
+
+    iso_main()
 
 
 if __name__ == "__main__":
