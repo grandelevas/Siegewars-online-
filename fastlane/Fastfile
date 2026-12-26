@@ -2,112 +2,256 @@ default_platform(:ios)
 
 require "base64"
 require "fileutils"
+require_relative "signing_helpers"
+
+# setup_ci in fastlane 2.242 has no keychain_password option. It always creates
+# this keychain with an empty password and records that in MATCH_KEYCHAIN_PASSWORD.
+CI_KEYCHAIN_NAME = "fastlane_tmp_keychain"
+CI_KEYCHAIN_PASSWORD = ""
 
 def required_env!(keys)
   missing = keys.select { |key| ENV[key].to_s.strip.empty? }
   UI.user_error!("Brak wymaganych zmiennych: #{missing.join(', ')}") unless missing.empty?
 end
 
+def bundle_id
+  ENV.fetch("BUNDLE_ID")
+end
+
+def team_id
+  ENV.fetch("APPLE_TEAM_ID")
+end
+
+def marketing_version
+  project = File.read(File.join(SiegeWarsSigning::REPO_ROOT, "project.yml"))
+  found = project[/^[ \t]*MARKETING_VERSION:[ \t]*"([^"]+)"/, 1]
+  UI.user_error!("project.yml is missing MARKETING_VERSION") if found.to_s.empty?
+  found
+end
+
+# ASC_PRIVATE_KEY may be a raw PEM or a base64-encoded PEM. GitHub secrets
+# sometimes also store the PEM with literal \n sequences.
+def asc_private_key_content
+  raw = ENV.fetch("ASC_PRIVATE_KEY").to_s.strip
+  raw = raw.gsub("\\n", "\n")
+  return raw if raw.include?("BEGIN")
+
+  decoded = Base64.decode64(raw.gsub(/[[:space:]]/, "")).to_s.gsub("\\n", "\n")
+  return decoded if decoded.include?("BEGIN")
+
+  UI.user_error!("ASC_PRIVATE_KEY is neither a PEM nor a base64-encoded PEM.")
+end
+
 def connect_api_key
   required_env!(%w[ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY])
   app_store_connect_api_key(
-    key_id: ENV["ASC_KEY_ID"],
-    issuer_id: ENV["ASC_ISSUER_ID"],
-    key_content: ENV["ASC_PRIVATE_KEY"],
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: asc_private_key_content,
     is_key_content_base64: false,
     duration: 1200,
     in_house: false
   )
 end
 
-platform :ios do
-  desc "Create bundle id, certificate and App Store profile"
-  lane :bootstrap_signing do
-    required_env!(%w[APPLE_TEAM_ID BUNDLE_ID])
-    api_key = connect_api_key
+def prepare_ci_keychain
+  setup_ci(
+    force: true,
+    keychain_name: CI_KEYCHAIN_NAME
+  )
+end
 
-    produce(
-      app_identifier: ENV["BUNDLE_ID"],
-      app_name: "SiegeWars Online",
-      sku: "siegewarsonline",
-      language: "Polish",
-      team_id: ENV["APPLE_TEAM_ID"],
-      api_key: api_key,
-      skip_itc: false
+def ci_keychain_path
+  candidates = [
+    File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}-db"),
+    File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}.keychain-db"),
+    File.expand_path("~/Library/Keychains/#{CI_KEYCHAIN_NAME}")
+  ]
+  found = candidates.find { |path| File.exist?(path) }
+  unless found
+    UI.user_error!("setup_ci did not create #{CI_KEYCHAIN_NAME}. Tried #{candidates.join(', ')}")
+  end
+  found
+end
+
+# A rejected upload can still occupy a build number. Take the higher of this
+# workflow run and one past the newest TestFlight build for the same version.
+def next_bundle_version(key)
+  latest = begin
+    latest_testflight_build_number(
+      api_key: key,
+      app_identifier: bundle_id,
+      version: marketing_version,
+      platform: "ios",
+      initial_build_number: 0
     )
+  rescue StandardError => error
+    UI.important("No TestFlight builds yet (#{error.message}). Falling back to 0.")
+    0
+  end
+  latest = 0 if latest.to_s.strip.empty?
+  chosen = [ENV["GITHUB_RUN_NUMBER"].to_i, latest.to_i + 1].max
+  UI.user_error!("CFBundleVersion must be at least 1") if chosen < 1
+  UI.message("CFBundleVersion #{chosen} (workflow run #{ENV['GITHUB_RUN_NUMBER'] || 'unset'}, TestFlight latest #{latest})")
+  chosen.to_s
+end
 
+def refuse_bootstrap_when_p12_present!
+  encoded = ENV["DISTRIBUTION_CERTIFICATE_P12_BASE64"].to_s
+  return if encoded.strip.empty?
+
+  UI.user_error!(<<~MSG)
+    DISTRIBUTION_CERTIFICATE_P12_BASE64 is already set, so a SiegeWars distribution certificate already exists.
+    bootstrap-signing would create another one. Run upload-testflight instead.
+    Existing Apple Distribution certificates, including the one used by Wakito, were not touched.
+  MSG
+end
+
+def export_distribution_p12(output_dir)
+  certificate_path = Actions.lane_context[SharedValues::CERT_FILE_PATH]
+  UI.user_error!("cert did not set CERT_FILE_PATH") if certificate_path.to_s.empty?
+
+  certificate_path = SiegeWarsSigning.absolute_repo_path(certificate_path)
+  key_path = certificate_path.sub(/\.cer\z/, ".p12")
+  begin
+    destination = SiegeWarsSigning.export_distribution_p12(
+      output_dir: output_dir,
+      certificate_path: certificate_path,
+      key_path: key_path,
+      password: ENV.fetch("DISTRIBUTION_CERTIFICATE_PASSWORD")
+    )
+    SiegeWarsSigning.verify_p12_with_openssl(destination, ENV.fetch("DISTRIBUTION_CERTIFICATE_PASSWORD"))
+  rescue StandardError => error
+    UI.user_error!(error.message)
+  end
+  UI.success("Wrote #{destination} and signing-out/distribution.p12.base64.txt")
+end
+
+def install_distribution_identity!
+  password = ENV.fetch("DISTRIBUTION_CERTIFICATE_PASSWORD")
+  der = SiegeWarsSigning.decode_p12_base64(ENV.fetch("DISTRIBUTION_CERTIFICATE_P12_BASE64"))
+  FileUtils.mkdir_p(SiegeWarsSigning::SIGNING_OUT)
+  raw_path = File.join(SiegeWarsSigning::SIGNING_OUT, "distribution.raw.p12")
+  File.binwrite(raw_path, der)
+  File.chmod(0o600, raw_path)
+
+  normalized_path = File.join(SiegeWarsSigning::SIGNING_OUT, "distribution.p12")
+  begin
+    SiegeWarsSigning.normalize_p12_file(
+      source_path: raw_path,
+      password: password,
+      destination: normalized_path
+    )
+    SiegeWarsSigning.verify_p12_with_openssl(normalized_path, password)
+  rescue StandardError => error
+    UI.user_error!(error.message)
+  ensure
+    FileUtils.rm_f(raw_path)
+  end
+
+  import_certificate(
+    certificate_path: normalized_path,
+    certificate_password: password,
+    keychain_path: ci_keychain_path,
+    keychain_password: CI_KEYCHAIN_PASSWORD
+  )
+end
+
+platform :ios do
+  desc "Create a new Apple Distribution certificate without revoking existing ones"
+  lane :bootstrap_signing do
+    required_env!(%w[APPLE_TEAM_ID BUNDLE_ID DISTRIBUTION_CERTIFICATE_PASSWORD])
+    refuse_bootstrap_when_p12_present!
+    api_key = connect_api_key
+    prepare_ci_keychain
+
+    FileUtils.mkdir_p(SiegeWarsSigning::SIGNING_OUT)
+    UI.message("Creating a new Apple Distribution certificate. Existing certificates, including Wakito, will not be revoked or replaced.")
+
+    # force stays false. Never revoke or delete certificates that already exist
+    # on the team: Wakito signs with one of them.
     cert(
       api_key: api_key,
-      team_id: ENV["APPLE_TEAM_ID"],
+      development: false,
+      force: false,
       generate_apple_certs: true,
-      output_path: "fastlane/certs"
+      team_id: team_id,
+      output_path: SiegeWarsSigning::SIGNING_OUT,
+      keychain_path: ci_keychain_path,
+      keychain_password: CI_KEYCHAIN_PASSWORD
     )
+    export_distribution_p12(SiegeWarsSigning::SIGNING_OUT)
 
-    sigh(
-      api_key: api_key,
-      app_identifier: ENV["BUNDLE_ID"],
-      team_id: ENV["APPLE_TEAM_ID"],
-      output_path: "fastlane/certs"
-    )
+    begin
+      sigh(
+        api_key: api_key,
+        app_identifier: bundle_id,
+        team_id: team_id,
+        platform: "ios",
+        readonly: false,
+        output_path: SiegeWarsSigning::SIGNING_OUT,
+        filename: "app.mobileprovision"
+      )
+    rescue StandardError => error
+      UI.error("The App Store profile was not created (#{error.message}).")
+      UI.error("distribution.p12 is in the signing-bootstrap artifact. Do not run bootstrap-signing again.")
+      raise
+    end
+
+    UI.success("Bootstrap finished. Copy signing-out/distribution.p12.base64.txt into DISTRIBUTION_CERTIFICATE_P12_BASE64.")
   end
 
   desc "Build and upload a TestFlight beta"
   lane :beta do
-    required_env!(%w[APPLE_TEAM_ID BUNDLE_ID DISTRIBUTION_CERTIFICATE_P12_BASE64 DISTRIBUTION_CERTIFICATE_PASSWORD])
+    required_env!(%w[
+      APPLE_TEAM_ID
+      BUNDLE_ID
+      DISTRIBUTION_CERTIFICATE_P12_BASE64
+      DISTRIBUTION_CERTIFICATE_PASSWORD
+    ])
     api_key = connect_api_key
-
-    setup_ci if ENV["CI"]
-
-    keychain_name = "siegewars.keychain"
-    keychain_password = ENV["KEYCHAIN_PASSWORD"] || "siegewars-ci"
-    create_keychain(
-      name: keychain_name,
-      password: keychain_password,
-      default_keychain: true,
-      unlock: true,
-      timeout: 3600,
-      lock_when_sleeps: false
-    )
-
-    p12_path = "fastlane/certs/distribution.p12"
-    FileUtils.mkdir_p("fastlane/certs")
-    File.binwrite(p12_path, Base64.decode64(ENV["DISTRIBUTION_CERTIFICATE_P12_BASE64"]))
-    import_certificate(
-      certificate_path: p12_path,
-      certificate_password: ENV["DISTRIBUTION_CERTIFICATE_PASSWORD"],
-      keychain_name: keychain_name,
-      keychain_password: keychain_password
-    )
+    prepare_ci_keychain
+    install_distribution_identity!
 
     sigh(
       api_key: api_key,
-      app_identifier: ENV["BUNDLE_ID"],
-      team_id: ENV["APPLE_TEAM_ID"],
-      output_path: "fastlane/certs"
+      app_identifier: bundle_id,
+      team_id: team_id,
+      platform: "ios",
+      readonly: false,
+      output_path: SiegeWarsSigning::SIGNING_OUT,
+      filename: "app.mobileprovision"
     )
 
     profile_name = lane_context[SharedValues::SIGH_NAME]
+    bundle_version = next_bundle_version(api_key)
     update_code_signing_settings(
       use_automatic_signing: false,
-      path: "SiegeWarsOnline.xcodeproj",
-      team_id: ENV["APPLE_TEAM_ID"],
-      bundle_identifier: ENV["BUNDLE_ID"],
+      path: SiegeWarsSigning::XCODEPROJ,
+      team_id: team_id,
+      bundle_identifier: bundle_id,
       profile_name: profile_name,
-      code_sign_identity: "Apple Distribution"
+      code_sign_identity: "Apple Distribution",
+      build_configurations: ["Release"]
     )
 
-    build_app(
-      project: "SiegeWarsOnline.xcodeproj",
+    gym(
+      project: SiegeWarsSigning::XCODEPROJ,
       scheme: "SiegeWarsOnline",
+      configuration: "Release",
       export_method: "app-store",
-      output_directory: "build",
+      export_team_id: team_id,
+      output_directory: SiegeWarsSigning::BUILD_DIR,
       output_name: "SiegeWarsOnline.ipa",
       clean: true,
       export_options: {
+        signingStyle: "manual",
+        teamID: team_id,
         provisioningProfiles: {
-          ENV["BUNDLE_ID"] => profile_name
+          bundle_id => profile_name
         }
-      }
+      },
+      xcargs: "DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual CURRENT_PROJECT_VERSION=#{bundle_version}"
     )
 
     upload_to_testflight(
