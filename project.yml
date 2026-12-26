@@ -53,5 +53,7 @@ targets:
       path: SiegeWarsOnline/Resources/Info.plist
       properties:
         CFBundleDisplayName: SiegeWars Online
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
