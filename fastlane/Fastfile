@@ -74,26 +74,83 @@ def ci_keychain_path
   found
 end
 
-# A rejected upload can still occupy a build number. Take the higher of this
-# workflow run and one past the newest TestFlight build for the same version.
-def next_bundle_version(key)
-  latest = begin
-    latest_testflight_build_number(
-      api_key: key,
-      app_identifier: bundle_id,
-      version: marketing_version,
-      platform: "ios",
-      initial_build_number: 0
-    )
-  rescue StandardError => error
-    UI.important("No TestFlight builds yet (#{error.message}). Falling back to 0.")
-    0
-  end
+def info_plist_path
+  File.join(SiegeWarsSigning::REPO_ROOT, "SiegeWarsOnline/Resources/Info.plist")
+end
+
+def query_latest_testflight_build_number(key, version: nil)
+  options = {
+    api_key: key,
+    app_identifier: bundle_id,
+    platform: "ios",
+    initial_build_number: 0
+  }
+  options[:version] = version if version
+  latest = latest_testflight_build_number(**options)
   latest = 0 if latest.to_s.strip.empty?
-  chosen = [ENV["GITHUB_RUN_NUMBER"].to_i, latest.to_i + 1].max
+  latest.to_i
+rescue StandardError => error
+  scope = version ? "version #{version}" : "any version"
+  UI.important("Could not read TestFlight build number for #{scope} (#{error.message}). Falling back to 0.")
+  0
+end
+
+# A rejected upload can still occupy a build number. Take the higher of this
+# workflow run and one past the newest TestFlight build. Query App Store Connect
+# without a marketing-version filter as well: XcodeGen used to stamp
+# CFBundleShortVersionString as 1.0, so a 0.1.0 filter missed the uploaded build.
+def next_bundle_version(key)
+  latest_any = query_latest_testflight_build_number(key)
+  latest_for_version = query_latest_testflight_build_number(key, version: marketing_version)
+  latest = [latest_any, latest_for_version].max
+  chosen = [ENV["GITHUB_RUN_NUMBER"].to_i, latest + 1].max
   UI.user_error!("CFBundleVersion must be at least 1") if chosen < 1
-  UI.message("CFBundleVersion #{chosen} (workflow run #{ENV['GITHUB_RUN_NUMBER'] || 'unset'}, TestFlight latest #{latest})")
+  UI.message(
+    "CFBundleVersion #{chosen} (workflow run #{ENV['GITHUB_RUN_NUMBER'] || 'unset'}, " \
+    "TestFlight latest any=#{latest_any}, #{marketing_version}=#{latest_for_version})"
+  )
   chosen.to_s
+end
+
+# XcodeGen regenerates Info.plist and, unless project.yml overrides them, writes
+# the literals CFBundleVersion=1 and CFBundleShortVersionString=1.0. Command-line
+# CURRENT_PROJECT_VERSION cannot change those literals, so stamp the chosen
+# values into the plist before the archive.
+def stamp_info_plist_versions!(bundle_version)
+  path = info_plist_path
+  UI.user_error!("Missing Info.plist at #{path}") unless File.file?(path)
+
+  set_info_plist_value(path: path, key: "CFBundleVersion", value: bundle_version.to_s)
+  set_info_plist_value(path: path, key: "CFBundleShortVersionString", value: marketing_version)
+
+  stamped_build = get_info_plist_value(path: path, key: "CFBundleVersion").to_s
+  stamped_short = get_info_plist_value(path: path, key: "CFBundleShortVersionString").to_s
+  unless stamped_build == bundle_version.to_s && stamped_short == marketing_version
+    UI.user_error!(
+      "Info.plist stamp failed: CFBundleVersion=#{stamped_build.inspect}, " \
+      "CFBundleShortVersionString=#{stamped_short.inspect}"
+    )
+  end
+  UI.message("Stamped Info.plist CFBundleVersion #{stamped_build}, CFBundleShortVersionString #{stamped_short}")
+end
+
+def verify_ipa_bundle_version!(ipa_path, expected_build)
+  UI.user_error!("gym did not produce an IPA at #{ipa_path}") unless ipa_path && File.file?(ipa_path)
+
+  actual_build = get_ipa_info_plist_value(ipa: ipa_path, key: "CFBundleVersion").to_s
+  actual_short = get_ipa_info_plist_value(ipa: ipa_path, key: "CFBundleShortVersionString").to_s
+  UI.message("Built IPA CFBundleVersion #{actual_build}, CFBundleShortVersionString #{actual_short}")
+
+  unless actual_build == expected_build.to_s
+    UI.user_error!(
+      "IPA CFBundleVersion #{actual_build.inspect} does not match intended #{expected_build.inspect}. Refusing to upload."
+    )
+  end
+  unless actual_short == marketing_version
+    UI.user_error!(
+      "IPA CFBundleShortVersionString #{actual_short.inspect} does not match #{marketing_version.inspect}. Refusing to upload."
+    )
+  end
 end
 
 def refuse_bootstrap_when_p12_present!
@@ -225,6 +282,7 @@ platform :ios do
 
     profile_name = lane_context[SharedValues::SIGH_NAME]
     bundle_version = next_bundle_version(api_key)
+    stamp_info_plist_versions!(bundle_version)
     update_code_signing_settings(
       use_automatic_signing: false,
       path: SiegeWarsSigning::XCODEPROJ,
@@ -251,11 +309,15 @@ platform :ios do
           bundle_id => profile_name
         }
       },
-      xcargs: "DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual CURRENT_PROJECT_VERSION=#{bundle_version}"
+      xcargs: "DEVELOPMENT_TEAM=#{team_id} CODE_SIGN_STYLE=Manual CURRENT_PROJECT_VERSION=#{bundle_version} MARKETING_VERSION=#{marketing_version}"
     )
+
+    ipa_path = lane_context[SharedValues::IPA_OUTPUT_PATH] || File.join(SiegeWarsSigning::BUILD_DIR, "SiegeWarsOnline.ipa")
+    verify_ipa_bundle_version!(ipa_path, bundle_version)
 
     upload_to_testflight(
       api_key: api_key,
+      ipa: ipa_path,
       skip_waiting_for_build_processing: true
     )
   end

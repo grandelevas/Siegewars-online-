@@ -42,7 +42,7 @@ Domyślne wartości:
    - `DISTRIBUTION_CERTIFICATE_PASSWORD` — hasło, którym bootstrap zaszyfruje nowy plik `.p12`
    - `DISTRIBUTION_CERTIFICATE_P12_BASE64` — dodawany **po** bootstrapie
 4. Uruchom workflow **TestFlight** z akcją `bootstrap-signing`. Lane tworzy **nowy** certyfikat Apple Distribution i nie unieważnia ani nie podmienia istniejących certyfikatów, w tym certyfikatu używanego przez Wakito. Pobierz artefakt `signing-bootstrap` i wklej zawartość `distribution.p12.base64.txt` do sekretu `DISTRIBUTION_CERTIFICATE_P12_BASE64`. Nie uruchamiaj bootstrapu drugi raz, gdy ten sekret już jest ustawiony.
-5. Uruchom **TestFlight** z akcją `upload-testflight` albo wypchnij tag `v*`.
+5. Uruchom **TestFlight** z akcją `upload-testflight` albo wypchnij tag `v*`. Każdy upload dostaje `CFBundleVersion` wyższy od poprzedniego builda w App Store Connect.
 6. Po przetworzeniu builda w App Store Connect dodaj testerów TestFlight i zainstaluj aplikację na iPhonie.
 
 Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na symulator iOS.
