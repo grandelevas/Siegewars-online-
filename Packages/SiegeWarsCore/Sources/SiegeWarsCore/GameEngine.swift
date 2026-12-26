@@ -48,9 +48,105 @@ public final class GameEngine: @unchecked Sendable {
         for _ in 0..<Catalog.startingCivilians {
             Simulation.spawnPerson(&state)
         }
-        state.tutorial.step = .buildWoodcutter
-        state.statusMessage = "Zamek postawiony. Mapa została zablokowana."
+        if Catalog.tutorialEnabled {
+            state.tutorial.step = .buildWoodcutter
+        } else {
+            state.tutorial.dismissed = true
+            state.tutorial.step = .completed
+        }
+        state.statusMessage = "Zamek postawiony. Możesz od razu przesunąć go przyciskiem Układ."
         state.lastSavedAt = Date()
+        spawnStartingScout()
+        Simulation.seedWildlife(&state)
+        return nil
+    }
+
+    public func spawnStartingScout() {
+        guard state.castle != nil else { return }
+        if state.fieldUnits.contains(where: { $0.kind == .scout }) { return }
+        let origin = state.castle?.center ?? GridPoint(50, 50)
+        let id = state.allocateFieldUnitID()
+        state.fieldUnits.append(FieldUnit(id: id, kind: .scout, x: Double(origin.x) + 1.2, y: Double(origin.y) + 1.2))
+    }
+
+    public func selectFieldUnit(id: Int?) {
+        // Selection lives in the session; kept for API symmetry.
+        _ = id
+    }
+
+    @discardableResult
+    public func commandFieldUnit(id: Int, to target: GridPoint) -> Bool {
+        guard let index = state.fieldUnits.firstIndex(where: { $0.id == id }) else { return false }
+        guard state.map.inBounds(target), !state.isUnitBlocked(target) || state.map.terrain(at: target).isWalkableForUnit else {
+            return false
+        }
+        state.fieldUnits[index].destination = target
+        state.fieldUnits[index].path = []
+        state.statusMessage = "\(state.fieldUnits[index].kind.polishName) rusza na wskazane pole."
+        return true
+    }
+
+    public func toggleScoutStealth(id: Int) {
+        guard let index = state.fieldUnits.firstIndex(where: { $0.id == id && $0.kind == .scout }) else { return }
+        state.fieldUnits[index].stealth.toggle()
+        state.statusMessage = state.fieldUnits[index].stealth ? "Zwiadowca skrada się." : "Zwiadowca idzie normalnie."
+    }
+
+    public func scoutIsHidden(_ unit: FieldUnit) -> Bool {
+        Tactics.isHiddenInForest(map: state.map, x: unit.x, y: unit.y)
+    }
+
+    public func unitHasAmbushCover(_ unit: FieldUnit) -> Bool {
+        let tile = GridPoint(Int(unit.x.rounded()), Int(unit.y.rounded()))
+        return state.map.inBounds(tile) && state.map.terrain(at: tile).providesAmbushCover
+    }
+
+    public func setPlantingZone(buildingID: Int, center: GridPoint) -> Bool {
+        guard let building = state.building(id: buildingID), building.kind == .forester else { return false }
+        guard state.map.inBounds(center) else { return false }
+        state.plantingZones.removeAll { $0.buildingID == buildingID }
+        state.plantingZones.append(PlantingZone(buildingID: buildingID, center: center))
+        state.statusMessage = "Leśniczy posadzi las wokół (\(center.x), \(center.y))."
+        return true
+    }
+
+    public var isEnemyWaveActive: Bool {
+        state.phase == .battling || battle != nil
+    }
+
+    public func canEditVillageLayout() -> Bool {
+        state.mapLocked && !isEnemyWaveActive
+    }
+
+    public func layoutEditBlockReason() -> String? {
+        if !state.mapLocked { return "Najpierw postaw zamek." }
+        if isEnemyWaveActive { return "Nie można przesuwać budynków podczas ataku wroga." }
+        return nil
+    }
+
+    @discardableResult
+    public func moveBuilding(id: Int, to origin: GridPoint, rotation: Int? = nil) -> RelocationError? {
+        if isEnemyWaveActive { return .combatActive }
+        guard state.mapLocked else { return .castleRequired }
+        guard let index = state.buildingIndex(id: id) else { return .unknownBuilding }
+
+        let building = state.buildings[index]
+        let nextRotation = Relocation.normalizedRotation(rotation ?? building.rotation)
+        if let error = Relocation.validate(building: building, origin: origin, rotation: nextRotation, state: state) {
+            return error
+        }
+
+        if building.origin == origin && building.rotation == nextRotation {
+            state.statusMessage = "\(building.kind.polishName) zostaje na swoim miejscu."
+            return nil
+        }
+
+        let previousTiles = Set(building.tiles)
+        state.buildings[index].origin = origin
+        state.buildings[index].rotation = nextRotation
+        Simulation.refreshAfterRelocation(&state, buildingID: id, previousTiles: previousTiles)
+        TutorialLogic.refresh(&state)
+        state.statusMessage = "Przesunięto: \(building.kind.polishName)."
         return nil
     }
 
@@ -214,14 +310,100 @@ public final class GameEngine: @unchecked Sendable {
         var agents: [VisualAgent] = []
         for task in state.carrierTasks {
             if let person = state.people.first(where: { $0.id == task.personID }) {
-                agents.append(VisualAgent(id: person.id, x: person.x, y: person.y, kind: .carrier, cargo: task.phase == .toDropoff ? task.good : nil, hasDonkey: task.hasDonkey))
+                let pose = Motion.interpolate(path: task.path, pathIndex: task.pathIndex, moveProgress: task.moveProgress)
+                agents.append(
+                    VisualAgent(
+                        id: person.id,
+                        x: person.x,
+                        y: person.y,
+                        kind: .carrier,
+                        cargo: task.phase == .toDropoff ? task.good : nil,
+                        hasDonkey: task.hasDonkey,
+                        facing: pose.facing,
+                        moving: pose.moving,
+                        action: pose.moving ? .walk : .idle
+                    )
+                )
             }
         }
         for person in state.people where person.buildingID != nil {
-            agents.append(VisualAgent(id: person.id, x: person.x, y: person.y, kind: .worker, cargo: nil, hasDonkey: false))
+            let outing = state.hunterOutings.first { $0.personID == person.id }
+            let kind: VisualAgentKind
+            if person.profession == .hunter {
+                kind = .hunter
+            } else if person.profession == .forester {
+                kind = .forester
+            } else if person.profession == .woodcutter {
+                kind = .worker
+            } else {
+                kind = .worker
+            }
+            var action: VisualAction = .idle
+            var moving = false
+            if let outing {
+                switch outing.phase {
+                case .leavingLodge, .stalking, .returning:
+                    action = outing.carryingGame ? .carryGame : .walk
+                    moving = true
+                case .hunting:
+                    action = .hunt
+                case .processing, .atLodge:
+                    action = outing.carryingGame ? .carryGame : .idle
+                }
+            } else if person.profession == .woodcutter {
+                action = .chop
+            } else if person.profession == .forester {
+                action = .plant
+            } else {
+                action = .walk
+                moving = true
+            }
+            agents.append(
+                VisualAgent(
+                    id: person.id,
+                    x: person.x,
+                    y: person.y,
+                    kind: kind,
+                    cargo: nil,
+                    hasDonkey: false,
+                    carryingGame: outing?.carryingGame ?? false,
+                    moving: moving,
+                    action: action
+                )
+            )
+        }
+        for unit in state.fieldUnits {
+            let hidden = unit.kind == .scout && scoutIsHidden(unit)
+            let moving = unit.destination != nil
+            agents.append(
+                VisualAgent(
+                    id: 20_000 + unit.id,
+                    x: unit.x,
+                    y: unit.y,
+                    kind: unit.kind == .scout ? .scout : .soldier,
+                    hidden: hidden,
+                    stealth: unit.stealth,
+                    facing: unit.facing,
+                    moving: moving,
+                    action: hidden || unit.stealth ? .stealth : (moving ? .walk : .idle)
+                )
+            )
+        }
+        for animal in state.wildlife {
+            agents.append(
+                VisualAgent(
+                    id: 30_000 + animal.id,
+                    x: animal.x,
+                    y: animal.y,
+                    kind: animal.kind == .deer ? .deer : .rabbit,
+                    facing: animal.wanderAngle,
+                    moving: true,
+                    action: animal.kind == .rabbit ? .hop : .graze
+                )
+            )
         }
         if let scout {
-            agents.append(VisualAgent(id: 9999, x: scout.x, y: scout.y, kind: .scout, cargo: nil, hasDonkey: false))
+            agents.append(VisualAgent(id: 9999, x: scout.x, y: scout.y, kind: .scout, hidden: scout.hiddenInForest, stealth: scout.stealth))
         }
         return agents
     }
@@ -296,6 +478,16 @@ public final class GameEngine: @unchecked Sendable {
 
     public func importJSON(_ data: Data) throws {
         state = try Persistence.decode(data)
+        if !Catalog.tutorialEnabled {
+            state.tutorial.dismissed = true
+            state.tutorial.step = .completed
+        }
+        if state.mapLocked {
+            spawnStartingScout()
+            if state.wildlife.isEmpty {
+                Simulation.seedWildlife(&state)
+            }
+        }
     }
 }
 

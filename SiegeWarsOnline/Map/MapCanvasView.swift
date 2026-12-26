@@ -15,6 +15,10 @@ struct MapCanvasView: UIViewRepresentable {
         view.presentScene(scene)
         let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePinch(_:)))
         view.addGestureRecognizer(pinch)
+        let twoFingerPan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTwoFingerPan(_:)))
+        twoFingerPan.minimumNumberOfTouches = 2
+        twoFingerPan.maximumNumberOfTouches = 2
+        view.addGestureRecognizer(twoFingerPan)
         context.coordinator.scene = scene
         return view
     }
@@ -38,6 +42,12 @@ struct MapCanvasView: UIViewRepresentable {
         @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
             scene?.zoom(by: gesture.scale)
             gesture.scale = 1
+        }
+
+        @objc func handleTwoFingerPan(_ gesture: UIPanGestureRecognizer) {
+            let translation = gesture.translation(in: gesture.view)
+            scene?.pan(by: CGPoint(x: translation.x, y: translation.y))
+            gesture.setTranslation(.zero, in: gesture.view)
         }
     }
 }

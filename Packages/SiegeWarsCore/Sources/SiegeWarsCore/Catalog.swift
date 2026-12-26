@@ -14,6 +14,26 @@ public enum Catalog {
     public static let carrierCapacityFoot = 1
     public static let carrierCapacityDonkey = 4
     public static let startingCivilians = 6
+    /// Tutorial overlay and forced onboarding steps. Flip to `true` to restore the guided start.
+    public static let tutorialEnabled = false
+    public static let saplingGrowSeconds: Double = 40
+    public static let growingMatureSeconds: Double = 80
+    public static let stumpClearSeconds: Double = 18
+    public static let plantingZoneRadius = 6
+    public static let wildlifePerForestCluster = 2
+    public static let hunterProcessSeconds: Double = 12
+    public static let hunterHuntSeconds: Double = 6
+    public static let scoutWalkSpeed: Double = 2.6
+    public static let scoutStealthSpeed: Double = 1.5
+    public static let soldierWalkSpeed: Double = 2.2
+    public static let scoutDetectRadius: Double = 8
+    public static let scoutStealthDetectRadius: Double = 3.2
+    public static let scoutHiddenDetectRadius: Double = 1.15
+    public static let flankDamageMultiplier: Double = 1.45
+    public static let rearDamageMultiplier: Double = 1.85
+    public static let archerRearBonus: Double = 0.35
+    public static let mountainAmbushMultiplier: Double = 1.55
+    public static let mountainTrailDetectRadius: Double = 3.6
     public static let experienceThresholds: [Double] = [
         0,
         7 * 24 * 60 * 60,
@@ -199,7 +219,7 @@ public enum Catalog {
             def(.quarry, "Kamieniołom", .medium, medium, planks: 50, stone: 30, build: 8 * 60,
                 workers: 1, profession: .stonemason,
                 recipes: [Recipe(outputs: [.stone: 1], cycleSeconds: 60)],
-                gather: [.mountains], hp: [150, 200, 250]),
+                gather: [.stone, .mountains], hp: [150, 200, 250]),
             def(.coalMine, "Kopalnia węgla", .medium, medium, planks: 50, stone: 30, build: 8 * 60,
                 workers: 2, profession: .coalMiner,
                 recipes: [Recipe(outputs: [.coal: 1], cycleSeconds: 60)],

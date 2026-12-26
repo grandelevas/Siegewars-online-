@@ -49,7 +49,12 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 
 ## Sterowanie
 
-- Przeciąganie przesuwa kamerę, szczypanie przybliża mapę.
-- Na starcie losuj mapę i wskaż miejsce zamku.
-- **Buduj** otwiera katalog. Przed postawieniem można obrócić budynek.
-- **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę.
+- Przeciąganie przesuwa kamerę, szczypanie przybliża mapę. Dwa palce też przesuwają widok.
+- Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
+- **Buduj** od razu pokazuje półprzezroczysty budynek. Przeciąganie przy duchu przesuwa tylko budynek. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku.
+- **Układ** włącza edycję rozmieszczenia: można przesunąć zamek, budynki i mury za darmo, z obrotem i zatwierdzeniem.
+- Zaznacz zwiadowcę, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
+- **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę. Edycja układu jest wtedy wstrzymana.
+- Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).
+- Góry mają szlaki: wojsko i zwiadowca mogą nimi iść, a zasadzka w przełęczy daje premię do pierwszego ciosu.
+- Magazyn nie ma limitu pojemności. Panel Zamku pokazuje Skarbiec / Surowce, Transport / Stajnię i Wojsko jako kafelki z ikonami.

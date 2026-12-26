@@ -2,6 +2,11 @@ import Foundation
 
 enum TutorialLogic {
     static func refresh(_ state: inout GameState) {
+        guard Catalog.tutorialEnabled else {
+            state.tutorial.dismissed = true
+            state.tutorial.step = .completed
+            return
+        }
         guard !state.tutorial.dismissed else { return }
         switch state.tutorial.step {
         case .placeCastle:

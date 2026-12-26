@@ -30,6 +30,12 @@ public struct GameState: Codable, Equatable, Sendable {
     public var lastBattleResult: BattleResult?
     public var lastSideWasAttack: Bool
     public var statusMessage: String
+    public var wildlife: [Wildlife]
+    public var hunterOutings: [HunterOuting]
+    public var plantingZones: [PlantingZone]
+    public var fieldUnits: [FieldUnit]
+    public var nextWildlifeID: Int
+    public var nextFieldUnitID: Int
 
     public struct NextIDs: Codable, Equatable, Sendable {
         public var building: Int
@@ -43,6 +49,127 @@ public struct GameState: Codable, Equatable, Sendable {
             self.soldier = soldier
             self.haul = haul
         }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case map, mapLocked, phase, buildings, people, soldiers, castleStorage, treasury, donkeys
+        case assignedDonkeyPersonIDs, haulQueue, carrierTasks, training, nextIDs, buildCounter
+        case tick, gameTime, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
+        case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
+        case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
+    }
+
+    public init(
+        map: GameMap,
+        mapLocked: Bool,
+        phase: GamePhase,
+        buildings: [Building],
+        people: [Person],
+        soldiers: [Soldier],
+        castleStorage: Inventory,
+        treasury: Int,
+        donkeys: Int,
+        assignedDonkeyPersonIDs: [Int],
+        haulQueue: [HaulRequest],
+        carrierTasks: [CarrierTask],
+        training: [TrainingJob],
+        nextIDs: NextIDs,
+        buildCounter: Int,
+        tick: Int,
+        gameTime: Double,
+        foodTimer: Double,
+        houseGrowth: [Int: Double],
+        tutorial: TutorialState,
+        progress: PlayerProgress,
+        lastSavedAt: Date,
+        simulationSpeed: Double,
+        selectedRecipe: [Int: Int],
+        pendingOpponent: OpponentCastle?,
+        lastScoutReport: ScoutReport?,
+        lastBattleResult: BattleResult?,
+        lastSideWasAttack: Bool,
+        statusMessage: String,
+        wildlife: [Wildlife] = [],
+        hunterOutings: [HunterOuting] = [],
+        plantingZones: [PlantingZone] = [],
+        fieldUnits: [FieldUnit] = [],
+        nextWildlifeID: Int = 1,
+        nextFieldUnitID: Int = 1
+    ) {
+        self.map = map
+        self.mapLocked = mapLocked
+        self.phase = phase
+        self.buildings = buildings
+        self.people = people
+        self.soldiers = soldiers
+        self.castleStorage = castleStorage
+        self.treasury = treasury
+        self.donkeys = donkeys
+        self.assignedDonkeyPersonIDs = assignedDonkeyPersonIDs
+        self.haulQueue = haulQueue
+        self.carrierTasks = carrierTasks
+        self.training = training
+        self.nextIDs = nextIDs
+        self.buildCounter = buildCounter
+        self.tick = tick
+        self.gameTime = gameTime
+        self.foodTimer = foodTimer
+        self.houseGrowth = houseGrowth
+        self.tutorial = tutorial
+        self.progress = progress
+        self.lastSavedAt = lastSavedAt
+        self.simulationSpeed = simulationSpeed
+        self.selectedRecipe = selectedRecipe
+        self.pendingOpponent = pendingOpponent
+        self.lastScoutReport = lastScoutReport
+        self.lastBattleResult = lastBattleResult
+        self.lastSideWasAttack = lastSideWasAttack
+        self.statusMessage = statusMessage
+        self.wildlife = wildlife
+        self.hunterOutings = hunterOutings
+        self.plantingZones = plantingZones
+        self.fieldUnits = fieldUnits
+        self.nextWildlifeID = nextWildlifeID
+        self.nextFieldUnitID = nextFieldUnitID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        map = try c.decode(GameMap.self, forKey: .map)
+        mapLocked = try c.decode(Bool.self, forKey: .mapLocked)
+        phase = try c.decode(GamePhase.self, forKey: .phase)
+        buildings = try c.decode([Building].self, forKey: .buildings)
+        people = try c.decode([Person].self, forKey: .people)
+        soldiers = try c.decode([Soldier].self, forKey: .soldiers)
+        castleStorage = try c.decode(Inventory.self, forKey: .castleStorage)
+        treasury = try c.decode(Int.self, forKey: .treasury)
+        donkeys = try c.decode(Int.self, forKey: .donkeys)
+        assignedDonkeyPersonIDs = try c.decode([Int].self, forKey: .assignedDonkeyPersonIDs)
+        haulQueue = try c.decode([HaulRequest].self, forKey: .haulQueue)
+        carrierTasks = try c.decode([CarrierTask].self, forKey: .carrierTasks)
+        training = try c.decode([TrainingJob].self, forKey: .training)
+        nextIDs = try c.decode(NextIDs.self, forKey: .nextIDs)
+        buildCounter = try c.decode(Int.self, forKey: .buildCounter)
+        tick = try c.decode(Int.self, forKey: .tick)
+        gameTime = try c.decode(Double.self, forKey: .gameTime)
+        foodTimer = try c.decode(Double.self, forKey: .foodTimer)
+        houseGrowth = try c.decode([Int: Double].self, forKey: .houseGrowth)
+        tutorial = try c.decode(TutorialState.self, forKey: .tutorial)
+        progress = try c.decode(PlayerProgress.self, forKey: .progress)
+        lastSavedAt = try c.decode(Date.self, forKey: .lastSavedAt)
+        simulationSpeed = try c.decode(Double.self, forKey: .simulationSpeed)
+        selectedRecipe = try c.decode([Int: Int].self, forKey: .selectedRecipe)
+        pendingOpponent = try c.decodeIfPresent(OpponentCastle.self, forKey: .pendingOpponent)
+        lastScoutReport = try c.decodeIfPresent(ScoutReport.self, forKey: .lastScoutReport)
+        lastBattleResult = try c.decodeIfPresent(BattleResult.self, forKey: .lastBattleResult)
+        lastSideWasAttack = try c.decode(Bool.self, forKey: .lastSideWasAttack)
+        statusMessage = try c.decode(String.self, forKey: .statusMessage)
+        wildlife = try c.decodeIfPresent([Wildlife].self, forKey: .wildlife) ?? []
+        hunterOutings = try c.decodeIfPresent([HunterOuting].self, forKey: .hunterOutings) ?? []
+        plantingZones = try c.decodeIfPresent([PlantingZone].self, forKey: .plantingZones) ?? []
+        fieldUnits = try c.decodeIfPresent([FieldUnit].self, forKey: .fieldUnits) ?? []
+        nextWildlifeID = try c.decodeIfPresent(Int.self, forKey: .nextWildlifeID) ?? 1
+        nextFieldUnitID = try c.decodeIfPresent(Int.self, forKey: .nextFieldUnitID) ?? 1
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {
@@ -66,7 +193,10 @@ public struct GameState: Codable, Equatable, Sendable {
             gameTime: 0,
             foodTimer: 0,
             houseGrowth: [:],
-            tutorial: TutorialState(),
+            tutorial: TutorialState(
+                step: Catalog.tutorialEnabled ? .placeCastle : .completed,
+                dismissed: !Catalog.tutorialEnabled
+            ),
             progress: PlayerProgress(),
             lastSavedAt: Date(),
             simulationSpeed: 1,
@@ -113,9 +243,9 @@ public struct GameState: Codable, Equatable, Sendable {
         buildings.firstIndex { $0.id == id }
     }
 
-    public func occupiedTiles() -> Set<GridPoint> {
+    public func occupiedTiles(excludingBuildingID: Int? = nil) -> Set<GridPoint> {
         var set: Set<GridPoint> = []
-        for building in buildings {
+        for building in buildings where building.id != excludingBuildingID {
             for tile in building.tiles {
                 set.insert(tile)
             }
@@ -139,6 +269,27 @@ public struct GameState: Codable, Equatable, Sendable {
             return building.kind != .gate
         }
         return !map.terrain(at: point).isWalkableForCarrier
+    }
+
+    public func isUnitBlocked(_ point: GridPoint) -> Bool {
+        guard map.inBounds(point) else { return true }
+        if let building = building(at: point) {
+            return building.kind != .gate
+        }
+        return !map.terrain(at: point).isWalkableForUnit
+    }
+
+    public func unitBlockedMask() -> [Bool] {
+        var mask = Array(repeating: false, count: map.size * map.size)
+        for i in map.terrain.indices {
+            mask[i] = !map.terrain[i].isWalkableForUnit
+        }
+        for building in buildings where building.kind != .gate {
+            for tile in building.tiles where map.inBounds(tile) {
+                mask[map.index(tile)] = true
+            }
+        }
+        return mask
     }
 
     public func carrierBlockedMask() -> [Bool] {
@@ -176,5 +327,23 @@ public struct GameState: Codable, Equatable, Sendable {
     public mutating func allocateHaulID() -> Int {
         defer { nextIDs.haul += 1 }
         return nextIDs.haul
+    }
+
+    public mutating func allocateWildlifeID() -> Int {
+        defer { nextWildlifeID += 1 }
+        return nextWildlifeID
+    }
+
+    public mutating func allocateFieldUnitID() -> Int {
+        defer { nextFieldUnitID += 1 }
+        return nextFieldUnitID
+    }
+
+    public func plantingZone(for buildingID: Int) -> PlantingZone? {
+        plantingZones.first { $0.buildingID == buildingID }
+    }
+
+    public func fieldUnit(id: Int) -> FieldUnit? {
+        fieldUnits.first { $0.id == id }
     }
 }

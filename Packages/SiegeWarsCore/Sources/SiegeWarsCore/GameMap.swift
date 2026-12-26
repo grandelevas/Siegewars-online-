@@ -4,13 +4,58 @@ public struct GameMap: Codable, Equatable, Sendable {
     public var size: Int
     public var terrain: [Terrain]
     public var trees: [Bool]
+    public var treeEntities: [TreeEntity]
+    public var nextTreeID: Int
     public var seed: UInt64
 
-    public init(size: Int = Catalog.mapSize, terrain: [Terrain], trees: [Bool], seed: UInt64) {
+    public init(
+        size: Int = Catalog.mapSize,
+        terrain: [Terrain],
+        trees: [Bool],
+        seed: UInt64,
+        treeEntities: [TreeEntity] = [],
+        nextTreeID: Int = 1
+    ) {
         self.size = size
         self.terrain = terrain
         self.trees = trees
         self.seed = seed
+        self.treeEntities = treeEntities
+        self.nextTreeID = nextTreeID
+        if self.treeEntities.isEmpty && trees.contains(true) {
+            ForestEcology.populateForest(&self)
+        } else {
+            syncTreeFlags()
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case size, terrain, trees, treeEntities, nextTreeID, seed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        size = try container.decode(Int.self, forKey: .size)
+        terrain = try container.decode([Terrain].self, forKey: .terrain)
+        trees = try container.decode([Bool].self, forKey: .trees)
+        seed = try container.decode(UInt64.self, forKey: .seed)
+        treeEntities = try container.decodeIfPresent([TreeEntity].self, forKey: .treeEntities) ?? []
+        nextTreeID = try container.decodeIfPresent(Int.self, forKey: .nextTreeID) ?? 1
+        if treeEntities.isEmpty && trees.contains(true) {
+            ForestEcology.populateForest(&self)
+        } else {
+            syncTreeFlags()
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(size, forKey: .size)
+        try container.encode(terrain, forKey: .terrain)
+        try container.encode(trees, forKey: .trees)
+        try container.encode(treeEntities, forKey: .treeEntities)
+        try container.encode(nextTreeID, forKey: .nextTreeID)
+        try container.encode(seed, forKey: .seed)
     }
 
     public func inBounds(_ point: GridPoint) -> Bool {
@@ -38,11 +83,41 @@ public struct GameMap: Codable, Equatable, Sendable {
     }
 
     public mutating func setTree(_ value: Bool, at point: GridPoint) {
-        trees[index(point)] = value
         if value {
+            if !hasTree(at: point) {
+                _ = ForestEcology.plantSapling(&self, at: point, planted: false)
+                if let index = treeEntities.lastIndex(where: { $0.tile == point }) {
+                    treeEntities[index].stage = .mature
+                    treeEntities[index].growth = 1
+                }
+            }
             terrain[index(point)] = .forest
-        } else if terrain[index(point)] == .forest {
-            terrain[index(point)] = .plains
+        } else {
+            treeEntities.removeAll { $0.tile == point }
+            if terrain[index(point)] == .forest {
+                terrain[index(point)] = .plains
+            }
+        }
+        syncTreeFlags()
+    }
+
+    public mutating func syncTreeFlags() {
+        if trees.count != size * size {
+            trees = Array(repeating: false, count: size * size)
+        }
+        for i in trees.indices {
+            trees[i] = false
+        }
+        for tree in treeEntities where tree.isLiving {
+            let tile = tree.tile
+            guard inBounds(tile) else { continue }
+            trees[index(tile)] = true
+            if terrain[index(tile)] == .plains {
+                terrain[index(tile)] = .forest
+            }
+        }
+        for i in terrain.indices where terrain[i] == .forest && !trees[i] {
+            terrain[i] = .plains
         }
     }
 
@@ -54,11 +129,17 @@ public struct GameMap: Codable, Equatable, Sendable {
         trees.filter { $0 }.count
     }
 
+    public var livingTreeCount: Int {
+        treeEntities.filter(\.isLiving).count
+    }
+
     public func resourceSignature() -> [String: Int] {
         [
             "forest": count(of: .forest),
             "mountains": count(of: .mountains),
+            "mountainTrail": count(of: .mountainTrail),
             "water": count(of: .water),
+            "stone": count(of: .stone),
             "coal": count(of: .coal),
             "iron": count(of: .iron),
             "gold": count(of: .gold),
@@ -100,7 +181,10 @@ public struct GameMap: Codable, Equatable, Sendable {
 public enum MapGenerator {
     public static let forestTiles = 1200
     public static let mountainTiles = 520
+    public static let mountainTrailTiles = 48
+    public static let mountainPeakTiles = mountainTiles - mountainTrailTiles
     public static let waterTiles = 380
+    public static let stoneDeposits = 48
     public static let coalDeposits = 36
     public static let ironDeposits = 28
     public static let goldDeposits = 16
@@ -118,6 +202,7 @@ public enum MapGenerator {
         }
         growBlob(kind: .water, target: waterTiles, terrain: &terrain, size: size, rng: &rng, seeds: 4)
         growBlob(kind: .mountains, target: mountainTiles, terrain: &terrain, size: size, rng: &rng, seeds: 5)
+        carveMountainTrails(terrain: &terrain, size: size, rng: &rng)
         growBlob(kind: .forest, target: forestTiles, terrain: &terrain, size: size, rng: &rng, seeds: 7)
         for y in 40..<60 {
             for x in 40..<60 {
@@ -125,6 +210,7 @@ public enum MapGenerator {
             }
         }
 
+        placeDeposits(kind: .stone, count: stoneDeposits, terrain: &terrain, size: size, rng: &rng)
         placeDeposits(kind: .coal, count: coalDeposits, terrain: &terrain, size: size, rng: &rng)
         placeDeposits(kind: .iron, count: ironDeposits, terrain: &terrain, size: size, rng: &rng)
         placeDeposits(kind: .gold, count: goldDeposits, terrain: &terrain, size: size, rng: &rng)
@@ -134,6 +220,7 @@ public enum MapGenerator {
         }
 
         var map = GameMap(size: size, terrain: terrain, trees: trees, seed: seed)
+        ForestEcology.populateForest(&map)
         ensureCastleSpace(&map)
         return map
     }
@@ -141,8 +228,10 @@ public enum MapGenerator {
     public static func fairSignature() -> [String: Int] {
         [
             "forest": forestTiles,
-            "mountains": mountainTiles,
+            "mountains": mountainPeakTiles,
+            "mountainTrail": mountainTrailTiles,
             "water": waterTiles,
+            "stone": stoneDeposits,
             "coal": coalDeposits,
             "iron": ironDeposits,
             "gold": goldDeposits,
@@ -191,6 +280,38 @@ public enum MapGenerator {
         }
     }
 
+    private static func carveMountainTrails(terrain: inout [Terrain], size: Int, rng: inout SeededRNG) {
+        var carved = 0
+        var attempts = 0
+        while carved < mountainTrailTiles && attempts < mountainTrailTiles * 40 {
+            attempts += 1
+            let start = GridPoint(rng.int(in: 2..<(size - 2)), rng.int(in: 2..<(size - 2)))
+            guard terrain[start.y * size + start.x] == .mountains else { continue }
+            var current = start
+            let steps = 6 + rng.int(in: 0..<8)
+            for _ in 0..<steps where carved < mountainTrailTiles {
+                let idx = current.y * size + current.x
+                if terrain[idx] == .mountains && !((40..<60).contains(current.x) && (40..<60).contains(current.y)) {
+                    terrain[idx] = .mountainTrail
+                    carved += 1
+                }
+                let next = current.neighbors4[rng.int(in: 0..<4)]
+                guard next.x > 1, next.y > 1, next.x < size - 1, next.y < size - 1 else { break }
+                current = next
+            }
+        }
+        var fillGuard = 0
+        while carved < mountainTrailTiles && fillGuard < mountainTrailTiles * 80 {
+            fillGuard += 1
+            let point = GridPoint(rng.int(in: 1..<(size - 1)), rng.int(in: 1..<(size - 1)))
+            let idx = point.y * size + point.x
+            if terrain[idx] == .mountains && !((40..<60).contains(point.x) && (40..<60).contains(point.y)) {
+                terrain[idx] = .mountainTrail
+                carved += 1
+            }
+        }
+    }
+
     private static func placeDeposits(
         kind: Terrain,
         count: Int,
@@ -234,6 +355,7 @@ public enum MapGenerator {
                 map.setTree(false, at: point)
             }
         }
+        map.syncTreeFlags()
     }
 
     public static func firstValidCastleOrigin(on map: GameMap, occupied: (GridPoint) -> Bool) -> GridPoint? {

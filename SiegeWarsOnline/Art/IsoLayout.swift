@@ -3,10 +3,16 @@ import SiegeWarsCore
 import SpriteKit
 
 enum IsoLayout {
-    static let mapTileWidth: CGFloat = 48
-    static let mapTileHeight: CGFloat = 24
-    static let battleTileWidth: CGFloat = 40
-    static let battleTileHeight: CGFloat = 20
+    static let mapTileWidth: CGFloat = 64
+    static let mapTileHeight: CGFloat = 32
+    static let battleTileWidth: CGFloat = 52
+    static let battleTileHeight: CGFloat = 26
+    static let defaultMapCameraScale: CGFloat = 0.58
+    static let minMapCameraScale: CGFloat = 0.28
+    static let maxMapCameraScale: CGFloat = 2.6
+    static let defaultBattleCameraScale: CGFloat = 0.62
+    static let minBattleCameraScale: CGFloat = 0.30
+    static let maxBattleCameraScale: CGFloat = 2.4
 
     static func gridToIso(
         x: CGFloat,

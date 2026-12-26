@@ -9,6 +9,15 @@ final class GameSession: ObservableObject {
     @Published var placingKind: BuildingKind?
     @Published var placingRotation: Int = 0
     @Published var previewOrigin: GridPoint?
+    @Published var layoutEditMode = false
+    @Published var relocatingBuildingID: Int?
+    @Published var relocatingRotation: Int = 0
+    @Published var selectedFieldUnitID: Int?
+    @Published var waypoint: GridPoint?
+    @Published var designatingPlantingZone = false
+    @Published var inspectedDeposit: GridPoint?
+    @Published var cameraCenterTile = GridPoint(50, 50)
+    @Published var placementHint: String?
     @Published var showBuildMenu = false
     @Published var showWarehouse = false
     @Published var showBarracks = false
@@ -29,6 +38,7 @@ final class GameSession: ObservableObject {
         isCatchingUp = true
         engine.applyOfflineCatchUp()
         isCatchingUp = false
+        beginCastlePreviewIfNeeded()
         save()
         startLoop()
     }
@@ -36,7 +46,7 @@ final class GameSession: ObservableObject {
     func startLoop() {
         timer?.invalidate()
         lastTick = Date()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
             }
@@ -50,6 +60,10 @@ final class GameSession: ObservableObject {
         engine.tick(realDelta: min(delta, 1.0))
         if engine.battle?.finished == true {
             _ = engine.finishBattleIfNeeded()
+        }
+        if layoutEditMode, engine.isEnemyWaveActive {
+            exitLayoutEdit()
+            alertText = "Nie można przesuwać budynków podczas ataku wroga."
         }
         revision += 1
         if engine.state.tick % 20 == 0 {
@@ -70,32 +84,71 @@ final class GameSession: ObservableObject {
     func tapTile(_ point: GridPoint) {
         if state.phase == .mapSelect {
             previewOrigin = point
-            if engine.placeCastle(at: point) == nil {
-                placingKind = nil
+            placingKind = .castle
+            revision += 1
+            return
+        }
+
+        if designatingPlantingZone, let buildingID = selectedBuildingID {
+            if engine.setPlantingZone(buildingID: buildingID, center: point) {
+                designatingPlantingZone = false
                 bump()
             } else {
-                alertText = "Tu nie można postawić zamku. Wybierz równinę 6×6."
+                alertText = "Wskaż pole, na którym leśniczy ma sadzić las."
             }
             return
         }
 
-        if let kind = placingKind, let origin = previewOrigin ?? Optional(point) {
-            if let error = engine.placeBuilding(kind: kind, origin: origin, rotation: placingRotation) {
-                alertText = polish(error)
-            } else {
-                placingKind = nil
-                previewOrigin = nil
-                bump()
-            }
+        if layoutEditMode {
+            handleLayoutTap(point)
             return
+        }
+
+        if placingKind != nil {
+            previewOrigin = point
+            revision += 1
+            return
+        }
+
+        if let unit = fieldUnit(near: point) {
+            selectedFieldUnitID = unit.id
+            selectedBuildingID = nil
+            waypoint = nil
+            bump()
+            return
+        }
+
+        if let unitID = selectedFieldUnitID {
+            if engine.commandFieldUnit(id: unitID, to: point) {
+                waypoint = point
+                bump()
+                return
+            }
+        }
+
+        if let deposit = engine.state.map.terrain(at: point).depositKind {
+            inspectedDeposit = point
+            placementHint = "\(deposit.polishName)"
+        } else {
+            inspectedDeposit = nil
         }
 
         if let building = state.building(at: point) {
             selectedBuildingID = building.id
+            selectedFieldUnitID = nil
         } else {
             selectedBuildingID = nil
         }
         bump()
+    }
+
+    func fieldUnit(near point: GridPoint) -> FieldUnit? {
+        state.fieldUnits.min { lhs, rhs in
+            hypot(lhs.x - Double(point.x), lhs.y - Double(point.y))
+                < hypot(rhs.x - Double(point.x), rhs.y - Double(point.y))
+        }.flatMap { unit in
+            hypot(unit.x - Double(point.x), unit.y - Double(point.y)) <= 1.35 ? unit : nil
+        }
     }
 
     func updatePreview(_ point: GridPoint) {
@@ -104,15 +157,209 @@ final class GameSession: ObservableObject {
     }
 
     func rotatePlacement() {
-        placingRotation = (placingRotation + 1) % 4
+        if layoutEditMode, relocatingBuildingID != nil {
+            relocatingRotation = (relocatingRotation + 1) % 4
+        } else {
+            placingRotation = (placingRotation + 1) % 4
+        }
         revision += 1
     }
 
     func beginPlace(_ kind: BuildingKind) {
+        exitLayoutEdit()
         placingKind = kind
         placingRotation = 0
         showBuildMenu = false
+        selectedFieldUnitID = nil
+        let draft = PlacementFlow.beginConstruct(kind: kind, cameraTile: cameraCenterTile, state: state)
+        previewOrigin = draft.origin
+        if let deposit = DepositKind.matching(building: kind) {
+            let tiles = Deposits.highlightTiles(for: kind, on: state.map)
+            if tiles.isEmpty {
+                placementHint = "Brak złóż: \(deposit.polishName)."
+            } else if let hint = Deposits.directionHint(of: deposit, from: cameraCenterTile, on: state.map) {
+                placementHint = hint
+            }
+        } else {
+            placementHint = nil
+        }
         revision += 1
+    }
+
+    func beginCastlePreviewIfNeeded() {
+        guard state.phase == .mapSelect else { return }
+        placingKind = .castle
+        placingRotation = 0
+        if previewOrigin == nil {
+            previewOrigin = PlacementFlow.beginConstruct(kind: .castle, cameraTile: cameraCenterTile, state: state).origin
+        }
+    }
+
+    var placementPreviewIsValid: Bool {
+        guard let origin = previewOrigin else { return false }
+        if layoutEditMode, let building = relocatingBuilding {
+            return Relocation.validate(building: building, origin: origin, rotation: relocatingRotation, state: state) == nil
+                && engine.canEditVillageLayout()
+        }
+        let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
+        guard let kind else { return false }
+        return Placement.validate(kind: kind, origin: origin, rotation: kind == .castle ? 0 : placingRotation, state: state) == nil
+    }
+
+    func confirmPlacement() {
+        if state.phase == .mapSelect {
+            guard let origin = previewOrigin else { return }
+            if engine.placeCastle(at: origin) == nil {
+                placingKind = nil
+                previewOrigin = nil
+                bump()
+            } else {
+                alertText = "Tu nie można postawić zamku. Wybierz równinę 6×6."
+            }
+            return
+        }
+        if layoutEditMode {
+            confirmRelocation()
+            return
+        }
+        guard let kind = placingKind, let origin = previewOrigin else { return }
+        if let error = engine.placeBuilding(kind: kind, origin: origin, rotation: placingRotation) {
+            alertText = polish(error)
+            revision += 1
+        } else {
+            placingKind = nil
+            previewOrigin = nil
+            placementHint = nil
+            bump()
+        }
+    }
+
+    func cancelPlacement() {
+        if layoutEditMode {
+            cancelRelocation()
+            return
+        }
+        if state.phase == .mapSelect {
+            previewOrigin = PlacementFlow.beginConstruct(kind: .castle, cameraTile: cameraCenterTile, state: state).origin
+            revision += 1
+            return
+        }
+        placingKind = nil
+        previewOrigin = nil
+        placementHint = nil
+        revision += 1
+    }
+
+    func toggleScoutStealth() {
+        guard let id = selectedFieldUnitID else { return }
+        engine.toggleScoutStealth(id: id)
+        bump()
+    }
+
+    func beginPlantingDesignation() {
+        guard let id = selectedBuildingID, state.building(id: id)?.kind == .forester else { return }
+        designatingPlantingZone = true
+        placementHint = "Wskaż środek obszaru sadzenia."
+        revision += 1
+    }
+
+    func toggleLayoutEdit() {
+        if layoutEditMode {
+            exitLayoutEdit()
+            bump()
+            return
+        }
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            return
+        }
+        placingKind = nil
+        previewOrigin = nil
+        selectedBuildingID = nil
+        relocatingBuildingID = nil
+        layoutEditMode = true
+        bump()
+    }
+
+    func exitLayoutEdit() {
+        layoutEditMode = false
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+    }
+
+    func cancelRelocation() {
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+        revision += 1
+    }
+
+    func beginRelocate(_ buildingID: Int) {
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            return
+        }
+        guard let building = state.building(id: buildingID) else { return }
+        placingKind = nil
+        layoutEditMode = true
+        relocatingBuildingID = buildingID
+        relocatingRotation = building.rotation
+        previewOrigin = building.origin
+        selectedBuildingID = buildingID
+        bump()
+    }
+
+    func confirmRelocation() {
+        guard layoutEditMode, let buildingID = relocatingBuildingID, let origin = previewOrigin else { return }
+        if let error = engine.moveBuilding(id: buildingID, to: origin, rotation: relocatingRotation) {
+            alertText = polish(error)
+            revision += 1
+            return
+        }
+        relocatingBuildingID = nil
+        relocatingRotation = 0
+        previewOrigin = nil
+        selectedBuildingID = nil
+        bump()
+    }
+
+    var relocatingBuilding: Building? {
+        guard let relocatingBuildingID else { return nil }
+        return state.building(id: relocatingBuildingID)
+    }
+
+    var relocationPreviewIsValid: Bool {
+        guard let building = relocatingBuilding, let origin = previewOrigin else { return false }
+        return Relocation.validate(building: building, origin: origin, rotation: relocatingRotation, state: state) == nil
+            && engine.canEditVillageLayout()
+    }
+
+    private func handleLayoutTap(_ point: GridPoint) {
+        if let reason = engine.layoutEditBlockReason() {
+            alertText = reason
+            exitLayoutEdit()
+            bump()
+            return
+        }
+
+        if relocatingBuildingID != nil {
+            previewOrigin = point
+            revision += 1
+            return
+        }
+
+        if let building = state.building(at: point) {
+            relocatingBuildingID = building.id
+            relocatingRotation = building.rotation
+            previewOrigin = building.origin
+            selectedBuildingID = building.id
+        } else {
+            selectedBuildingID = nil
+        }
+        bump()
     }
 
     func save() {
@@ -138,6 +385,12 @@ final class GameSession: ObservableObject {
 
     func newGame() {
         engine.replaceState(.newGame())
+        exitLayoutEdit()
+        placingKind = nil
+        selectedFieldUnitID = nil
+        waypoint = nil
+        designatingPlantingZone = false
+        beginCastlePreviewIfNeeded()
         bump()
     }
 
@@ -156,6 +409,17 @@ final class GameSession: ObservableObject {
         case .uniqueBuilding: return "Ten budynek już istnieje."
         case .insufficientResources: return "Za mało surowców."
         case .unknownBuilding: return "Nieznany budynek."
+        }
+    }
+
+    private func polish(_ error: RelocationError) -> String {
+        switch error {
+        case .unknownBuilding: return "Nieznany budynek."
+        case .castleRequired: return "Najpierw postaw zamek."
+        case .outOfBounds: return "Poza mapą."
+        case .occupied: return "Pole zajęte."
+        case .invalidTerrain: return "Zły teren lub brak źródła surowca w pobliżu."
+        case .combatActive: return "Nie można przesuwać budynków podczas ataku wroga."
         }
     }
 }

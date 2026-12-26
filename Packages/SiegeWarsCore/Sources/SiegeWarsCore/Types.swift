@@ -46,7 +46,9 @@ public enum Terrain: String, Codable, CaseIterable, Sendable {
     case plains
     case forest
     case mountains
+    case mountainTrail
     case water
+    case stone
     case coal
     case iron
     case gold
@@ -55,14 +57,161 @@ public enum Terrain: String, Codable, CaseIterable, Sendable {
         self == .plains
     }
 
+    public var isWalkableForUnit: Bool {
+        switch self {
+        case .water, .mountains:
+            return false
+        default:
+            return true
+        }
+    }
+
+    public var isMountainPeak: Bool {
+        self == .mountains
+    }
+
+    public var providesAmbushCover: Bool {
+        self == .mountainTrail
+    }
+
     public var isGatherSource: Bool {
         switch self {
-        case .forest, .mountains, .water, .coal, .iron, .gold:
+        case .forest, .mountains, .mountainTrail, .water, .stone, .coal, .iron, .gold:
             return true
         case .plains:
             return false
         }
     }
+
+    public var depositKind: DepositKind? {
+        switch self {
+        case .stone, .mountains: return .stone
+        case .coal: return .coal
+        case .iron: return .iron
+        case .gold: return .gold
+        default: return nil
+        }
+    }
+
+    public var polishDepositName: String? {
+        depositKind?.polishName
+    }
+}
+
+public enum DepositKind: String, Codable, CaseIterable, Sendable {
+    case stone
+    case coal
+    case iron
+    case gold
+
+    public var polishName: String {
+        switch self {
+        case .stone: return "Kamień"
+        case .coal: return "Węgiel"
+        case .iron: return "Żelazo"
+        case .gold: return "Złoto"
+        }
+    }
+
+    public var matchingTerrains: [Terrain] {
+        switch self {
+        case .stone: return [.stone, .mountains]
+        case .coal: return [.coal]
+        case .iron: return [.iron]
+        case .gold: return [.gold]
+        }
+    }
+
+    public static func matching(building kind: BuildingKind) -> DepositKind? {
+        switch kind {
+        case .quarry: return .stone
+        case .coalMine: return .coal
+        case .ironMine: return .iron
+        case .goldMine: return .gold
+        default: return nil
+        }
+    }
+}
+
+public enum TreeSpecies: String, Codable, CaseIterable, Sendable {
+    case pine
+    case oak
+    case spruce
+}
+
+public enum TreeStage: String, Codable, CaseIterable, Sendable {
+    case sapling
+    case growing
+    case mature
+    case stump
+
+    public var polishName: String {
+        switch self {
+        case .sapling: return "Sadzonka"
+        case .growing: return "Młode drzewo"
+        case .mature: return "Dojrzałe drzewo"
+        case .stump: return "Pniak"
+        }
+    }
+
+    public var isLiving: Bool {
+        self != .stump
+    }
+
+    public var providesCover: Bool {
+        self == .growing || self == .mature
+    }
+}
+
+public enum WildlifeKind: String, Codable, CaseIterable, Sendable {
+    case deer
+    case rabbit
+
+    public var polishName: String {
+        switch self {
+        case .deer: return "Sarna"
+        case .rabbit: return "Królik"
+        }
+    }
+}
+
+public enum FieldUnitKind: String, Codable, CaseIterable, Sendable {
+    case scout
+    case swordsman
+    case spearman
+    case archer
+
+    public var polishName: String {
+        switch self {
+        case .scout: return "Zwiadowca"
+        case .swordsman: return "Miecznik"
+        case .spearman: return "Włócznik"
+        case .archer: return "Łucznik"
+        }
+    }
+
+    public init(unit: UnitKind) {
+        switch unit {
+        case .swordsman: self = .swordsman
+        case .spearman: self = .spearman
+        case .archer: self = .archer
+        }
+    }
+}
+
+public enum HunterPhase: String, Codable, Sendable {
+    case atLodge
+    case leavingLodge
+    case stalking
+    case hunting
+    case returning
+    case processing
+}
+
+public enum AttackAspect: String, Codable, Sendable {
+    case front
+    case flank
+    case rear
 }
 
 public enum Good: String, Codable, CaseIterable, Sendable {
@@ -353,6 +502,15 @@ public enum PlacementError: String, Error, Codable, Sendable {
     case uniqueBuilding
     case insufficientResources
     case unknownBuilding
+}
+
+public enum RelocationError: String, Error, Codable, Sendable {
+    case unknownBuilding
+    case castleRequired
+    case outOfBounds
+    case occupied
+    case invalidTerrain
+    case combatActive
 }
 
 public struct SeededRNG: Sendable {
