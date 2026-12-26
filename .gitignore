@@ -24,9 +24,12 @@ vendor/bundle
 
 # Secrets / signing
 *.p12
+*.p12.base64.txt
 *.mobileprovision
 *.cer
 AuthKey_*.p8
+signing/
+signing-out/
 .env
 .env.*
 

@@ -18,7 +18,17 @@ on:
 jobs:
   testflight:
     runs-on: macos-26
-    continue-on-error: false
+    timeout-minutes: 180
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
+      DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      GITHUB_RUN_NUMBER: ${{ github.run_number }}
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.action || 'upload-testflight' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -26,43 +36,50 @@ jobs:
         run: echo "Primary runner macos-26"
 
       - name: Secret preflight
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-          DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          ACTION: ${{ github.event.inputs.action || 'upload-testflight' }}
         run: |
+          set -euo pipefail
           missing=0
-          for key in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID BUNDLE_ID; do
-            if [ -z "${!key}" ]; then
-              echo "Brak sekretu: $key"
+          require() {
+            local name="$1"
+            local value="$2"
+            if [ -z "${value}" ]; then
+              echo "Brak sekretu: ${name}"
               missing=1
             fi
-          done
-          if [ "$ACTION" = "upload-testflight" ]; then
-            for key in DISTRIBUTION_CERTIFICATE_P12_BASE64 DISTRIBUTION_CERTIFICATE_PASSWORD; do
-              if [ -z "${!key}" ]; then
-                echo "Brak sekretu: $key"
-                missing=1
-              fi
-            done
+          }
+          require APPLE_TEAM_ID "${APPLE_TEAM_ID}"
+          require BUNDLE_ID "${BUNDLE_ID}"
+          require ASC_ISSUER_ID "${ASC_ISSUER_ID}"
+          require ASC_KEY_ID "${ASC_KEY_ID}"
+          require ASC_PRIVATE_KEY "${ASC_PRIVATE_KEY}"
+          require DISTRIBUTION_CERTIFICATE_PASSWORD "${DISTRIBUTION_CERTIFICATE_PASSWORD}"
+          if [ "${ACTION}" = "upload-testflight" ]; then
+            require DISTRIBUTION_CERTIFICATE_P12_BASE64 "${DISTRIBUTION_CERTIFICATE_P12_BASE64}"
           fi
-          if [ "$missing" -ne 0 ]; then
+          if [ "${missing}" -ne 0 ]; then
             echo "Uzupełnij sekrety GitHub przed uruchomieniem TestFlight."
             exit 1
           fi
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app
+          elif [ -d /Applications/Xcode_26.5.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          else
+            found="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -n 1 || true)"
+            if [ -n "${found}" ]; then
+              sudo xcode-select -s "${found}"
+            fi
+          fi
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        env:
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           export BUNDLE_ID="${BUNDLE_ID:-com.grandelevas.siegewarsonline}"
           export APPLE_TEAM_ID="${APPLE_TEAM_ID:-4FKH5N5432}"
@@ -75,67 +92,90 @@ jobs:
           bundler-cache: true
 
       - name: Bootstrap signing
-        if: github.event.inputs.action == 'bootstrap-signing'
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-        run: bundle exec fastlane bootstrap_signing
+        if: env.ACTION == 'bootstrap-signing'
+        run: bundle exec fastlane ios bootstrap_signing
+
+      - name: Upload signing material
+        if: ${{ always() && env.ACTION == 'bootstrap-signing' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-bootstrap
+          path: signing-out
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Upload to TestFlight
-        if: github.event.inputs.action != 'bootstrap-signing'
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-          DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
-        run: bundle exec fastlane beta
+        if: env.ACTION != 'bootstrap-signing'
+        run: bundle exec fastlane ios beta
 
   testflight-fallback:
-    if: failure()
+    if: ${{ always() && (needs.testflight.result == 'failure' || needs.testflight.result == 'cancelled') && (github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'bootstrap-signing') }}
     needs: testflight
     runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
+      DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      GITHUB_RUN_NUMBER: ${{ github.run_number }}
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.action || 'upload-testflight' }}
     steps:
       - uses: actions/checkout@v4
       - name: Secret preflight
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-          DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
         run: |
+          set -euo pipefail
           missing=0
-          for key in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID BUNDLE_ID DISTRIBUTION_CERTIFICATE_P12_BASE64 DISTRIBUTION_CERTIFICATE_PASSWORD; do
-            if [ -z "${!key}" ]; then
-              echo "Brak sekretu: $key"
+          require() {
+            local name="$1"
+            local value="$2"
+            if [ -z "${value}" ]; then
+              echo "Brak sekretu: ${name}"
               missing=1
             fi
-          done
-          exit $missing
+          }
+          require APPLE_TEAM_ID "${APPLE_TEAM_ID}"
+          require BUNDLE_ID "${BUNDLE_ID}"
+          require ASC_ISSUER_ID "${ASC_ISSUER_ID}"
+          require ASC_KEY_ID "${ASC_KEY_ID}"
+          require ASC_PRIVATE_KEY "${ASC_PRIVATE_KEY}"
+          require DISTRIBUTION_CERTIFICATE_P12_BASE64 "${DISTRIBUTION_CERTIFICATE_P12_BASE64}"
+          require DISTRIBUTION_CERTIFICATE_PASSWORD "${DISTRIBUTION_CERTIFICATE_PASSWORD}"
+          if [ "${missing}" -ne 0 ]; then
+            echo "Uzupełnij sekrety GitHub przed uruchomieniem TestFlight."
+            exit 1
+          fi
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app
+          elif [ -d /Applications/Xcode_26.5.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          else
+            found="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -n 1 || true)"
+            if [ -n "${found}" ]; then
+              sudo xcode-select -s "${found}"
+            else
+              ls /Applications | grep -i xcode || true
+              exit 1
+            fi
+          fi
+          xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          export BUNDLE_ID="${BUNDLE_ID:-com.grandelevas.siegewarsonline}"
+          export APPLE_TEAM_ID="${APPLE_TEAM_ID:-4FKH5N5432}"
+          xcodegen generate
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.2"
           bundler-cache: true
       - name: Upload to TestFlight
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ secrets.BUNDLE_ID }}
-          DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
-          DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
-        run: bundle exec fastlane beta
+        run: bundle exec fastlane ios beta

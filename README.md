@@ -32,17 +32,18 @@ Domyślne wartości:
 ## TestFlight przez GitHub Actions
 
 1. W App Store Connect utwórz klucz API (Users and Access → Integrations → App Store Connect API) z rolą Admin albo App Manager. Zapisz Key ID, Issuer ID i plik `.p8`.
-2. W repozytorium GitHub dodaj sekrety:
+2. App ID `com.grandelevas.siegewarsonline` i aplikacja w App Store Connect muszą już istnieć. Lane `bootstrap-signing` ich nie tworzy.
+3. W repozytorium GitHub dodaj sekrety:
    - `ASC_KEY_ID`
    - `ASC_ISSUER_ID`
-   - `ASC_PRIVATE_KEY` — pełna treść pliku `.p8`
+   - `ASC_PRIVATE_KEY` — pełna treść pliku `.p8` albo ten sam PEM zakodowany Base64
    - `APPLE_TEAM_ID` — np. `4FKH5N5432`
    - `BUNDLE_ID` — np. `com.grandelevas.siegewarsonline`
-   - `DISTRIBUTION_CERTIFICATE_P12_BASE64` — certyfikat Apple Distribution jako Base64
-   - `DISTRIBUTION_CERTIFICATE_PASSWORD` — hasło pliku `.p12`
-3. Opcjonalnie uruchom workflow **TestFlight** z akcją `bootstrap-signing`, aby utworzyć Bundle ID, certyfikat i profil.
-4. Uruchom **TestFlight** z akcją `upload-testflight` albo wypchnij tag `v*`.
-5. Po przetworzeniu builda w App Store Connect dodaj testerów TestFlight i zainstaluj aplikację na iPhonie.
+   - `DISTRIBUTION_CERTIFICATE_PASSWORD` — hasło, którym bootstrap zaszyfruje nowy plik `.p12`
+   - `DISTRIBUTION_CERTIFICATE_P12_BASE64` — dodawany **po** bootstrapie
+4. Uruchom workflow **TestFlight** z akcją `bootstrap-signing`. Lane tworzy **nowy** certyfikat Apple Distribution i nie unieważnia ani nie podmienia istniejących certyfikatów, w tym certyfikatu używanego przez Wakito. Pobierz artefakt `signing-bootstrap` i wklej zawartość `distribution.p12.base64.txt` do sekretu `DISTRIBUTION_CERTIFICATE_P12_BASE64`. Nie uruchamiaj bootstrapu drugi raz, gdy ten sekret już jest ustawiony.
+5. Uruchom **TestFlight** z akcją `upload-testflight` albo wypchnij tag `v*`.
+6. Po przetworzeniu builda w App Store Connect dodaj testerów TestFlight i zainstaluj aplikację na iPhonie.
 
 Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na symulator iOS.
 
