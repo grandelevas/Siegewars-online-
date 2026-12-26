@@ -1,7 +1,7 @@
 import SpriteKit
 import UIKit
 
-/// Loads the bundled dark-medieval atlas once and reuses `SKTexture`s.
+/// Loads the bundled Clash-style atlas once and reuses `SKTexture`s.
 final class MedievalArtCache {
     static let shared = MedievalArtCache()
 
@@ -55,18 +55,19 @@ final class MedievalArtCache {
     private func fallbackImage() -> UIImage {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24))
         return renderer.image { ctx in
-            UIColor(red: 0.16, green: 0.18, blue: 0.12, alpha: 1).setFill()
+            UIColor(red: 0.34, green: 0.68, blue: 0.28, alpha: 1).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 24, height: 24))
         }
     }
 }
 
 enum MedievalPalette {
-    static let void = UIColor(red: 0.05, green: 0.045, blue: 0.04, alpha: 1)
-    static let iron = UIColor(red: 0.16, green: 0.14, blue: 0.12, alpha: 1)
-    static let slate = UIColor(red: 0.22, green: 0.24, blue: 0.26, alpha: 1)
-    static let parchment = UIColor(red: 0.78, green: 0.70, blue: 0.52, alpha: 1)
-    static let gold = UIColor(red: 0.72, green: 0.58, blue: 0.30, alpha: 1)
-    static let crimson = UIColor(red: 0.55, green: 0.16, blue: 0.16, alpha: 1)
-    static let moss = UIColor(red: 0.28, green: 0.36, blue: 0.22, alpha: 1)
+    static let void = UIColor(red: 0.38, green: 0.70, blue: 0.36, alpha: 1)
+    static let iron = UIColor(red: 0.58, green: 0.36, blue: 0.18, alpha: 1)
+    static let slate = UIColor(red: 0.28, green: 0.46, blue: 0.78, alpha: 1)
+    static let parchment = UIColor.white
+    static let gold = UIColor(red: 0.94, green: 0.76, blue: 0.26, alpha: 1)
+    static let crimson = UIColor(red: 0.86, green: 0.22, blue: 0.22, alpha: 1)
+    static let moss = UIColor(red: 0.28, green: 0.68, blue: 0.32, alpha: 1)
+    static let royal = UIColor(red: 0.20, green: 0.42, blue: 0.82, alpha: 1)
 }

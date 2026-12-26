@@ -62,12 +62,12 @@ struct AttackFlowView: View {
                 Spacer()
             }
             .padding()
-            .foregroundStyle(MedievalTheme.parchment)
+            .foregroundStyle(MedievalTheme.woodDark)
             .background(MedievalSheetBackground())
             .navigationTitle("Atakuj")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 }
@@ -82,7 +82,7 @@ struct ScoutScreen: View {
                 .foregroundStyle(MedievalTheme.gold)
             Text("Przesuwaj zwiadowcę. Po powrocie otrzymasz częściowy raport.")
                 .font(.subheadline)
-                .foregroundStyle(MedievalTheme.parchment)
+                .clashText()
             HStack {
                 Button("←") { move(-2, 0) }
                 Button("↑") { move(0, 2) }

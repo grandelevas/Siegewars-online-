@@ -142,6 +142,17 @@ final class CastleMapScene: SKScene {
                         fish.alpha = 0.8
                         shoreNode.addChild(fish)
                     }
+                    if hash(point, salt: 23) % 4 == 0 {
+                        let sparkle = SKSpriteNode(texture: art.texture("fx_sparkle"))
+                        sparkle.size = CGSize(width: 8, height: 8)
+                        sparkle.position = CGPoint(x: sprite.position.x + 4, y: sprite.position.y + 3)
+                        sparkle.zPosition = 0.55
+                        sparkle.run(.repeatForever(.sequence([
+                            .fadeAlpha(to: 0.15, duration: 0.5),
+                            .fadeAlpha(to: 0.95, duration: 0.5)
+                        ])))
+                        shoreNode.addChild(sparkle)
+                    }
                 }
                 if map.hasTree(at: point) {
                     addTrees(at: point)
@@ -316,8 +327,8 @@ final class CastleMapScene: SKScene {
             x: (CGFloat(origin.x) + CGFloat(size.width) / 2) * tileSize,
             y: (CGFloat(origin.y) + CGFloat(size.height) / 2) * tileSize
         )
-        ghost.alpha = 0.62
-        ghost.color = valid ? UIColor(red: 0.35, green: 0.62, blue: 0.32, alpha: 1) : MedievalPalette.crimson
+        ghost.alpha = 0.7
+        ghost.color = valid ? MedievalPalette.moss : MedievalPalette.crimson
         ghost.colorBlendFactor = 0.45
         ghost.zPosition = 6
         overlayNode.addChild(ghost)

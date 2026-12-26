@@ -18,7 +18,7 @@ struct RootView: View {
             if session.isCatchingUp {
                 Color.black.opacity(0.55).ignoresSafeArea()
                 Text("Nadrabianie offline…")
-                    .foregroundStyle(MedievalTheme.parchment)
+                    .clashText()
                     .padding()
                     .medievalPanel()
             }
@@ -93,7 +93,7 @@ struct HUDBar: View {
                 Text("Poz. \(state.progress.level)  SP \(state.progress.sp)")
             }
             .font(.caption2)
-            .foregroundStyle(MedievalTheme.parchment.opacity(0.92))
+            .clashText()
         }
         .padding(10)
         .medievalPanel()
@@ -105,8 +105,8 @@ struct HUDBar: View {
                 .resizable()
                 .frame(width: 16, height: 16)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 9)).foregroundStyle(MedievalTheme.parchmentDim)
-                Text("\(value)").font(.caption2.bold()).foregroundStyle(MedievalTheme.parchment)
+                Text(title).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                Text("\(value)").font(.caption2.bold()).foregroundStyle(.white)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -124,7 +124,7 @@ struct MapSelectBar: View {
             Spacer()
             Text("Wskaż miejsce zamku 6×6")
                 .font(.caption)
-                .foregroundStyle(MedievalTheme.parchment)
+                .clashText()
         }
         .padding(10)
         .medievalPanel(corner: 10)
@@ -138,7 +138,7 @@ struct PlacementBar: View {
         HStack {
             Text(session.placingKind?.polishName ?? "Budowa")
                 .font(.caption.bold())
-                .foregroundStyle(MedievalTheme.parchment)
+                .clashText()
             Spacer()
             Button("Obróć 90°") { session.rotatePlacement() }
                 .font(.caption.bold())
@@ -154,19 +154,19 @@ struct BottomBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            barButton("Buduj") { session.showBuildMenu = true }
-            barButton("Magazyn") { session.showWarehouse = true }
-            barButton("Baraki") { session.showBarracks = true }
-            barButton("Atakuj") { session.showAttack = true }
-            barButton("Opcje") { session.showSettings = true }
+            barButton("Buduj", tint: MedievalTheme.moss) { session.showBuildMenu = true }
+            barButton("Magazyn", tint: MedievalTheme.goldSoft) { session.showWarehouse = true }
+            barButton("Baraki", tint: MedievalTheme.royal) { session.showBarracks = true }
+            barButton("Atakuj", tint: MedievalTheme.crimson) { session.showAttack = true }
+            barButton("Opcje", tint: MedievalTheme.wood) { session.showSettings = true }
         }
         .padding(.bottom, 10)
         .disabled(session.state.phase == .mapSelect)
     }
 
-    private func barButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func barButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title) }
-            .buttonStyle(MedievalBarButtonStyle())
+            .buttonStyle(MedievalBarButtonStyle(tint: tint))
     }
 }
 
@@ -182,7 +182,7 @@ struct TutorialOverlay: View {
                     .foregroundStyle(MedievalTheme.gold)
                 Text(session.state.tutorial.step.polishBody)
                     .font(.subheadline)
-                    .foregroundStyle(MedievalTheme.parchment)
+                    .clashText()
                 HStack {
                     if session.placingKind != nil {
                         Button("Obróć 90°") { session.rotatePlacement() }

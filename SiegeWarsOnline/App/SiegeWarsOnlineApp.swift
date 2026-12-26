@@ -8,7 +8,7 @@ struct SiegeWarsOnlineApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }

@@ -199,17 +199,11 @@ final class BattleScene: SKScene {
         unitNode.removeAllChildren()
         let frame = Int(time * 7) % 4
         for unit in battle.units where unit.hp > 0 {
-            let sprite = SKSpriteNode(texture: art.texture("unit_\(unit.kind.rawValue)_\(frame)"))
-            sprite.size = CGSize(width: 14, height: 17)
+            let suffix = unit.isAttacker ? "" : "_enemy"
+            let sprite = SKSpriteNode(texture: art.texture("unit_\(unit.kind.rawValue)\(suffix)_\(frame)"))
+            sprite.size = CGSize(width: 16, height: 19)
             sprite.position = CGPoint(x: CGFloat(unit.x) * tileSize, y: CGFloat(unit.y) * tileSize)
             sprite.zPosition = 4
-            if !unit.isAttacker {
-                sprite.color = UIColor(red: 0.25, green: 0.32, blue: 0.48, alpha: 1)
-                sprite.colorBlendFactor = 0.28
-            } else {
-                sprite.color = MedievalPalette.crimson
-                sprite.colorBlendFactor = 0.18
-            }
             if unit.selected {
                 let ring = SKSpriteNode(texture: art.texture("fx_select"))
                 ring.size = CGSize(width: 22, height: 22)
@@ -224,6 +218,13 @@ final class BattleScene: SKScene {
                 arrow.position = CGPoint(x: sprite.position.x + 8, y: sprite.position.y + 6)
                 arrow.zPosition = 4.2
                 unitNode.addChild(arrow)
+            }
+            if unit.attackCooldown > 0.75 {
+                let spark = SKSpriteNode(texture: art.texture("fx_spark"))
+                spark.size = CGSize(width: 12, height: 12)
+                spark.position = CGPoint(x: sprite.position.x + 6, y: sprite.position.y + 8)
+                spark.zPosition = 4.3
+                unitNode.addChild(spark)
             }
         }
     }

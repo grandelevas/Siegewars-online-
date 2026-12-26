@@ -30,10 +30,10 @@ struct BuildMenuView: View {
                                         .scaledToFit()
                                         .frame(width: 42, height: 42)
                                     VStack(alignment: .leading) {
-                                        Text(def.polishName).foregroundStyle(MedievalTheme.parchment)
+                                        Text(def.polishName).foregroundStyle(MedievalTheme.woodDark)
                                         Text("\(def.footprint.width)×\(def.footprint.height)  •  \(def.planksCost) desek, \(def.stoneCost) kamienia")
                                             .font(.caption)
-                                            .foregroundStyle(MedievalTheme.parchmentDim)
+                                            .foregroundStyle(MedievalTheme.wood)
                                     }
                                     Spacer()
                                 }
@@ -47,7 +47,7 @@ struct BuildMenuView: View {
             .navigationTitle("Budowa")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 
@@ -71,7 +71,7 @@ struct WarehouseView: View {
                     ForEach(Good.warehouseGoods, id: \.self) { good in
                         HStack {
                             Text(good.polishName)
-                                .foregroundStyle(MedievalTheme.parchment)
+                                .foregroundStyle(MedievalTheme.woodDark)
                             Spacer()
                             Text("\(session.state.castleStorage.amount(of: good))")
                                 .foregroundStyle(MedievalTheme.gold)
@@ -96,7 +96,7 @@ struct WarehouseView: View {
             .navigationTitle("Spichlerz i zamek")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 }
@@ -112,7 +112,7 @@ struct BarracksView: View {
                     ForEach(session.state.buildings.filter { $0.kind == .barracks && $0.isOperational }) { barracks in
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Baraki poz. \(barracks.level)")
-                                .foregroundStyle(MedievalTheme.parchment)
+                                .foregroundStyle(MedievalTheme.woodDark)
                             if let job = session.state.training.first(where: { $0.barracksID == barracks.id }) {
                                 Text("Szkolenie \(job.unit.polishName): \(Int(job.remaining)) s")
                                     .font(.caption)
@@ -134,7 +134,7 @@ struct BarracksView: View {
                                 .resizable()
                                 .frame(width: 22, height: 26)
                             Text(soldier.kind.polishName)
-                                .foregroundStyle(MedievalTheme.parchment)
+                                .foregroundStyle(MedievalTheme.woodDark)
                             Spacer()
                             Text("PD \(Int(soldier.experience))")
                                 .foregroundStyle(MedievalTheme.parchmentDim)
@@ -166,7 +166,7 @@ struct BarracksView: View {
             .navigationTitle("Baraki")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 
@@ -264,7 +264,7 @@ struct SettingsView: View {
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
             .sheet(isPresented: $session.showPrototype) { PrototypeControlsView() }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 }
@@ -303,7 +303,7 @@ struct PrototypeControlsView: View {
             .navigationTitle("Prototyp")
             .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 }
