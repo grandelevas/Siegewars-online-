@@ -11,12 +11,15 @@ struct AttackFlowView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Dobieranie przeciwnika")
                     .font(.title2.bold())
+                    .foregroundStyle(MedievalTheme.gold)
                 Text("Prototyp korzysta z lokalnego zamku piaskownicy przez OnlineMatchmakingService. Prawdziwy serwer można podłączyć później.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MedievalTheme.parchmentDim)
                 if let opponent = session.state.pendingOpponent {
                     Text(opponent.name)
+                        .foregroundStyle(MedievalTheme.parchment)
                     Text("Budynki: \(opponent.buildings.count)  •  Obrońcy: \(opponent.defenders.count)")
+                        .foregroundStyle(MedievalTheme.parchmentDim)
                     Button("Zwiad") {
                         session.engine.beginScout()
                         session.bump()
@@ -46,11 +49,11 @@ struct AttackFlowView: View {
                     .disabled(searching || session.state.soldiers.isEmpty)
                     if session.state.soldiers.isEmpty {
                         Text("Najpierw wyszkol żołnierzy.")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(MedievalTheme.crimson)
                     }
                 }
                 if let result = session.state.lastBattleResult {
-                    Divider()
+                    Divider().overlay(MedievalTheme.goldSoft)
                     Text("Ostatnia bitwa: \(Int(result.destructionPercent))% zniszczenia")
                     Text("Elementy rankingowe: \(result.attackerElements)")
                     Text("Łup: \(result.loot.total) towarów, \(result.lootCoins) pieniędzy")
@@ -59,10 +62,13 @@ struct AttackFlowView: View {
                 Spacer()
             }
             .padding()
+            .foregroundStyle(MedievalTheme.parchment)
+            .background(MedievalSheetBackground())
             .navigationTitle("Atakuj")
-            .toolbar { Button("Zamknij") { dismiss() } }
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
         .preferredColorScheme(.dark)
+        .tint(MedievalTheme.gold)
     }
 }
 
@@ -73,8 +79,10 @@ struct ScoutScreen: View {
         VStack(spacing: 12) {
             Text("Zwiad")
                 .font(.title.bold())
+                .foregroundStyle(MedievalTheme.gold)
             Text("Przesuwaj zwiadowcę. Po powrocie otrzymasz częściowy raport.")
                 .font(.subheadline)
+                .foregroundStyle(MedievalTheme.parchment)
             HStack {
                 Button("←") { move(-2, 0) }
                 Button("↑") { move(0, 2) }
@@ -82,24 +90,26 @@ struct ScoutScreen: View {
                 Button("→") { move(2, 0) }
             }
             .buttonStyle(.bordered)
+            .tint(MedievalTheme.gold)
             if let scout = session.engine.scout {
                 Text("Pozycja \(Int(scout.x)), \(Int(scout.y))  •  Widziane budynki: \(scout.revealed.count)")
+                    .foregroundStyle(MedievalTheme.parchment)
             }
             Button("Wróć z raportem") {
                 session.engine.finishScout()
                 session.bump()
             }
             .buttonStyle(.borderedProminent)
+            .tint(MedievalTheme.goldSoft)
             if let report = session.state.lastScoutReport {
                 ForEach(report.notes, id: \.self) { note in
-                    Text(note).font(.caption)
+                    Text(note).font(.caption).foregroundStyle(MedievalTheme.parchmentDim)
                 }
             }
             Spacer()
         }
         .padding()
-        .foregroundStyle(.white)
-        .background(Color(red: 0.08, green: 0.07, blue: 0.06))
+        .background(MedievalTheme.void)
     }
 
     private func move(_ dx: Double, _ dy: Double) {
@@ -120,17 +130,18 @@ struct BattleScreen: View {
                 HStack {
                     Text("Bitwa")
                         .font(.headline)
+                        .foregroundStyle(MedievalTheme.gold)
                     Spacer()
                     if let battle = session.engine.battle {
                         Text("Zniszczenie \(Int(BattleEngine.destructionPercent(battle)))%")
+                            .foregroundStyle(MedievalTheme.parchment)
                     }
                 }
                 .padding()
-                .background(Color.black.opacity(0.65))
+                .medievalPanel(corner: 0)
                 Spacer()
                 deployBar
             }
-            .foregroundStyle(.white)
         }
     }
 
@@ -138,6 +149,7 @@ struct BattleScreen: View {
         VStack(spacing: 8) {
             Text("Wystaw jednostki w niebieskiej strefie, potem zaznacz i wskaż cel.")
                 .font(.caption)
+                .foregroundStyle(MedievalTheme.parchment)
             HStack {
                 deployButton(.swordsman)
                 deployButton(.spearman)
@@ -146,10 +158,11 @@ struct BattleScreen: View {
                     _ = session.engine.forceFinishBattle()
                     session.bump()
                 }
+                .buttonStyle(MedievalBarButtonStyle())
             }
         }
         .padding()
-        .background(Color.black.opacity(0.7))
+        .medievalPanel(corner: 0)
     }
 
     private func deployButton(_ kind: UnitKind) -> some View {
@@ -159,7 +172,7 @@ struct BattleScreen: View {
             _ = session.engine.deploy(kind: kind, at: GridPoint(20 + left, y + 1))
             session.bump()
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(MedievalBarButtonStyle())
         .disabled(left == 0)
     }
 }

@@ -1,12 +1,13 @@
 import SwiftUI
 import SiegeWarsCore
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
         ZStack {
-            Color(red: 0.08, green: 0.07, blue: 0.06).ignoresSafeArea()
+            MedievalTheme.void.ignoresSafeArea()
             if session.state.phase == .battling {
                 BattleScreen()
             } else if session.state.phase == .scouting {
@@ -17,9 +18,9 @@ struct RootView: View {
             if session.isCatchingUp {
                 Color.black.opacity(0.55).ignoresSafeArea()
                 Text("Nadrabianie offline…")
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MedievalTheme.parchment)
                     .padding()
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .medievalPanel()
             }
         }
         .alert("SiegeWars", isPresented: Binding(get: { session.alertText != nil }, set: { if !$0 { session.alertText = nil } })) {
@@ -41,6 +42,8 @@ struct PlayScreen: View {
                 HUDBar()
                 if session.state.phase == .mapSelect {
                     MapSelectBar()
+                } else if session.placingKind != nil {
+                    PlacementBar()
                 }
                 Spacer()
                 if let id = session.selectedBuildingID, let building = session.state.building(id: id) {
@@ -71,16 +74,16 @@ struct HUDBar: View {
             HStack {
                 Text("SiegeWars Online")
                     .font(.headline)
-                    .foregroundStyle(Color(red: 0.86, green: 0.72, blue: 0.38))
+                    .foregroundStyle(MedievalTheme.gold)
                 Spacer()
                 RankingEmblemView(ranking: state.progress.ranking)
             }
-            HStack(spacing: 10) {
-                chip("Deski", state.castleStorage.amount(of: .planks))
-                chip("Kamień", state.castleStorage.amount(of: .stone))
-                chip("Chleb", state.castleStorage.amount(of: .bread))
-                chip("Mięso", state.castleStorage.amount(of: .meat))
-                chip("Ryby", state.castleStorage.amount(of: .fish))
+            HStack(spacing: 8) {
+                chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
+                chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
+                chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
+                chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
+                chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
             }
             HStack {
                 Text("Ludzie \(state.people.count)/\(max(state.civilianCap, state.people.count))")
@@ -89,18 +92,24 @@ struct HUDBar: View {
                 Spacer()
                 Text("Poz. \(state.progress.level)  SP \(state.progress.sp)")
             }
-            .font(.caption)
-            .foregroundStyle(.white.opacity(0.9))
+            .font(.caption2)
+            .foregroundStyle(MedievalTheme.parchment.opacity(0.92))
         }
         .padding(10)
-        .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
+        .medievalPanel()
     }
 
-    private func chip(_ title: String, _ value: Int) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.caption2).foregroundStyle(.white.opacity(0.7))
-            Text("\(value)").font(.caption.bold()).foregroundStyle(.white)
+    private func chip(_ title: String, _ value: Int, icon: String) -> some View {
+        HStack(spacing: 4) {
+            Image(uiImage: MedievalArtCache.shared.uiImage(icon))
+                .resizable()
+                .frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 9)).foregroundStyle(MedievalTheme.parchmentDim)
+                Text("\(value)").font(.caption2.bold()).foregroundStyle(MedievalTheme.parchment)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -110,13 +119,33 @@ struct MapSelectBar: View {
     var body: some View {
         HStack {
             Button("Losuj mapę") { session.reroll() }
+                .font(.caption.bold())
+                .foregroundStyle(MedievalTheme.gold)
             Spacer()
             Text("Wskaż miejsce zamku 6×6")
                 .font(.caption)
+                .foregroundStyle(MedievalTheme.parchment)
         }
         .padding(10)
-        .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-        .foregroundStyle(.white)
+        .medievalPanel(corner: 10)
+    }
+}
+
+struct PlacementBar: View {
+    @EnvironmentObject var session: GameSession
+
+    var body: some View {
+        HStack {
+            Text(session.placingKind?.polishName ?? "Budowa")
+                .font(.caption.bold())
+                .foregroundStyle(MedievalTheme.parchment)
+            Spacer()
+            Button("Obróć 90°") { session.rotatePlacement() }
+                .font(.caption.bold())
+                .foregroundStyle(MedievalTheme.gold)
+        }
+        .padding(10)
+        .medievalPanel(corner: 10)
     }
 }
 
@@ -124,7 +153,7 @@ struct BottomBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             barButton("Buduj") { session.showBuildMenu = true }
             barButton("Magazyn") { session.showWarehouse = true }
             barButton("Baraki") { session.showBarracks = true }
@@ -136,14 +165,8 @@ struct BottomBar: View {
     }
 
     private func barButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.caption.bold())
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color(red: 0.28, green: 0.20, blue: 0.12), in: RoundedRectangle(cornerRadius: 10))
-                .foregroundStyle(Color(red: 0.93, green: 0.84, blue: 0.62))
-        }
+        Button(action: action) { Text(title) }
+            .buttonStyle(MedievalBarButtonStyle())
     }
 }
 
@@ -156,24 +179,26 @@ struct TutorialOverlay: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(session.state.tutorial.step.polishTitle)
                     .font(.headline)
-                    .foregroundStyle(Color(red: 0.90, green: 0.76, blue: 0.40))
+                    .foregroundStyle(MedievalTheme.gold)
                 Text(session.state.tutorial.step.polishBody)
                     .font(.subheadline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MedievalTheme.parchment)
                 HStack {
                     if session.placingKind != nil {
                         Button("Obróć 90°") { session.rotatePlacement() }
+                            .foregroundStyle(MedievalTheme.gold)
                     }
                     Spacer()
                     Button("Pomiń samouczek") {
                         session.engine.dismissTutorial()
                         session.bump()
                     }
+                    .foregroundStyle(MedievalTheme.parchmentDim)
                 }
                 .font(.caption.bold())
             }
             .padding()
-            .background(Color.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 16))
+            .medievalPanel(corner: 14)
             .padding(.bottom, 78)
             .padding(.horizontal, 12)
         }
@@ -192,7 +217,7 @@ struct RankingEmblemView: View {
             Text("\(ranking.completedEmblems)")
                 .font(.caption2.bold())
         }
-        .foregroundStyle(Color(red: 0.90, green: 0.76, blue: 0.40))
+        .foregroundStyle(MedievalTheme.gold)
         .accessibilityLabel("Ranking: miecz i dwa wieńce, \(ranking.completedEmblems) znaków")
     }
 }

@@ -7,6 +7,7 @@ struct MapCanvasView: UIViewRepresentable {
     func makeUIView(context: Context) -> SKView {
         let view = SKView()
         view.ignoresSiblingOrder = true
+        view.preferredFramesPerSecond = 60
         let scene = CastleMapScene(size: CGSize(width: 390, height: 700))
         scene.scaleMode = .resizeFill
         scene.sessionProvider = { [weak session] in session }
