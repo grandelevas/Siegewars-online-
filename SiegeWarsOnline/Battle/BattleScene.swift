@@ -16,6 +16,11 @@ final class BattleScene: SKScene {
     private var mapSeed: UInt64?
     private var buildingSignature = ""
     private var vignette: SKSpriteNode?
+    private var cameraGesturing = false
+    private var cameraGestureCount = 0
+    private var suppressBattleAction = false
+    private var inertiaVelocity = CGPoint.zero
+    private var lastUpdateTime: TimeInterval = 0
     private let terrainPainter = TerrainPainter()
     private var unitSprites: [Int: SKNode] = [:]
     private var treeSprites: [Int: SKSpriteNode] = [:]
@@ -42,22 +47,93 @@ final class BattleScene: SKScene {
     }
 
     override func update(_ currentTime: TimeInterval) {
+        let dt = lastUpdateTime > 0 ? min(1.0 / 20.0, currentTime - lastUpdateTime) : 1.0 / 60.0
+        lastUpdateTime = currentTime
         animator.beginFrame(currentTime)
         rebuildTerrainIfNeeded(force: false)
         refreshBattle(time: currentTime)
         fadeCanopiesForUnits()
         if let battle = sessionProvider?()?.engine.battle {
+            tickInertia(dt: dt, mapSize: battle.map.size)
             terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
             terrainPainter.tick(time: currentTime)
             IsoLayout.clampCamera(cameraNode, mapSize: battle.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         }
     }
 
+    func beginCameraGesture() {
+        cameraGestureCount += 1
+        cameraGesturing = true
+        suppressBattleAction = true
+        inertiaVelocity = .zero
+        dragStart = nil
+    }
+
+    func panByViewDelta(_ translation: CGPoint) {
+        let delta = CameraMath.cameraDelta(
+            fromViewTranslation: Double(translation.x),
+            ty: Double(translation.y),
+            cameraScale: Double(cameraNode.xScale)
+        )
+        cameraNode.position.x += CGFloat(delta.x)
+        cameraNode.position.y += CGFloat(delta.y)
+        clampCameraNow()
+    }
+
+    func zoom(by pinchScale: CGFloat, focusInView: CGPoint, viewSize: CGSize) {
+        guard pinchScale.isFinite, pinchScale > 0.01 else { return }
+        let oldScale = cameraNode.xScale
+        let next = CGFloat(
+            CameraMath.zoomScale(
+                current: Double(oldScale),
+                pinchScale: Double(pinchScale),
+                min: Double(IsoLayout.minBattleCameraScale),
+                max: Double(IsoLayout.maxBattleCameraScale)
+            )
+        )
+        let focusOffsetX = focusInView.x - viewSize.width * 0.5
+        let focusOffsetY = viewSize.height * 0.5 - focusInView.y
+        let moved = CameraMath.cameraPositionAfterZoom(
+            cameraX: Double(cameraNode.position.x),
+            cameraY: Double(cameraNode.position.y),
+            oldScale: Double(oldScale),
+            newScale: Double(next),
+            focusOffsetX: Double(focusOffsetX),
+            focusOffsetY: Double(focusOffsetY)
+        )
+        cameraNode.position = CGPoint(x: moved.x, y: moved.y)
+        cameraNode.setScale(next)
+        updateVignetteSize()
+        clampCameraNow()
+    }
+
+    func endCameraGesture(viewVelocity: CGPoint) {
+        cameraGestureCount = max(0, cameraGestureCount - 1)
+        guard cameraGestureCount == 0 else { return }
+        cameraGesturing = false
+        let delta = CameraMath.cameraDelta(
+            fromViewTranslation: Double(viewVelocity.x),
+            ty: Double(viewVelocity.y),
+            cameraScale: Double(cameraNode.xScale)
+        )
+        inertiaVelocity = CGPoint(x: delta.x, y: delta.y)
+        if hypot(inertiaVelocity.x, inertiaVelocity.y) < 40 {
+            inertiaVelocity = .zero
+        }
+        clampCameraNow()
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        inertiaVelocity = .zero
         dragStart = touches.first?.location(in: world)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if cameraGesturing || suppressBattleAction {
+            suppressBattleAction = false
+            dragStart = nil
+            return
+        }
         guard let session = sessionProvider?(), let battle = session.engine.battle, let touch = touches.first else { return }
         let location = touch.location(in: world)
         let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
@@ -100,14 +176,50 @@ final class BattleScene: SKScene {
         dragStart = nil
     }
 
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        suppressBattleAction = false
+        dragStart = nil
+    }
+
     private func attachVignette() {
         vignette?.removeFromParent()
         let node = SKSpriteNode(texture: art.texture("fx_vignette"))
-        node.size = CGSize(width: size.width * 1.15, height: size.height * 1.15)
         node.zPosition = 80
         node.alpha = 0.55
         cameraNode.addChild(node)
         vignette = node
+        updateVignetteSize()
+    }
+
+    private func updateVignetteSize() {
+        let scale = max(cameraNode.xScale, 0.0001)
+        vignette?.size = CGSize(width: size.width * scale * 1.15, height: size.height * scale * 1.15)
+    }
+
+    private func tickInertia(dt: TimeInterval, mapSize: Int) {
+        guard !cameraGesturing else { return }
+        let speed = hypot(inertiaVelocity.x, inertiaVelocity.y)
+        guard speed > 12 else {
+            inertiaVelocity = .zero
+            return
+        }
+        cameraNode.position.x += inertiaVelocity.x * CGFloat(dt)
+        cameraNode.position.y += inertiaVelocity.y * CGFloat(dt)
+        let decay = CGFloat(pow(0.08, dt))
+        inertiaVelocity.x *= decay
+        inertiaVelocity.y *= decay
+        IsoLayout.clampCamera(cameraNode, mapSize: mapSize, tileWidth: tileW, tileHeight: tileH, viewSize: size)
+    }
+
+    private func clampCameraNow() {
+        guard let battle = sessionProvider?()?.engine.battle else { return }
+        IsoLayout.clampCamera(
+            cameraNode,
+            mapSize: battle.map.size,
+            tileWidth: tileW,
+            tileHeight: tileH,
+            viewSize: size
+        )
     }
 
     private func rebuildTerrainIfNeeded(force: Bool) {

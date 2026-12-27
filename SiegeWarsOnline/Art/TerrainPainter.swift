@@ -3,8 +3,9 @@ import SiegeWarsCore
 import SpriteKit
 import UIKit
 
-/// Continuous meadow, curved shores, living water, and dirt passes baked as
-/// high-density Retina chunks. No SKShader and no oversized GPU textures.
+/// Continuous meadow, curved shores, living water, and dirt passes.
+/// A single low-res overview covers the whole map immediately; high-res 8×8
+/// Retina chunks bake on a background queue and upload at most two per frame.
 struct TerrainPad {
     var id: Int
     var origin: GridPoint
@@ -31,6 +32,18 @@ final class TerrainPainter {
     private struct ChunkKey: Hashable {
         var x: Int
         var y: Int
+
+        var core: TerrainChunks.Key { TerrainChunks.Key(x: x, y: y) }
+
+        init(x: Int, y: Int) {
+            self.x = x
+            self.y = y
+        }
+
+        init(_ key: TerrainChunks.Key) {
+            self.x = key.x
+            self.y = key.y
+        }
     }
 
     private struct BakedChunk {
@@ -40,8 +53,34 @@ final class TerrainPainter {
         var waterNode: SKSpriteNode?
     }
 
+    private struct PendingChunk {
+        var key: ChunkKey
+        var generation: Int
+        var terrainPixels: [UInt8]
+        var waterPixels: [UInt8]?
+        var bounds: BakeBounds
+        var width: Int
+        var height: Int
+    }
+
+    private struct BakeSnapshot {
+        var generation: Int
+        var mapSize: Int
+        var tileWidth: CGFloat
+        var tileHeight: CGFloat
+        var biome: BiomeField
+        var meadow: RasterImage
+        var water: RasterImage
+        var dirt: RasterImage
+    }
+
     private let root = SKNode()
+    private let bakeQueue = DispatchQueue(label: "siegewars.terrain.bake", qos: .userInitiated)
     private var chunks: [ChunkKey: BakedChunk] = [:]
+    private var lru: [ChunkKey] = []
+    private var queued: [ChunkKey] = []
+    private var inFlight = Set<ChunkKey>()
+    private var pendingUploads: [PendingChunk] = []
     private var map: GameMap?
     private var pads: [TerrainPad] = []
     private var tileWidth: CGFloat = 80
@@ -50,7 +89,12 @@ final class TerrainPainter {
     private var meadow = RasterImage.empty
     private var water = RasterImage.empty
     private var dirt = RasterImage.empty
-    private var biome: BiomeField?
+    private var generation = 0
+    private var overviewNode: SKSpriteNode?
+    private var snapshot: BakeSnapshot?
+    private var lastCamera = CGPoint.zero
+    private var lastViewSize = CGSize(width: 390, height: 700)
+    private var lastCameraScale: CGFloat = 0.5
 
     var node: SKNode { root }
 
@@ -74,8 +118,11 @@ final class TerrainPainter {
         self.tileHeight = tileHeight
         pathSignature = Self.signature(pads)
         loadSourcesIfNeeded()
-        biome = BiomeField(map: map, pads: pads)
+        generation += 1
+        snapshot = nil
         clearChunks()
+        installPlaceholderOverview(mapSize: map.size)
+        enqueueWorldBake()
     }
 
     func refreshPaths(map: GameMap, buildings: [Building]) {
@@ -92,50 +139,41 @@ final class TerrainPainter {
         pathSignature = signature
         self.map = map
         self.pads = pads
-        biome = BiomeField(map: map, pads: pads)
-        let keys = Array(chunks.keys)
-        for key in keys {
-            bake(key, force: true)
+        generation += 1
+        snapshot = nil
+        queued.removeAll()
+        pendingUploads.removeAll()
+        enqueueWorldBake()
+        for chunk in chunks.values {
+            chunk.node.alpha = 0.92
         }
     }
 
     func updateVisible(camera: CGPoint, viewSize: CGSize, cameraScale: CGFloat) {
-        guard let map else { return }
-        let pad = max(viewSize.width, viewSize.height) * cameraScale * 0.85
-        let minIso = CGPoint(x: camera.x - pad, y: camera.y - pad)
-        let maxIso = CGPoint(x: camera.x + pad, y: camera.y + pad)
-        let a = IsoLayout.isoToGrid(minIso, tileWidth: tileWidth, tileHeight: tileHeight)
-        let b = IsoLayout.isoToGrid(CGPoint(x: maxIso.x, y: minIso.y), tileWidth: tileWidth, tileHeight: tileHeight)
-        let c = IsoLayout.isoToGrid(CGPoint(x: minIso.x, y: maxIso.y), tileWidth: tileWidth, tileHeight: tileHeight)
-        let d = IsoLayout.isoToGrid(maxIso, tileWidth: tileWidth, tileHeight: tileHeight)
-        let minGX = min(a.x, b.x, c.x, d.x) - 2
-        let maxGX = max(a.x, b.x, c.x, d.x) + 2
-        let minGY = min(a.y, b.y, c.y, d.y) - 2
-        let maxGY = max(a.y, b.y, c.y, d.y) + 2
-        let tiles = TerrainChunks.tilesPerChunk
-        let count = TerrainChunks.chunkCount(mapSize: map.size)
-        var needed = Set<ChunkKey>()
-        let minCX = max(0, Int(floor(minGX / CGFloat(tiles))))
-        let maxCX = min(count - 1, Int(floor(maxGX / CGFloat(tiles))))
-        let minCY = max(0, Int(floor(minGY / CGFloat(tiles))))
-        let maxCY = min(count - 1, Int(floor(maxGY / CGFloat(tiles))))
-        if minCX <= maxCX && minCY <= maxCY {
-            for cy in minCY...maxCY {
-                for cx in minCX...maxCX {
-                    needed.insert(ChunkKey(x: cx, y: cy))
-                }
+        lastCamera = camera
+        lastViewSize = viewSize
+        lastCameraScale = cameraScale
+        flushUploads()
+        guard map != nil else { return }
+
+        if !TerrainChunks.shouldBakeHighResDetail(cameraScale: Double(cameraScale)) {
+            dropHighResChunks()
+            return
+        }
+
+        guard snapshot != nil else { return }
+        let needed = visibleKeys(camera: camera, viewSize: viewSize, cameraScale: cameraScale)
+        let neededSet = Set(needed)
+        for key in needed {
+            touch(key)
+            if chunks[key] == nil {
+                enqueueBake(key)
+            } else {
+                chunks[key]?.node.alpha = 1
             }
         }
-        if needed.isEmpty {
-            needed.insert(ChunkKey(x: count / 2, y: count / 2))
-        }
-        for key in needed {
-            bake(key, force: false)
-        }
-        for key in chunks.keys where !needed.contains(key) {
-            chunks[key]?.node.removeFromParent()
-            chunks.removeValue(forKey: key)
-        }
+        evictIfNeeded(keeping: neededSet)
+        pumpBakeQueue(camera: camera)
     }
 
     func tick(time: TimeInterval) {
@@ -147,84 +185,166 @@ final class TerrainPainter {
         }
     }
 
-    private func bake(_ key: ChunkKey, force: Bool) {
-        guard let map, let biome else { return }
-        if !force, chunks[key] != nil { return }
-        chunks[key]?.node.removeFromParent()
+    private func enqueueWorldBake() {
+        guard let map else { return }
+        let token = generation
+        let pads = self.pads
+        let meadow = self.meadow
+        let water = self.water
+        let dirt = self.dirt
+        let tileWidth = self.tileWidth
+        let tileHeight = self.tileHeight
+        bakeQueue.async { [weak self] in
+            let biome = BiomeField(map: map, pads: pads)
+            let bounds = mapBounds(mapSize: map.size, tileWidth: tileWidth, tileHeight: tileHeight)
+            let width = TerrainChunks.overviewPixelWidth
+            let height = TerrainChunks.overviewPixelHeight
+            let baked = bakeTerrainPixels(
+                biome: biome,
+                meadow: meadow,
+                water: water,
+                dirt: dirt,
+                mapSize: map.size,
+                tileWidth: tileWidth,
+                tileHeight: tileHeight,
+                bounds: bounds,
+                width: width,
+                height: height
+            )
+            DispatchQueue.main.async {
+                guard let self, self.generation == token else { return }
+                self.snapshot = BakeSnapshot(
+                    generation: token,
+                    mapSize: map.size,
+                    tileWidth: tileWidth,
+                    tileHeight: tileHeight,
+                    biome: biome,
+                    meadow: meadow,
+                    water: water,
+                    dirt: dirt
+                )
+                self.installOverview(pixels: baked.terrain, bounds: bounds, width: width, height: height)
+                for chunk in self.chunks.values {
+                    chunk.node.alpha = 1
+                }
+                self.updateVisible(
+                    camera: self.lastCamera,
+                    viewSize: self.lastViewSize,
+                    cameraScale: self.lastCameraScale
+                )
+            }
+        }
+    }
 
+    private func visibleKeys(camera: CGPoint, viewSize: CGSize, cameraScale: CGFloat) -> [ChunkKey] {
+        guard let map else { return [] }
+        return TerrainChunks.visibleChunkKeys(
+            cameraX: Double(camera.x),
+            cameraY: Double(camera.y),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            cameraScale: Double(cameraScale),
+            mapSize: map.size,
+            tileWidth: Double(tileWidth),
+            tileHeight: Double(tileHeight)
+        ).map(ChunkKey.init)
+    }
+
+    private func enqueueBake(_ key: ChunkKey) {
+        guard chunks[key] == nil, !inFlight.contains(key), !queued.contains(key) else { return }
+        queued.append(key)
+    }
+
+    private func pumpBakeQueue(camera: CGPoint) {
+        guard let snapshot else { return }
+        queued.sort { lhs, rhs in
+            chunkDistance(lhs, camera: camera) < chunkDistance(rhs, camera: camera)
+        }
+        while inFlight.count < 2, let key = queued.first {
+            queued.removeFirst()
+            if chunks[key] != nil { continue }
+            inFlight.insert(key)
+            bakeAsync(key, snapshot: snapshot)
+        }
+    }
+
+    private func bakeAsync(_ key: ChunkKey, snapshot: BakeSnapshot) {
         let tiles = TerrainChunks.tilesPerChunk
         let x0 = key.x * tiles
         let y0 = key.y * tiles
-        let x1 = min(map.size, x0 + tiles)
-        let y1 = min(map.size, y0 + tiles)
-        let bounds = chunkBounds(x0: x0, y0: y0, x1: x1, y1: y1)
+        let x1 = min(snapshot.mapSize, x0 + tiles)
+        let y1 = min(snapshot.mapSize, y0 + tiles)
+        let bounds = chunkBounds(
+            x0: x0,
+            y0: y0,
+            x1: x1,
+            y1: y1,
+            tileWidth: snapshot.tileWidth,
+            tileHeight: snapshot.tileHeight
+        )
         let width = TerrainChunks.chunkPixelWidth
         let height = TerrainChunks.chunkPixelHeight
-        precondition(width <= TerrainChunks.maxTextureDimension && height <= TerrainChunks.maxTextureDimension)
-
-        var terrainPixels = [UInt8](repeating: 0, count: width * height * 4)
-        var waterPixels = [UInt8](repeating: 0, count: width * height * 4)
-        var hasWater = false
-
-        for py in 0..<height {
-            for px in 0..<width {
-                let isoX = bounds.minX + (CGFloat(px) + 0.5) / CGFloat(width) * bounds.width
-                let isoY = bounds.maxY - (CGFloat(py) + 0.5) / CGFloat(height) * bounds.height
-                let grid = IsoLayout.isoToGrid(CGPoint(x: isoX, y: isoY), tileWidth: tileWidth, tileHeight: tileHeight)
-                let sample = biome.sample(gx: grid.x, gy: grid.y)
-                let meadowSample = meadow.sample(u: Float(grid.x) * 0.28, v: Float(grid.y) * 0.28)
-                let dirtSample = dirt.sample(u: Float(grid.x) * 0.34, v: Float(grid.y) * 0.34)
-                let waterSample = water.sample(
-                    u: Float(grid.x) * 0.31 + 0.04,
-                    v: Float(grid.y) * 0.31
-                )
-
-                var r = meadowSample.0
-                var g = meadowSample.1
-                var b = meadowSample.2
-                if sample.forest > 0.08 {
-                    r *= 1 - 0.10 * sample.forest
-                    g *= 1 - 0.04 * sample.forest
-                    b *= 1 - 0.12 * sample.forest
-                }
-                let dirtMix = min(1, sample.shore * 0.95 + sample.rock * 0.48 + sample.trail * 0.92 + sample.path * 0.70)
-                r = r + (dirtSample.0 - r) * dirtMix
-                g = g + (dirtSample.1 - g) * dirtMix
-                b = b + (dirtSample.2 - b) * dirtMix
-                let waterMask = smoothstep(0.38, 0.64, sample.water)
-                r = r + (waterSample.0 - r) * waterMask
-                g = g + (waterSample.1 - g) * waterMask
-                b = b + (waterSample.2 - b) * waterMask
-
-                let inside = grid.x >= -0.02 && grid.y >= -0.02 && grid.x <= CGFloat(map.size) + 0.02 && grid.y <= CGFloat(map.size) + 0.02
-                let alpha: Float = inside ? 1 : 0
-                let index = (py * width + px) * 4
-                terrainPixels[index] = u8(r * alpha)
-                terrainPixels[index + 1] = u8(g * alpha)
-                terrainPixels[index + 2] = u8(b * alpha)
-                terrainPixels[index + 3] = u8(alpha)
-
-                if waterMask > 0.04 && inside {
-                    hasWater = true
-                    waterPixels[index] = u8(min(1, waterSample.0 + 0.18))
-                    waterPixels[index + 1] = u8(min(1, waterSample.1 + 0.22))
-                    waterPixels[index + 2] = u8(min(1, waterSample.2 + 0.16))
-                    waterPixels[index + 3] = u8(waterMask * 0.85)
-                }
+        bakeQueue.async { [weak self] in
+            let baked = bakeTerrainPixels(
+                biome: snapshot.biome,
+                meadow: snapshot.meadow,
+                water: snapshot.water,
+                dirt: snapshot.dirt,
+                mapSize: snapshot.mapSize,
+                tileWidth: snapshot.tileWidth,
+                tileHeight: snapshot.tileHeight,
+                bounds: bounds,
+                width: width,
+                height: height
+            )
+            let pending = PendingChunk(
+                key: key,
+                generation: snapshot.generation,
+                terrainPixels: baked.terrain,
+                waterPixels: baked.water,
+                bounds: bounds,
+                width: width,
+                height: height
+            )
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.inFlight.remove(key)
+                guard self.generation == pending.generation else { return }
+                self.pendingUploads.append(pending)
             }
         }
+    }
 
-        let terrainTexture = texture(pixels: terrainPixels, width: width, height: height)
-        let node = SKSpriteNode(texture: terrainTexture, size: CGSize(width: bounds.width, height: bounds.height))
-        node.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    private func flushUploads() {
+        var uploaded = 0
+        while uploaded < TerrainChunks.maxUploadsPerFrame, !pendingUploads.isEmpty {
+            let pending = pendingUploads.removeFirst()
+            guard pending.generation == generation else { continue }
+            if chunks[pending.key] != nil { continue }
+            if !TerrainChunks.shouldBakeHighResDetail(cameraScale: Double(lastCameraScale)) { continue }
+            install(pending)
+            uploaded += 1
+        }
+        if TerrainChunks.shouldBakeHighResDetail(cameraScale: Double(lastCameraScale)) {
+            pumpBakeQueue(camera: lastCamera)
+        }
+    }
+
+    private func install(_ pending: PendingChunk) {
+        let terrainTexture = texture(pixels: pending.terrainPixels, width: pending.width, height: pending.height)
+        let node = SKSpriteNode(
+            texture: terrainTexture,
+            size: CGSize(width: pending.bounds.width, height: pending.bounds.height)
+        )
+        node.position = CGPoint(x: pending.bounds.midX, y: pending.bounds.midY)
         node.zPosition = 0
         node.name = "terrainChunk"
         root.addChild(node)
 
         var waterNode: SKSpriteNode?
         var waterTexture: SKTexture?
-        if hasWater {
-            let texture = texture(pixels: waterPixels, width: width, height: height)
+        if let waterPixels = pending.waterPixels {
+            let texture = texture(pixels: waterPixels, width: pending.width, height: pending.height)
             let overlay = SKSpriteNode(texture: texture, size: node.size)
             overlay.zPosition = 0.2
             overlay.blendMode = .add
@@ -234,7 +354,71 @@ final class TerrainPainter {
             waterNode = overlay
             waterTexture = texture
         }
-        chunks[key] = BakedChunk(terrain: terrainTexture, water: waterTexture, node: node, waterNode: waterNode)
+        chunks[pending.key] = BakedChunk(terrain: terrainTexture, water: waterTexture, node: node, waterNode: waterNode)
+        touch(pending.key)
+        evictIfNeeded(keeping: Set(visibleKeys(camera: lastCamera, viewSize: lastViewSize, cameraScale: lastCameraScale)))
+    }
+
+    private func touch(_ key: ChunkKey) {
+        lru.removeAll { $0 == key }
+        lru.append(key)
+    }
+
+    private func evictIfNeeded(keeping visible: Set<ChunkKey>) {
+        let cap = TerrainChunks.maxResidentHighResChunks
+        guard chunks.count > cap else { return }
+        var keep = Set<ChunkKey>()
+        if visible.count >= cap {
+            for key in lru.reversed() where visible.contains(key) {
+                keep.insert(key)
+                if keep.count == cap { break }
+            }
+        } else {
+            keep = visible
+            for key in lru.reversed() where keep.count < cap {
+                keep.insert(key)
+            }
+        }
+        for key in Array(chunks.keys) where !keep.contains(key) {
+            chunks[key]?.node.removeFromParent()
+            chunks.removeValue(forKey: key)
+        }
+        lru.removeAll { chunks[$0] == nil }
+    }
+
+    private func dropHighResChunks() {
+        queued.removeAll()
+        pendingUploads.removeAll()
+        for chunk in chunks.values {
+            chunk.node.removeFromParent()
+        }
+        chunks.removeAll()
+        lru.removeAll()
+    }
+
+    private func installPlaceholderOverview(mapSize: Int) {
+        overviewNode?.removeFromParent()
+        let bounds = mapBounds(mapSize: mapSize, tileWidth: tileWidth, tileHeight: tileHeight)
+        let node = SKSpriteNode(
+            color: UIColor(red: 0.34, green: 0.62, blue: 0.28, alpha: 1),
+            size: CGSize(width: bounds.width, height: bounds.height)
+        )
+        node.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        node.zPosition = -1
+        node.name = "terrainOverview"
+        root.addChild(node)
+        overviewNode = node
+    }
+
+    private func installOverview(pixels: [UInt8], bounds: BakeBounds, width: Int, height: Int) {
+        overviewNode?.removeFromParent()
+        let texture = texture(pixels: pixels, width: width, height: height)
+        let node = SKSpriteNode(texture: texture, size: CGSize(width: bounds.width, height: bounds.height))
+        node.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        node.zPosition = -1
+        node.name = "terrainOverview"
+        root.addChild(node)
+        overviewNode = node
     }
 
     private func loadSourcesIfNeeded() {
@@ -247,37 +431,139 @@ final class TerrainPainter {
     private func clearChunks() {
         root.removeAllChildren()
         chunks.removeAll()
+        lru.removeAll()
+        queued.removeAll()
+        inFlight.removeAll()
+        pendingUploads.removeAll()
+        overviewNode = nil
     }
 
-    private struct Bounds {
-        var minX: CGFloat
-        var maxX: CGFloat
-        var minY: CGFloat
-        var maxY: CGFloat
-        var width: CGFloat { max(1, maxX - minX) }
-        var height: CGFloat { max(1, maxY - minY) }
-        var midX: CGFloat { (minX + maxX) * 0.5 }
-        var midY: CGFloat { (minY + maxY) * 0.5 }
-    }
-
-    private func chunkBounds(x0: Int, y0: Int, x1: Int, y1: Int) -> Bounds {
-        let corners = [
-            IsoLayout.gridToIso(x: CGFloat(x0), y: CGFloat(y0), tileWidth: tileWidth, tileHeight: tileHeight),
-            IsoLayout.gridToIso(x: CGFloat(x1), y: CGFloat(y0), tileWidth: tileWidth, tileHeight: tileHeight),
-            IsoLayout.gridToIso(x: CGFloat(x0), y: CGFloat(y1), tileWidth: tileWidth, tileHeight: tileHeight),
-            IsoLayout.gridToIso(x: CGFloat(x1), y: CGFloat(y1), tileWidth: tileWidth, tileHeight: tileHeight)
-        ]
-        return Bounds(
-            minX: corners.map(\.x).min() ?? 0,
-            maxX: corners.map(\.x).max() ?? 0,
-            minY: corners.map(\.y).min() ?? 0,
-            maxY: corners.map(\.y).max() ?? 0
-        )
+    private func chunkDistance(_ key: ChunkKey, camera: CGPoint) -> CGFloat {
+        let tiles = TerrainChunks.tilesPerChunk
+        let gx = CGFloat(key.x * tiles + tiles / 2)
+        let gy = CGFloat(key.y * tiles + tiles / 2)
+        let iso = IsoLayout.gridToIso(x: gx, y: gy, tileWidth: tileWidth, tileHeight: tileHeight)
+        return hypot(iso.x - camera.x, iso.y - camera.y)
     }
 
     private static func signature(_ pads: [TerrainPad]) -> String {
         pads.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
     }
+}
+
+private struct BakeBounds {
+    var minX: CGFloat
+    var maxX: CGFloat
+    var minY: CGFloat
+    var maxY: CGFloat
+    var width: CGFloat { max(1, maxX - minX) }
+    var height: CGFloat { max(1, maxY - minY) }
+    var midX: CGFloat { (minX + maxX) * 0.5 }
+    var midY: CGFloat { (minY + maxY) * 0.5 }
+}
+
+private func mapBounds(mapSize: Int, tileWidth: CGFloat, tileHeight: CGFloat) -> BakeBounds {
+    let corners = [
+        IsoLayout.gridToIso(x: 0, y: 0, tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: CGFloat(mapSize), y: 0, tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: 0, y: CGFloat(mapSize), tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: CGFloat(mapSize), y: CGFloat(mapSize), tileWidth: tileWidth, tileHeight: tileHeight)
+    ]
+    let pad: CGFloat = 36
+    return BakeBounds(
+        minX: (corners.map(\.x).min() ?? 0) - pad,
+        maxX: (corners.map(\.x).max() ?? 0) + pad,
+        minY: (corners.map(\.y).min() ?? 0) - pad,
+        maxY: (corners.map(\.y).max() ?? 0) + pad
+    )
+}
+
+private func chunkBounds(
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int,
+    tileWidth: CGFloat,
+    tileHeight: CGFloat
+) -> BakeBounds {
+    let corners = [
+        IsoLayout.gridToIso(x: CGFloat(x0), y: CGFloat(y0), tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: CGFloat(x1), y: CGFloat(y0), tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: CGFloat(x0), y: CGFloat(y1), tileWidth: tileWidth, tileHeight: tileHeight),
+        IsoLayout.gridToIso(x: CGFloat(x1), y: CGFloat(y1), tileWidth: tileWidth, tileHeight: tileHeight)
+    ]
+    return BakeBounds(
+        minX: corners.map(\.x).min() ?? 0,
+        maxX: corners.map(\.x).max() ?? 0,
+        minY: corners.map(\.y).min() ?? 0,
+        maxY: corners.map(\.y).max() ?? 0
+    )
+}
+
+private func bakeTerrainPixels(
+    biome: BiomeField,
+    meadow: RasterImage,
+    water: RasterImage,
+    dirt: RasterImage,
+    mapSize: Int,
+    tileWidth: CGFloat,
+    tileHeight: CGFloat,
+    bounds: BakeBounds,
+    width: Int,
+    height: Int
+) -> (terrain: [UInt8], water: [UInt8]?) {
+    var terrainPixels = [UInt8](repeating: 0, count: width * height * 4)
+    var waterPixels = [UInt8](repeating: 0, count: width * height * 4)
+    var hasWater = false
+
+    for py in 0..<height {
+        for px in 0..<width {
+            let isoX = bounds.minX + (CGFloat(px) + 0.5) / CGFloat(width) * bounds.width
+            let isoY = bounds.maxY - (CGFloat(py) + 0.5) / CGFloat(height) * bounds.height
+            let grid = IsoLayout.isoToGrid(CGPoint(x: isoX, y: isoY), tileWidth: tileWidth, tileHeight: tileHeight)
+            let sample = biome.sample(gx: grid.x, gy: grid.y)
+            let meadowSample = meadow.sample(u: Float(grid.x) * 0.28, v: Float(grid.y) * 0.28)
+            let dirtSample = dirt.sample(u: Float(grid.x) * 0.34, v: Float(grid.y) * 0.34)
+            let waterSample = water.sample(
+                u: Float(grid.x) * 0.31 + 0.04,
+                v: Float(grid.y) * 0.31
+            )
+
+            var r = meadowSample.0
+            var g = meadowSample.1
+            var b = meadowSample.2
+            if sample.forest > 0.08 {
+                r *= 1 - 0.10 * sample.forest
+                g *= 1 - 0.04 * sample.forest
+                b *= 1 - 0.12 * sample.forest
+            }
+            let dirtMix = min(1, sample.shore * 0.95 + sample.rock * 0.48 + sample.trail * 0.92 + sample.path * 0.70)
+            r = r + (dirtSample.0 - r) * dirtMix
+            g = g + (dirtSample.1 - g) * dirtMix
+            b = b + (dirtSample.2 - b) * dirtMix
+            let waterMask = smoothstep(0.38, 0.64, sample.water)
+            r = r + (waterSample.0 - r) * waterMask
+            g = g + (waterSample.1 - g) * waterMask
+            b = b + (waterSample.2 - b) * waterMask
+
+            let inside = grid.x >= -0.02 && grid.y >= -0.02 && grid.x <= CGFloat(mapSize) + 0.02 && grid.y <= CGFloat(mapSize) + 0.02
+            let alpha: Float = inside ? 1 : 0
+            let index = (py * width + px) * 4
+            terrainPixels[index] = u8(r * alpha)
+            terrainPixels[index + 1] = u8(g * alpha)
+            terrainPixels[index + 2] = u8(b * alpha)
+            terrainPixels[index + 3] = u8(alpha)
+
+            if waterMask > 0.04 && inside {
+                hasWater = true
+                waterPixels[index] = u8(min(1, waterSample.0 + 0.18))
+                waterPixels[index + 1] = u8(min(1, waterSample.1 + 0.22))
+                waterPixels[index + 2] = u8(min(1, waterSample.2 + 0.16))
+                waterPixels[index + 3] = u8(waterMask * 0.85)
+            }
+        }
+    }
+    return (terrainPixels, hasWater ? waterPixels : nil)
 }
 
 private struct BiomeField {

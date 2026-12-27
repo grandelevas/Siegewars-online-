@@ -21,16 +21,27 @@ final class CastleMapScene: SKScene {
     private var lastPan: CGPoint?
     private var didPan = false
     private var draggingGhost = false
+    private var suppressTap = false
+    private var cameraGesturing = false
+    private var cameraGestureCount = 0
+    private var inertiaVelocity = CGPoint.zero
+    private var lastUpdateTime: TimeInterval = 0
     private var mapSeed: UInt64?
     private var treeSignature = ""
     private var buildingSignature = ""
     private var pathSignature = ""
+    private var overlaySignature = ""
     private let terrainPainter = TerrainPainter()
     private var unitSprites: [Int: SKNode] = [:]
     private var treeSprites: [Int: SKSpriteNode] = [:]
     private var unitGround: [(x: CGFloat, y: CGFloat)] = []
     private let animator = ActorAnimator()
     private var lastFelledCount = 0
+
+    var locksOneFingerPan: Bool {
+        guard let session = sessionProvider?() else { return false }
+        return ghostIsActive(session)
+    }
 
     override func didMove(to view: SKView) {
         backgroundColor = MedievalPalette.void
@@ -51,39 +62,98 @@ final class CastleMapScene: SKScene {
 
     override func update(_ currentTime: TimeInterval) {
         guard let session = sessionProvider?() else { return }
+        let dt = lastUpdateTime > 0 ? min(1.0 / 20.0, currentTime - lastUpdateTime) : 1.0 / 60.0
+        lastUpdateTime = currentTime
         animator.beginFrame(currentTime)
         rebuildWorld(force: false)
         refreshBuildings(session)
         refreshUnits(session, time: currentTime)
         fadeCanopiesForUnits()
         refreshOverlay(session)
+        tickInertia(dt: dt, mapSize: session.state.map.size)
         terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
         terrainPainter.tick(time: currentTime)
         IsoLayout.clampCamera(cameraNode, mapSize: session.state.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         let grid = IsoLayout.isoToGrid(cameraNode.position, tileWidth: tileW, tileHeight: tileH)
         let tile = GridPoint(Int(grid.x.rounded()), Int(grid.y.rounded()))
-        if tile != session.cameraCenterTile || (session.state.phase == .mapSelect && session.previewOrigin == nil) {
+        if !cameraGesturing, hypot(inertiaVelocity.x, inertiaVelocity.y) < 12, tile != session.cameraCenterTile {
             Task { @MainActor in
                 session.cameraCenterTile = tile
+            }
+        }
+        if session.state.phase == .mapSelect && session.previewOrigin == nil {
+            Task { @MainActor in
                 session.beginCastlePreviewIfNeeded()
             }
         }
     }
 
-    func zoom(by scale: CGFloat) {
-        let next = min(IsoLayout.maxMapCameraScale, max(IsoLayout.minMapCameraScale, cameraNode.xScale / scale))
-        cameraNode.setScale(next)
-        attachVignette()
+    func beginCameraGesture() {
+        cameraGestureCount += 1
+        cameraGesturing = true
+        suppressTap = true
+        inertiaVelocity = .zero
+        didPan = true
     }
 
-    func pan(by translation: CGPoint) {
-        cameraNode.position.x -= translation.x * cameraNode.xScale
-        cameraNode.position.y += translation.y * cameraNode.yScale
+    func panByViewDelta(_ translation: CGPoint) {
+        let delta = CameraMath.cameraDelta(
+            fromViewTranslation: Double(translation.x),
+            ty: Double(translation.y),
+            cameraScale: Double(cameraNode.xScale)
+        )
+        cameraNode.position.x += CGFloat(delta.x)
+        cameraNode.position.y += CGFloat(delta.y)
+        clampCameraNow()
+    }
+
+    func zoom(by pinchScale: CGFloat, focusInView: CGPoint, viewSize: CGSize) {
+        guard pinchScale.isFinite, pinchScale > 0.01 else { return }
+        let oldScale = cameraNode.xScale
+        let next = CGFloat(
+            CameraMath.zoomScale(
+                current: Double(oldScale),
+                pinchScale: Double(pinchScale),
+                min: Double(IsoLayout.minMapCameraScale),
+                max: Double(IsoLayout.maxMapCameraScale)
+            )
+        )
+        let focusOffsetX = focusInView.x - viewSize.width * 0.5
+        let focusOffsetY = viewSize.height * 0.5 - focusInView.y
+        let moved = CameraMath.cameraPositionAfterZoom(
+            cameraX: Double(cameraNode.position.x),
+            cameraY: Double(cameraNode.position.y),
+            oldScale: Double(oldScale),
+            newScale: Double(next),
+            focusOffsetX: Double(focusOffsetX),
+            focusOffsetY: Double(focusOffsetY)
+        )
+        cameraNode.position = CGPoint(x: moved.x, y: moved.y)
+        cameraNode.setScale(next)
+        updateVignetteSize()
+        clampCameraNow()
+    }
+
+    func endCameraGesture(viewVelocity: CGPoint) {
+        cameraGestureCount = max(0, cameraGestureCount - 1)
+        guard cameraGestureCount == 0 else { return }
+        cameraGesturing = false
+        let delta = CameraMath.cameraDelta(
+            fromViewTranslation: Double(viewVelocity.x),
+            ty: Double(viewVelocity.y),
+            cameraScale: Double(cameraNode.xScale)
+        )
+        inertiaVelocity = CGPoint(x: delta.x, y: delta.y)
+        if hypot(inertiaVelocity.x, inertiaVelocity.y) < 40 {
+            inertiaVelocity = .zero
+        }
+        clampCameraNow()
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lastPan = touches.first?.location(in: self)
-        didPan = false
+        inertiaVelocity = .zero
+        lastPan = touches.first?.location(in: view)
+        didPan = cameraGesturing
         draggingGhost = false
         guard let touch = touches.first, let session = sessionProvider?() else { return }
         if ghostIsActive(session) {
@@ -97,7 +167,7 @@ final class CastleMapScene: SKScene {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, let last = lastPan else { return }
-        let current = touch.location(in: self)
+        let current = touch.location(in: view)
         let dx = current.x - last.x
         let dy = current.y - last.y
         if draggingGhost {
@@ -112,12 +182,11 @@ final class CastleMapScene: SKScene {
             }
             return
         }
-        if hypot(dx, dy) > 6 {
+        if hypot(dx, dy) > 8 {
             didPan = true
-            cameraNode.position.x -= dx
-            cameraNode.position.y -= dy
-            lastPan = current
+            suppressTap = true
         }
+        lastPan = current
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -131,11 +200,13 @@ final class CastleMapScene: SKScene {
             lastPan = nil
             draggingGhost = false
             didPan = false
+            suppressTap = false
             return
         }
-        if didPan {
+        if didPan || suppressTap || cameraGesturing {
             lastPan = nil
             didPan = false
+            suppressTap = false
             return
         }
         if ghostIsActive(session) {
@@ -157,6 +228,33 @@ final class CastleMapScene: SKScene {
         lastPan = nil
         didPan = false
         draggingGhost = false
+        suppressTap = false
+    }
+
+    private func tickInertia(dt: TimeInterval, mapSize: Int) {
+        guard !cameraGesturing else { return }
+        let speed = hypot(inertiaVelocity.x, inertiaVelocity.y)
+        guard speed > 12 else {
+            inertiaVelocity = .zero
+            return
+        }
+        cameraNode.position.x += inertiaVelocity.x * CGFloat(dt)
+        cameraNode.position.y += inertiaVelocity.y * CGFloat(dt)
+        let decay = CGFloat(pow(0.08, dt))
+        inertiaVelocity.x *= decay
+        inertiaVelocity.y *= decay
+        IsoLayout.clampCamera(cameraNode, mapSize: mapSize, tileWidth: tileW, tileHeight: tileH, viewSize: size)
+    }
+
+    private func clampCameraNow() {
+        guard let session = sessionProvider?() else { return }
+        IsoLayout.clampCamera(
+            cameraNode,
+            mapSize: session.state.map.size,
+            tileWidth: tileW,
+            tileHeight: tileH,
+            viewSize: size
+        )
     }
 
     private func ghostIsActive(_ session: GameSession) -> Bool {
@@ -184,17 +282,23 @@ final class CastleMapScene: SKScene {
         vignette?.removeFromParent()
         goldenHour?.removeFromParent()
         let node = SKSpriteNode(texture: art.texture("fx_vignette"))
-        node.size = CGSize(width: size.width * 1.15, height: size.height * 1.15)
         node.zPosition = 80
         node.alpha = 0.42
         cameraNode.addChild(node)
         vignette = node
-        let glow = SKSpriteNode(color: UIColor(red: 1.0, green: 0.86, blue: 0.52, alpha: 1), size: CGSize(width: size.width * 1.2, height: size.height * 1.2))
+        let glow = SKSpriteNode(color: UIColor(red: 1.0, green: 0.86, blue: 0.52, alpha: 1), size: .zero)
         glow.zPosition = 79
         glow.alpha = 0.10
         glow.blendMode = .add
         cameraNode.addChild(glow)
         goldenHour = glow
+        updateVignetteSize()
+    }
+
+    private func updateVignetteSize() {
+        let scale = max(cameraNode.xScale, 0.0001)
+        vignette?.size = CGSize(width: size.width * scale * 1.15, height: size.height * scale * 1.15)
+        goldenHour?.size = CGSize(width: size.width * scale * 1.2, height: size.height * scale * 1.2)
     }
 
     private func rebuildWorld(force: Bool) {
@@ -435,6 +539,24 @@ final class CastleMapScene: SKScene {
     }
 
     private func refreshOverlay(_ session: GameSession) {
+        let pulseBucket = session.placingKind.flatMap { DepositKind.matching(building: $0) } == nil
+            ? 0
+            : Int(Date().timeIntervalSince1970 * 6)
+        let signature = [
+            "\(session.placingKind?.rawValue ?? "-")",
+            "\(session.placingRotation)",
+            "\(session.previewOrigin?.x ?? -1),\(session.previewOrigin?.y ?? -1)",
+            "\(session.selectedBuildingID ?? -1)",
+            "\(session.relocatingBuildingID ?? -1)",
+            "\(session.relocatingRotation)",
+            "\(session.layoutEditMode)",
+            "\(session.waypoint?.x ?? -1),\(session.waypoint?.y ?? -1)",
+            "\(session.placementPreviewIsValid)",
+            "\(session.relocationPreviewIsValid)",
+            "\(pulseBucket)"
+        ].joined(separator: "|")
+        guard signature != overlaySignature else { return }
+        overlaySignature = signature
         overlayNode.removeAllChildren()
         if let kind = session.placingKind, DepositKind.matching(building: kind) != nil {
             addDepositHighlights(session, kind: kind)
