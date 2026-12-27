@@ -21,7 +21,7 @@ final class TacticalCombatTests: XCTestCase {
             }
         }
         XCTAssertNotNil(destination)
-        XCTAssertTrue(engine.commandFieldUnit(id: scout.id, to: destination!))
+        XCTAssertEqual(engine.commandFieldUnit(id: scout.id, to: destination!), destination)
         let before = engine.state.fieldUnits.first { $0.id == scout.id }!
         engine.tick(realDelta: 0.5)
         let after = engine.state.fieldUnits.first { $0.id == scout.id }!

@@ -66,6 +66,9 @@ public enum Terrain: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Forests, meadows, deposits, and carved mountain passes are walkable.
+    public var isWalkable: Bool { isWalkableForUnit }
+
     public var isMountainPeak: Bool {
         self == .mountains
     }

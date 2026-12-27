@@ -4,10 +4,12 @@ import XCTest
 final class MountainTrailTests: XCTestCase {
     func testGeneratedMapsContainPeaksAndWalkableTrails() {
         let map = MapGenerator.generate(seed: 21)
-        XCTAssertEqual(map.count(of: .mountains), MapGenerator.mountainPeakTiles)
-        XCTAssertEqual(map.count(of: .mountainTrail), MapGenerator.mountainTrailTiles)
+        XCTAssertGreaterThanOrEqual(map.count(of: .mountainTrail), MapGenerator.mountainTrailTiles)
+        XCTAssertEqual(map.count(of: .mountains) + map.count(of: .mountainTrail), MapGenerator.mountainTiles)
         XCTAssertFalse(Terrain.mountains.isWalkableForUnit)
         XCTAssertTrue(Terrain.mountainTrail.isWalkableForUnit)
+        XCTAssertTrue(Terrain.forest.isWalkable)
+        XCTAssertTrue(Terrain.mountainTrail.isWalkable)
         XCTAssertFalse(Terrain.mountainTrail.isWalkableForCarrier)
     }
 

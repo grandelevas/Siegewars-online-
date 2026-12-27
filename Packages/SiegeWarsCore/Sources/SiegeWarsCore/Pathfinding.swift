@@ -52,7 +52,8 @@ public enum Pathfinding {
                 if closed[nIndex] { continue }
                 let isGoal = neighbor == goal
                 if blockedMask[nIndex] && !(isGoal && allowGoalBlocked) { continue }
-                if neighbor.x != point.x && neighbor.y != point.y {
+                let leavingBlockedStart = point == start && blockedMask[startIndex]
+                if neighbor.x != point.x && neighbor.y != point.y && !leavingBlockedStart {
                     let sideA = GridPoint(point.x, neighbor.y)
                     let sideB = GridPoint(neighbor.x, point.y)
                     if blockedMask[map.index(sideA)] || blockedMask[map.index(sideB)] { continue }
