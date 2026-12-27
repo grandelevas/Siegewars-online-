@@ -119,19 +119,16 @@ enum IsoLayout {
         tileHeight: CGFloat,
         viewSize: CGSize
     ) {
-        let corners = [
-            gridToIso(x: 0, y: 0, tileWidth: tileWidth, tileHeight: tileHeight),
-            gridToIso(x: CGFloat(mapSize), y: 0, tileWidth: tileWidth, tileHeight: tileHeight),
-            gridToIso(x: 0, y: CGFloat(mapSize), tileWidth: tileWidth, tileHeight: tileHeight),
-            gridToIso(x: CGFloat(mapSize), y: CGFloat(mapSize), tileWidth: tileWidth, tileHeight: tileHeight)
-        ]
-        let minX = corners.map(\.x).min() ?? 0
-        let maxX = corners.map(\.x).max() ?? 0
-        let minY = corners.map(\.y).min() ?? 0
-        let maxY = corners.map(\.y).max() ?? 0
-        let padX = viewSize.width * 0.35 * camera.xScale
-        let padY = viewSize.height * 0.35 * camera.yScale
-        camera.position.x = min(max(camera.position.x, minX - padX), maxX + padX)
-        camera.position.y = min(max(camera.position.y, minY - padY), maxY + padY)
+        let clamped = CameraMath.clampCameraPosition(
+            x: Double(camera.position.x),
+            y: Double(camera.position.y),
+            cameraScale: Double(camera.xScale),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            mapSize: mapSize,
+            tileWidth: Double(tileWidth),
+            tileHeight: Double(tileHeight)
+        )
+        camera.position = CGPoint(x: clamped.x, y: clamped.y)
     }
 }
