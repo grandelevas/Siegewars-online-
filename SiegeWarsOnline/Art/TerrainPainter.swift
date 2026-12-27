@@ -5,6 +5,28 @@ import UIKit
 
 /// Continuous meadow, curved shores, living water, and dirt passes baked as
 /// high-density Retina chunks. No SKShader and no oversized GPU textures.
+struct TerrainPad {
+    var id: Int
+    var origin: GridPoint
+    var rotation: Int
+    var tiles: [GridPoint]
+
+    init(id: Int, origin: GridPoint, rotation: Int, tiles: [GridPoint]) {
+        self.id = id
+        self.origin = origin
+        self.rotation = rotation
+        self.tiles = tiles
+    }
+
+    init(_ building: Building) {
+        self.init(id: building.id, origin: building.origin, rotation: building.rotation, tiles: building.tiles)
+    }
+
+    init(_ building: BattleBuilding) {
+        self.init(id: building.id, origin: building.origin, rotation: building.rotation, tiles: building.tiles)
+    }
+}
+
 final class TerrainPainter {
     private struct ChunkKey: Hashable {
         var x: Int
@@ -21,7 +43,7 @@ final class TerrainPainter {
     private let root = SKNode()
     private var chunks: [ChunkKey: BakedChunk] = [:]
     private var map: GameMap?
-    private var buildings: [Building] = []
+    private var pads: [TerrainPad] = []
     private var tileWidth: CGFloat = 80
     private var tileHeight: CGFloat = 40
     private var pathSignature = ""
@@ -38,23 +60,39 @@ final class TerrainPainter {
     }
 
     func rebuild(map: GameMap, buildings: [Building], tileWidth: CGFloat, tileHeight: CGFloat) {
+        rebuild(map: map, pads: buildings.map(TerrainPad.init), tileWidth: tileWidth, tileHeight: tileHeight)
+    }
+
+    func rebuild(map: GameMap, buildings: [BattleBuilding], tileWidth: CGFloat, tileHeight: CGFloat) {
+        rebuild(map: map, pads: buildings.map(TerrainPad.init), tileWidth: tileWidth, tileHeight: tileHeight)
+    }
+
+    func rebuild(map: GameMap, pads: [TerrainPad], tileWidth: CGFloat, tileHeight: CGFloat) {
         self.map = map
-        self.buildings = buildings
+        self.pads = pads
         self.tileWidth = tileWidth
         self.tileHeight = tileHeight
-        pathSignature = Self.signature(buildings)
+        pathSignature = Self.signature(pads)
         loadSourcesIfNeeded()
-        biome = BiomeField(map: map, buildings: buildings)
+        biome = BiomeField(map: map, pads: pads)
         clearChunks()
     }
 
     func refreshPaths(map: GameMap, buildings: [Building]) {
-        let signature = Self.signature(buildings)
+        refreshPaths(map: map, pads: buildings.map(TerrainPad.init))
+    }
+
+    func refreshPaths(map: GameMap, buildings: [BattleBuilding]) {
+        refreshPaths(map: map, pads: buildings.map(TerrainPad.init))
+    }
+
+    func refreshPaths(map: GameMap, pads: [TerrainPad]) {
+        let signature = Self.signature(pads)
         guard signature != pathSignature else { return }
         pathSignature = signature
         self.map = map
-        self.buildings = buildings
-        biome = BiomeField(map: map, buildings: buildings)
+        self.pads = pads
+        biome = BiomeField(map: map, pads: pads)
         let keys = Array(chunks.keys)
         for key in keys {
             bake(key, force: true)
@@ -237,8 +275,8 @@ final class TerrainPainter {
         )
     }
 
-    private static func signature(_ buildings: [Building]) -> String {
-        buildings.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
+    private static func signature(_ pads: [TerrainPad]) -> String {
+        pads.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
     }
 }
 
@@ -251,7 +289,7 @@ private struct BiomeField {
     var forest: [Float]
     var path: [Float]
 
-    init(map: GameMap, buildings: [Building]) {
+    init(map: GameMap, pads: [TerrainPad]) {
         size = map.size
         let samples = 4
         dim = map.size * samples
@@ -278,8 +316,8 @@ private struct BiomeField {
                 }
             }
         }
-        for building in buildings {
-            for tile in building.tiles {
+        for pad in pads {
+            for tile in pad.tiles {
                 for neighbor in tile.neighbors8 + [tile] where map.inBounds(neighbor) {
                     let terrain = map.terrain(at: neighbor)
                     guard terrain == .plains || terrain == .forest else { continue }
