@@ -80,6 +80,14 @@ final class MedievalArtCache {
         loadImage(named: resolveName(name)) ?? loadImage(named: name) ?? fallbackImage()
     }
 
+    func cgImage(_ name: String) -> CGImage? {
+        uiImage(name).cgImage
+    }
+
+    func hasImage(_ name: String) -> Bool {
+        loadImage(named: resolveName(name)) != nil || loadImage(named: name) != nil
+    }
+
     private func loadImage(named name: String) -> UIImage? {
         let bundle = Bundle.main
         let url =

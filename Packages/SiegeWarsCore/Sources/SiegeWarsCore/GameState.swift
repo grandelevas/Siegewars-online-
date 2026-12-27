@@ -36,6 +36,7 @@ public struct GameState: Codable, Equatable, Sendable {
     public var fieldUnits: [FieldUnit]
     public var nextWildlifeID: Int
     public var nextFieldUnitID: Int
+    public var hunterOrders: [Int: GridPoint]
 
     public struct NextIDs: Codable, Equatable, Sendable {
         public var building: Int
@@ -57,6 +58,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case tick, gameTime, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
+        case hunterOrders
     }
 
     public init(
@@ -94,7 +96,8 @@ public struct GameState: Codable, Equatable, Sendable {
         plantingZones: [PlantingZone] = [],
         fieldUnits: [FieldUnit] = [],
         nextWildlifeID: Int = 1,
-        nextFieldUnitID: Int = 1
+        nextFieldUnitID: Int = 1,
+        hunterOrders: [Int: GridPoint] = [:]
     ) {
         self.map = map
         self.mapLocked = mapLocked
@@ -131,6 +134,7 @@ public struct GameState: Codable, Equatable, Sendable {
         self.fieldUnits = fieldUnits
         self.nextWildlifeID = nextWildlifeID
         self.nextFieldUnitID = nextFieldUnitID
+        self.hunterOrders = hunterOrders
     }
 
     public init(from decoder: Decoder) throws {
@@ -170,6 +174,7 @@ public struct GameState: Codable, Equatable, Sendable {
         fieldUnits = try c.decodeIfPresent([FieldUnit].self, forKey: .fieldUnits) ?? []
         nextWildlifeID = try c.decodeIfPresent(Int.self, forKey: .nextWildlifeID) ?? 1
         nextFieldUnitID = try c.decodeIfPresent(Int.self, forKey: .nextFieldUnitID) ?? 1
+        hunterOrders = try c.decodeIfPresent([Int: GridPoint].self, forKey: .hunterOrders) ?? [:]
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {

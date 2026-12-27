@@ -65,8 +65,14 @@ public final class GameEngine: @unchecked Sendable {
         guard state.castle != nil else { return }
         if state.fieldUnits.contains(where: { $0.kind == .scout }) { return }
         let origin = state.castle?.center ?? GridPoint(50, 50)
+        let spawn = Pathfinding.nearestWalkable(
+            to: GridPoint(origin.x, origin.y + 4),
+            from: origin,
+            map: state.map,
+            blocked: { state.isUnitBlocked($0) }
+        ) ?? GridPoint(origin.x, origin.y + 4)
         let id = state.allocateFieldUnitID()
-        state.fieldUnits.append(FieldUnit(id: id, kind: .scout, x: Double(origin.x) + 1.2, y: Double(origin.y) + 1.2))
+        state.fieldUnits.append(FieldUnit(id: id, kind: .scout, x: Double(spawn.x) + 0.5, y: Double(spawn.y) + 0.5))
     }
 
     public func selectFieldUnit(id: Int?) {
@@ -75,15 +81,39 @@ public final class GameEngine: @unchecked Sendable {
     }
 
     @discardableResult
-    public func commandFieldUnit(id: Int, to target: GridPoint) -> Bool {
-        guard let index = state.fieldUnits.firstIndex(where: { $0.id == id }) else { return false }
-        guard state.map.inBounds(target), !state.isUnitBlocked(target) || state.map.terrain(at: target).isWalkableForUnit else {
-            return false
+    public func commandFieldUnit(id: Int, to target: GridPoint) -> GridPoint? {
+        guard let index = state.fieldUnits.firstIndex(where: { $0.id == id }) else { return nil }
+        guard let resolved = UnitOrders.resolveDestination(tap: target, map: state.map, blocked: { state.isUnitBlocked($0) }) else {
+            return nil
         }
-        state.fieldUnits[index].destination = target
+        var start = GridPoint(Int(state.fieldUnits[index].x.rounded()), Int(state.fieldUnits[index].y.rounded()))
+        if state.isUnitBlocked(start) {
+            start = Pathfinding.nearestWalkable(to: start, from: start, map: state.map, blocked: { state.isUnitBlocked($0) }) ?? start
+        }
+        let mask = state.unitBlockedMask()
+        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+            return nil
+        }
+        state.fieldUnits[index].destination = resolved
         state.fieldUnits[index].path = []
         state.statusMessage = "\(state.fieldUnits[index].kind.polishName) rusza na wskazane pole."
-        return true
+        return resolved
+    }
+
+    @discardableResult
+    public func commandHunter(id: Int, to target: GridPoint) -> GridPoint? {
+        guard let person = state.people.first(where: { $0.id == id && $0.profession == .hunter }) else { return nil }
+        guard let resolved = UnitOrders.resolveDestination(tap: target, map: state.map, blocked: { state.isUnitBlocked($0) }) else {
+            return nil
+        }
+        let start = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
+        let mask = state.unitBlockedMask()
+        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+            return nil
+        }
+        state.hunterOrders[id] = resolved
+        state.statusMessage = "Myśliwy rusza na wskazane pole."
+        return resolved
     }
 
     public func toggleScoutStealth(id: Int) {
@@ -340,7 +370,10 @@ public final class GameEngine: @unchecked Sendable {
             }
             var action: VisualAction = .idle
             var moving = false
-            if let outing {
+            if state.hunterOrders[person.id] != nil {
+                action = .walk
+                moving = true
+            } else if let outing {
                 switch outing.phase {
                 case .leavingLodge, .stalking, .returning:
                     action = outing.carryingGame ? .carryGame : .walk
@@ -398,7 +431,7 @@ public final class GameEngine: @unchecked Sendable {
                     kind: animal.kind == .deer ? .deer : .rabbit,
                     facing: animal.wanderAngle,
                     moving: true,
-                    action: animal.kind == .rabbit ? .hop : .graze
+                    action: animal.kind == .rabbit ? .hop : .walk
                 )
             )
         }

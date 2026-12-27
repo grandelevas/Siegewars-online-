@@ -25,8 +25,8 @@ final class CastleMapScene: SKScene {
     private var treeSignature = ""
     private var buildingSignature = ""
     private var pathSignature = ""
-    private var pathShader: SKShader?
-    private var unitSprites: [Int: SKSpriteNode] = [:]
+    private let terrainPainter = TerrainPainter()
+    private var unitSprites: [Int: SKNode] = [:]
     private var treeSprites: [Int: SKSpriteNode] = [:]
     private var unitGround: [(x: CGFloat, y: CGFloat)] = []
     private let animator = ActorAnimator()
@@ -57,6 +57,8 @@ final class CastleMapScene: SKScene {
         refreshUnits(session, time: currentTime)
         fadeCanopiesForUnits()
         refreshOverlay(session)
+        terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
+        terrainPainter.tick(time: currentTime)
         IsoLayout.clampCamera(cameraNode, mapSize: session.state.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         let grid = IsoLayout.isoToGrid(cameraNode.position, tileWidth: tileW, tileHeight: tileH)
         let tile = GridPoint(Int(grid.x.rounded()), Int(grid.y.rounded()))
@@ -213,8 +215,9 @@ final class CastleMapScene: SKScene {
         propNode.children.filter { $0.name == "worldProp" || $0.name == "tree" }.forEach { $0.removeFromParent() }
         treeSprites.removeAll()
 
-        let terrain = TerrainPainter.makeTerrain(map: map, tileWidth: tileW, tileHeight: tileH)
-        terrainNode.addChild(terrain.node)
+        terrainPainter.rebuild(map: map, buildings: session.state.buildings, tileWidth: tileW, tileHeight: tileH)
+        terrainNode.addChild(terrainPainter.node)
+        terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
 
         for massif in MountainRange.massifs(on: map) where !MountainRange.coversTrail(map: map, massif: massif) {
             addMassif(massif)
@@ -250,19 +253,7 @@ final class CastleMapScene: SKScene {
         let signature = session.state.buildings.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
         guard signature != pathSignature else { return }
         pathSignature = signature
-        if let shader = pathShader, pathNode.children.isEmpty == false {
-            TerrainPainter.updatePathMask(shader, map: session.state.map, buildings: session.state.buildings)
-            return
-        }
-        pathNode.removeAllChildren()
-        let paths = TerrainPainter.makePaths(
-            map: session.state.map,
-            buildings: session.state.buildings,
-            tileWidth: tileW,
-            tileHeight: tileH
-        )
-        pathShader = paths.shader
-        pathNode.addChild(paths.node)
+        terrainPainter.refreshPaths(map: session.state.map, buildings: session.state.buildings)
     }
 
     private func refreshBuildings(_ session: GameSession) {
@@ -335,12 +326,15 @@ final class CastleMapScene: SKScene {
             if session.selectedFieldUnitID != nil, agent.id == 20_000 + (session.selectedFieldUnitID ?? -1) {
                 agent.selected = true
             }
+            if session.selectedHunterID != nil, agent.id == session.selectedHunterID {
+                agent.selected = true
+            }
             let ground = groundGrid(for: agent)
             unitGround.append(ground)
             let sprite = unitSprites[agent.id] ?? makeUnitSprite(id: agent.id)
             let iso = IsoLayout.gridToIso(x: ground.0, y: ground.1, tileWidth: tileW, tileHeight: tileH)
             let frame = animator.apply(
-                sprite: sprite,
+                node: sprite,
                 id: agent.id,
                 target: iso,
                 gridX: ground.0,
@@ -350,9 +344,7 @@ final class CastleMapScene: SKScene {
                 tileHeight: tileH
             )
             let textureName = unitTextureName(for: agent, frame: frame, walking: animator.isWalking(agent.id))
-            sprite.texture = art.texture(textureName)
-            sprite.anchorPoint = art.anchor(textureName)
-            sprite.size = unitSize(for: agent, aspect: aspect(textureName))
+            dressUnit(sprite, agent: agent, textureName: textureName)
             if agent.action == .chop, Int(time * 9) % 3 == 0 {
                 spawnChip(at: sprite.position)
             }
@@ -365,7 +357,7 @@ final class CastleMapScene: SKScene {
                 let donkeyGround = (ground.0 - 0.22, ground.1 + 0.08)
                 unitGround.append(donkeyGround)
                 let donkeyFrame = animator.apply(
-                    sprite: donkey,
+                    node: donkey,
                     id: donkeyID,
                     target: CGPoint(x: iso.x - 18, y: iso.y - 4),
                     gridX: donkeyGround.0,
@@ -375,9 +367,7 @@ final class CastleMapScene: SKScene {
                     tileHeight: tileH
                 )
                 let donkeyName = unitTextureName(for: donkeyAgent, frame: donkeyFrame, walking: animator.isWalking(donkeyID))
-                donkey.texture = art.texture(donkeyName)
-                donkey.anchorPoint = art.anchor(donkeyName)
-                donkey.size = CGSize(width: 54, height: 54 * aspect(donkeyName))
+                dressUnit(donkey, agent: donkeyAgent, textureName: donkeyName)
             }
         }
         animator.forgetMissing(seen)
@@ -388,9 +378,10 @@ final class CastleMapScene: SKScene {
                 seen.insert(sid)
                 let sprite = unitSprites[sid] ?? makeUnitSprite(id: sid)
                 let name = "unit_\(soldier.kind.rawValue)_base"
-                sprite.texture = art.texture(name)
-                sprite.anchorPoint = art.anchor(name)
-                sprite.size = CGSize(width: 40, height: 40 * aspect(name))
+                var idleAgent = VisualAgent(id: sid, x: 0, y: 0, kind: .soldier)
+                idleAgent.selected = false
+                dressUnit(sprite, agent: idleAgent, textureName: name)
+                CharacterRig.apply(rig: sprite.childNode(withName: "rig") ?? sprite, stridePhase: 0, walking: false, time: 0, id: sid, working: false)
                 if sprite.childNode(withName: "shadow") == nil {
                     let shadow = SKSpriteNode(texture: art.texture("contact_shadow"))
                     shadow.size = CGSize(width: 26, height: 10)
@@ -767,12 +758,36 @@ final class CastleMapScene: SKScene {
         node.addChild(fill)
     }
 
-    private func makeUnitSprite(id: Int) -> SKSpriteNode {
-        let sprite = SKSpriteNode()
+    private func makeUnitSprite(id: Int) -> SKNode {
+        let sprite = SKNode()
         sprite.name = "unit"
         propNode.addChild(sprite)
         unitSprites[id] = sprite
         return sprite
+    }
+
+    private func dressUnit(_ node: SKNode, agent: VisualAgent, textureName: String) {
+        let size = unitSize(for: agent, aspect: aspect(textureName.hasSuffix("_base") ? textureName : CharacterRig.baseTextureName(textureName)))
+        if CharacterRig.isHumanTexture(textureName) || agent.kind == .carrier || agent.kind == .worker || agent.kind == .hunter || agent.kind == .scout || agent.kind == .soldier || agent.kind == .forester {
+            let base = CharacterRig.baseTextureName(textureName)
+            if CharacterRig.needsRebuild(node, textureName: base, size: size) {
+                node.childNode(withName: "rig")?.removeFromParent()
+                node.childNode(withName: "body")?.removeFromParent()
+                let rig = CharacterRig.make(textureName: base, size: size)
+                node.addChild(rig)
+            }
+        } else {
+            node.childNode(withName: "rig")?.removeFromParent()
+            let body = (node.childNode(withName: "body") as? SKSpriteNode) ?? {
+                let sprite = SKSpriteNode()
+                sprite.name = "body"
+                node.addChild(sprite)
+                return sprite
+            }()
+            body.texture = art.texture(textureName)
+            body.anchorPoint = art.anchor(textureName)
+            body.size = agent.kind == .donkey ? CGSize(width: 54, height: 54 * aspect(textureName)) : size
+        }
     }
 
     private func makeAnchoredSprite(_ name: String) -> SKSpriteNode {

@@ -371,6 +371,9 @@ enum Simulation {
     static func tickHunter(_ state: inout GameState, index: Int, dt: Double) {
         guard let personIndex = state.people.firstIndex(where: { $0.id == state.hunterOutings[index].personID }),
               let building = state.building(id: state.hunterOutings[index].buildingID) else { return }
+        if followHunterOrder(&state, outingIndex: index, personIndex: personIndex, dt: dt) {
+            return
+        }
         state.hunterOutings[index].phaseTime += dt
         if let profession = building.definition.profession {
             state.people[personIndex].experience[profession.rawValue, default: 0] += dt
@@ -445,6 +448,30 @@ enum Simulation {
         }
     }
 
+    static func followHunterOrder(_ state: inout GameState, outingIndex: Int, personIndex: Int, dt: Double) -> Bool {
+        let personID = state.people[personIndex].id
+        guard let destination = state.hunterOrders[personID] else { return false }
+        let here = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
+        if here == destination {
+            state.people[personIndex].x = Double(destination.x)
+            state.people[personIndex].y = Double(destination.y)
+            state.hunterOrders[personID] = nil
+            state.hunterOutings[outingIndex].path = []
+            return true
+        }
+        if state.hunterOutings[outingIndex].path.last != destination {
+            assignHunterPath(&state, outingIndex: outingIndex, to: destination)
+        }
+        followHunterPath(&state, outingIndex: outingIndex, personIndex: personIndex, dt: dt, speed: 1.9)
+        if hunterArrived(state.hunterOutings[outingIndex]) {
+            state.people[personIndex].x = Double(destination.x)
+            state.people[personIndex].y = Double(destination.y)
+            state.hunterOrders[personID] = nil
+            state.hunterOutings[outingIndex].path = []
+        }
+        return true
+    }
+
     static func assignHunterPath(_ state: inout GameState, outingIndex: Int, to goal: GridPoint) {
         let start = GridPoint(
             Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.x.rounded() ?? Double(goal.x)),
@@ -487,7 +514,12 @@ enum Simulation {
             if state.fieldUnits[i].path.isEmpty {
                 let start = GridPoint(Int(state.fieldUnits[i].x.rounded()), Int(state.fieldUnits[i].y.rounded()))
                 let mask = state.unitBlockedMask()
-                state.fieldUnits[i].path = Pathfinding.findPath(from: start, to: destination, map: state.map, blockedMask: mask, allowGoalBlocked: true) ?? [start, destination]
+                if let path = Pathfinding.findPath(from: start, to: destination, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+                    state.fieldUnits[i].path = path
+                } else {
+                    state.fieldUnits[i].destination = nil
+                    continue
+                }
                 state.fieldUnits[i].pathIndex = 0
                 state.fieldUnits[i].moveProgress = 0
             }

@@ -13,6 +13,7 @@ final class GameSession: ObservableObject {
     @Published var relocatingBuildingID: Int?
     @Published var relocatingRotation: Int = 0
     @Published var selectedFieldUnitID: Int?
+    @Published var selectedHunterID: Int?
     @Published var waypoint: GridPoint?
     @Published var designatingPlantingZone = false
     @Published var inspectedDeposit: GridPoint?
@@ -112,6 +113,16 @@ final class GameSession: ObservableObject {
 
         if let unit = fieldUnit(near: point) {
             selectedFieldUnitID = unit.id
+            selectedHunterID = nil
+            selectedBuildingID = nil
+            waypoint = nil
+            bump()
+            return
+        }
+
+        if let hunter = hunter(near: point) {
+            selectedHunterID = hunter.id
+            selectedFieldUnitID = nil
             selectedBuildingID = nil
             waypoint = nil
             bump()
@@ -119,8 +130,16 @@ final class GameSession: ObservableObject {
         }
 
         if let unitID = selectedFieldUnitID {
-            if engine.commandFieldUnit(id: unitID, to: point) {
-                waypoint = point
+            if let resolved = engine.commandFieldUnit(id: unitID, to: point) {
+                waypoint = resolved
+                bump()
+                return
+            }
+        }
+
+        if let hunterID = selectedHunterID {
+            if let resolved = engine.commandHunter(id: hunterID, to: point) {
+                waypoint = resolved
                 bump()
                 return
             }
@@ -136,6 +155,7 @@ final class GameSession: ObservableObject {
         if let building = state.building(at: point) {
             selectedBuildingID = building.id
             selectedFieldUnitID = nil
+            selectedHunterID = nil
         } else {
             selectedBuildingID = nil
         }
@@ -148,6 +168,15 @@ final class GameSession: ObservableObject {
                 < hypot(rhs.x - Double(point.x), rhs.y - Double(point.y))
         }.flatMap { unit in
             hypot(unit.x - Double(point.x), unit.y - Double(point.y)) <= 1.35 ? unit : nil
+        }
+    }
+
+    func hunter(near point: GridPoint) -> Person? {
+        state.people.filter { $0.profession == .hunter }.min { lhs, rhs in
+            hypot(lhs.x - Double(point.x), lhs.y - Double(point.y))
+                < hypot(rhs.x - Double(point.x), rhs.y - Double(point.y))
+        }.flatMap { hunter in
+            hypot(hunter.x - Double(point.x), hunter.y - Double(point.y)) <= 1.45 ? hunter : nil
         }
     }
 
@@ -171,6 +200,7 @@ final class GameSession: ObservableObject {
         placingRotation = 0
         showBuildMenu = false
         selectedFieldUnitID = nil
+        selectedHunterID = nil
         let draft = PlacementFlow.beginConstruct(kind: kind, cameraTile: cameraCenterTile, state: state)
         previewOrigin = draft.origin
         if let deposit = DepositKind.matching(building: kind) {
@@ -388,6 +418,7 @@ final class GameSession: ObservableObject {
         exitLayoutEdit()
         placingKind = nil
         selectedFieldUnitID = nil
+        selectedHunterID = nil
         waypoint = nil
         designatingPlantingZone = false
         beginCastlePreviewIfNeeded()

@@ -203,6 +203,7 @@ public enum MapGenerator {
         growBlob(kind: .water, target: waterTiles, terrain: &terrain, size: size, rng: &rng, seeds: 4)
         growBlob(kind: .mountains, target: mountainTiles, terrain: &terrain, size: size, rng: &rng, seeds: 5)
         carveMountainTrails(terrain: &terrain, size: size, rng: &rng)
+        connectMountainPasses(terrain: &terrain, size: size)
         growBlob(kind: .forest, target: forestTiles, terrain: &terrain, size: size, rng: &rng, seeds: 7)
         for y in 40..<60 {
             for x in 40..<60 {
@@ -228,8 +229,6 @@ public enum MapGenerator {
     public static func fairSignature() -> [String: Int] {
         [
             "forest": forestTiles,
-            "mountains": mountainPeakTiles,
-            "mountainTrail": mountainTrailTiles,
             "water": waterTiles,
             "stone": stoneDeposits,
             "coal": coalDeposits,
@@ -332,6 +331,107 @@ public enum MapGenerator {
             if terrain[idx] == .mountains && !((40..<60).contains(point.x) && (40..<60).contains(point.y)) {
                 terrain[idx] = .mountainTrail
                 carved += 1
+            }
+        }
+    }
+
+    /// Guarantees every carved pass touches the valley meadow so units can walk in.
+    private static func connectMountainPasses(terrain: inout [Terrain], size: Int) {
+        func index(_ point: GridPoint) -> Int { point.y * size + point.x }
+        func inBounds(_ point: GridPoint) -> Bool {
+            point.x >= 0 && point.y >= 0 && point.x < size && point.y < size
+        }
+        func walkable(_ point: GridPoint) -> Bool {
+            guard inBounds(point) else { return false }
+            switch terrain[index(point)] {
+            case .water, .mountains: return false
+            default: return true
+            }
+        }
+
+        var reachable = Array(repeating: false, count: size * size)
+        var queue: [GridPoint] = []
+        for y in 40..<60 {
+            for x in 40..<60 {
+                let point = GridPoint(x, y)
+                if walkable(point) {
+                    reachable[index(point)] = true
+                    queue.append(point)
+                }
+            }
+        }
+        var cursor = 0
+        while cursor < queue.count {
+            let current = queue[cursor]
+            cursor += 1
+            for neighbor in current.neighbors4 where walkable(neighbor) && !reachable[index(neighbor)] {
+                reachable[index(neighbor)] = true
+                queue.append(neighbor)
+            }
+        }
+
+        var trails: [GridPoint] = []
+        for y in 0..<size {
+            for x in 0..<size where terrain[y * size + x] == .mountainTrail {
+                trails.append(GridPoint(x, y))
+            }
+        }
+
+        for trail in trails where !reachable[index(trail)] {
+            var cameFrom: [Int: Int] = [:]
+            var seen: Set<Int> = [index(trail)]
+            var search = [trail]
+            var found: GridPoint?
+            var head = 0
+            while head < search.count {
+                let current = search[head]
+                head += 1
+                if reachable[index(current)] {
+                    found = current
+                    break
+                }
+                for neighbor in current.neighbors4 where inBounds(neighbor) {
+                    let nIndex = index(neighbor)
+                    if seen.contains(nIndex) { continue }
+                    let kind = terrain[nIndex]
+                    if kind == .water { continue }
+                    seen.insert(nIndex)
+                    cameFrom[nIndex] = index(current)
+                    search.append(neighbor)
+                }
+            }
+            guard var cursorIndex = found.map(index) else { continue }
+            let startIndex = index(trail)
+            while cursorIndex != startIndex {
+                if terrain[cursorIndex] == .mountains {
+                    terrain[cursorIndex] = .mountainTrail
+                }
+                reachable[cursorIndex] = true
+                guard let previous = cameFrom[cursorIndex] else { break }
+                cursorIndex = previous
+            }
+            reachable[startIndex] = true
+            queue.append(trail)
+            while cursor < queue.count {
+                let current = queue[cursor]
+                cursor += 1
+                for neighbor in current.neighbors4 where walkable(neighbor) && !reachable[index(neighbor)] {
+                    reachable[index(neighbor)] = true
+                    queue.append(neighbor)
+                }
+            }
+        }
+
+        // Widen diagonal-only squeezes so A* corner cutting cannot seal a pass.
+        for y in 1..<(size - 1) {
+            for x in 1..<(size - 1) where terrain[y * size + x] == .mountainTrail {
+                let point = GridPoint(x, y)
+                let openSides = point.neighbors4.filter { walkable($0) }.count
+                if openSides == 0 {
+                    if let carve = point.neighbors4.first(where: { inBounds($0) && terrain[index($0)] == .mountains }) {
+                        terrain[index(carve)] = .mountainTrail
+                    }
+                }
             }
         }
     }

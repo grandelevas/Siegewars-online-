@@ -16,7 +16,8 @@ final class BattleScene: SKScene {
     private var mapSeed: UInt64?
     private var buildingSignature = ""
     private var vignette: SKSpriteNode?
-    private var unitSprites: [Int: SKSpriteNode] = [:]
+    private let terrainPainter = TerrainPainter()
+    private var unitSprites: [Int: SKNode] = [:]
     private var treeSprites: [Int: SKSpriteNode] = [:]
     private var unitGround: [(x: CGFloat, y: CGFloat)] = []
     private let animator = ActorAnimator()
@@ -46,6 +47,8 @@ final class BattleScene: SKScene {
         refreshBattle(time: currentTime)
         fadeCanopiesForUnits()
         if let battle = sessionProvider?()?.engine.battle {
+            terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
+            terrainPainter.tick(time: currentTime)
             IsoLayout.clampCamera(cameraNode, mapSize: battle.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         }
     }
@@ -116,8 +119,9 @@ final class BattleScene: SKScene {
         treeSprites.removeAll()
         animator.reset()
         let map = battle.map
-        let terrain = TerrainPainter.makeTerrain(map: map, tileWidth: tileW, tileHeight: tileH)
-        terrainNode.addChild(terrain.node)
+        terrainPainter.rebuild(map: map, buildings: battle.buildings, tileWidth: tileW, tileHeight: tileH)
+        terrainNode.addChild(terrainPainter.node)
+        terrainPainter.updateVisible(camera: cameraNode.position, viewSize: size, cameraScale: cameraNode.xScale)
         for massif in MountainRange.massifs(on: map) where !MountainRange.coversTrail(map: map, massif: massif) {
             let name = massif.peak ? "mountain_massif_peak" : "mountain_massif_ridge"
             let mountain = SKSpriteNode(texture: art.texture(name))
@@ -266,8 +270,8 @@ final class BattleScene: SKScene {
                 moving: walking,
                 action: walking ? .walk : .idle
             )
-            let frame = animator.apply(
-                sprite: sprite,
+            _ = animator.apply(
+                node: sprite,
                 id: unit.id,
                 target: iso,
                 gridX: gx,
@@ -276,14 +280,13 @@ final class BattleScene: SKScene {
                 agent: agent,
                 tileHeight: tileH
             )
-            let name = animator.isWalking(unit.id)
-                ? "unit_\(unit.kind.rawValue)\(suffix)_walk_\(frame)"
-                : "unit_\(unit.kind.rawValue)\(suffix)_base"
-            sprite.texture = art.texture(name)
-            sprite.anchorPoint = art.anchor(name)
-            sprite.size = CGSize(width: 44, height: 44 * aspect(name))
+            let name = "unit_\(unit.kind.rawValue)\(suffix)_base"
+            let size = CGSize(width: 44, height: 44 * aspect(name))
+            if CharacterRig.needsRebuild(sprite, textureName: name, size: size) {
+                sprite.childNode(withName: "rig")?.removeFromParent()
+                sprite.addChild(CharacterRig.make(textureName: name, size: size))
+            }
             if unit.kind != .archer, unit.attackCooldown > 0.55 {
-                sprite.zRotation = 0.18
                 sprite.position.x += 4
             }
 
@@ -328,8 +331,8 @@ final class BattleScene: SKScene {
         }
     }
 
-    private func makeBattleUnitSprite(id: Int) -> SKSpriteNode {
-        let sprite = SKSpriteNode()
+    private func makeBattleUnitSprite(id: Int) -> SKNode {
+        let sprite = SKNode()
         sprite.name = "battleUnit"
         propNode.addChild(sprite)
         unitSprites[id] = sprite
