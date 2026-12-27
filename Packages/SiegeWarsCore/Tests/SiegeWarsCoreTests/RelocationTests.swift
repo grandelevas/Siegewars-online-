@@ -19,12 +19,36 @@ final class RelocationTests: XCTestCase {
                 let origin = GridPoint(x, y)
                 if origin == excluding { continue }
                 if Placement.validate(kind: kind, origin: origin, rotation: rotation, state: engine.state) == nil {
-                    return origin
+                    let mask = engine.state.carrierBlockedMask()
+                    let castle = carrierStart(engine: engine, mask: mask)
+                    let size = Catalog.definition(for: kind).footprint.rotated(rotation)
+                    let center = GridPoint(origin.x + size.width / 2, origin.y + size.height / 2)
+                    if Pathfinding.findPath(from: castle, to: center, map: engine.state.map, blockedMask: mask, allowGoalBlocked: true) != nil {
+                        return origin
+                    }
                 }
             }
         }
         XCTFail("No valid origin for \(kind)")
         return GridPoint(0, 0)
+    }
+
+    func carrierStart(engine: GameEngine, mask: [Bool]) -> GridPoint {
+        let castle = engine.state.castle?.center ?? GridPoint(50, 50)
+        if engine.state.map.inBounds(castle), !mask[engine.state.map.index(castle)] {
+            return castle
+        }
+        for radius in 1...12 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(castle.x + dx, castle.y + dy)
+                    if engine.state.map.inBounds(point), !mask[engine.state.map.index(point)] {
+                        return point
+                    }
+                }
+            }
+        }
+        return castle
     }
 
     func firstValidMoveOrigin(engine: GameEngine, building: Building, excludingCurrent: Bool = true) -> GridPoint {

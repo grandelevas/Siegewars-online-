@@ -53,7 +53,7 @@ public struct PlantingZone: Codable, Equatable, Sendable {
 }
 
 public enum ForestEcology {
-    public static let treesPerForestTile = 2
+    public static let treesPerForestTile = 1
 
     public static func species(for point: GridPoint, salt: Int) -> TreeSpecies {
         let value = abs(point.x &* 73856093 ^ point.y &* 19349663 ^ salt &* 83492791)
@@ -71,22 +71,19 @@ public enum ForestEcology {
             for x in 0..<map.size {
                 let point = GridPoint(x, y)
                 guard map.terrain(at: point) == .forest || map.trees[map.index(point)] else { continue }
-                let count = treesPerForestTile + (abs(x * 13 + y * 7) % 2)
-                for i in 0..<count {
-                    let ox = 0.22 + Double((abs(x * 17 + y * 9 + i * 3) % 56)) / 100.0
-                    let oy = 0.22 + Double((abs(x * 11 + y * 19 + i * 5) % 56)) / 100.0
-                    entities.append(
-                        TreeEntity(
-                            id: nextID,
-                            x: Double(x) + ox,
-                            y: Double(y) + oy,
-                            species: species(for: point, salt: i + 1),
-                            stage: .mature,
-                            growth: 1
-                        )
+                let ox = 0.38 + Double((abs(x * 17 + y * 9) % 24)) / 100.0
+                let oy = 0.38 + Double((abs(x * 11 + y * 19) % 24)) / 100.0
+                entities.append(
+                    TreeEntity(
+                        id: nextID,
+                        x: Double(x) + ox,
+                        y: Double(y) + oy,
+                        species: species(for: point, salt: 1),
+                        stage: .mature,
+                        growth: 1
                     )
-                    nextID += 1
-                }
+                )
+                nextID += 1
             }
         }
         map.treeEntities = entities

@@ -13,9 +13,30 @@ final class MilitaryAndBattleTests: XCTestCase {
         var barracksOrigin: GridPoint?
         for y in 0..<90 {
             for x in 0..<90 {
-                if Placement.validate(kind: .barracks, origin: GridPoint(x, y), rotation: 0, state: engine.state) == nil {
-                    barracksOrigin = GridPoint(x, y)
-                    break
+                let origin = GridPoint(x, y)
+                if Placement.validate(kind: .barracks, origin: origin, rotation: 0, state: engine.state) == nil {
+                    let mask = engine.state.carrierBlockedMask()
+                    let castleCenter = engine.state.castle?.center ?? GridPoint(50, 50)
+                    var castle = castleCenter
+                    if mask[engine.state.map.index(castleCenter)] {
+                        outer: for radius in 1...12 {
+                            for dy in -radius...radius {
+                                for dx in -radius...radius {
+                                    let point = GridPoint(castleCenter.x + dx, castleCenter.y + dy)
+                                    if engine.state.map.inBounds(point), !mask[engine.state.map.index(point)] {
+                                        castle = point
+                                        break outer
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let size = Catalog.definition(for: .barracks).footprint
+                    let center = GridPoint(origin.x + size.width / 2, origin.y + size.height / 2)
+                    if Pathfinding.findPath(from: castle, to: center, map: engine.state.map, blockedMask: mask, allowGoalBlocked: true) != nil {
+                        barracksOrigin = origin
+                        break
+                    }
                 }
             }
             if barracksOrigin != nil { break }

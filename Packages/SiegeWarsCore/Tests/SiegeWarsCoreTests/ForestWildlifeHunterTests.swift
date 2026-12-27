@@ -9,15 +9,45 @@ final class ForestWildlifeHunterTests: XCTestCase {
     }
 
     func firstValidOrigin(engine: GameEngine, kind: BuildingKind) -> GridPoint {
+        let mask = engine.state.carrierBlockedMask()
+        let castle = carrierStart(engine: engine, mask: mask)
+        var best: GridPoint?
+        var bestDistance = Int.max
         for y in 0..<90 {
             for x in 0..<90 {
-                if Placement.validate(kind: kind, origin: GridPoint(x, y), rotation: 0, state: engine.state) == nil {
-                    return GridPoint(x, y)
+                let origin = GridPoint(x, y)
+                guard Placement.validate(kind: kind, origin: origin, rotation: 0, state: engine.state) == nil else { continue }
+                let size = Catalog.definition(for: kind).footprint
+                let center = GridPoint(origin.x + size.width / 2, origin.y + size.height / 2)
+                guard Pathfinding.findPath(from: castle, to: center, map: engine.state.map, blockedMask: mask, allowGoalBlocked: true) != nil else { continue }
+                let distance = castle.manhattan(to: origin)
+                if distance < bestDistance {
+                    bestDistance = distance
+                    best = origin
                 }
             }
         }
+        if let best { return best }
         XCTFail("No origin for \(kind)")
         return GridPoint(0, 0)
+    }
+
+    func carrierStart(engine: GameEngine, mask: [Bool]) -> GridPoint {
+        let castle = engine.state.castle?.center ?? GridPoint(50, 50)
+        if engine.state.map.inBounds(castle), !mask[engine.state.map.index(castle)] {
+            return castle
+        }
+        for radius in 1...12 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(castle.x + dx, castle.y + dy)
+                    if engine.state.map.inBounds(point), !mask[engine.state.map.index(point)] {
+                        return point
+                    }
+                }
+            }
+        }
+        return castle
     }
 
     func finish(_ engine: GameEngine, kind: BuildingKind) -> Building {
@@ -31,11 +61,12 @@ final class ForestWildlifeHunterTests: XCTestCase {
 
     func testForestIsMadeOfIndividualTrees() {
         let engine = makeEngine()
-        XCTAssertGreaterThan(engine.state.map.livingTreeCount, engine.state.map.treeCount)
+        XCTAssertEqual(engine.state.map.livingTreeCount, engine.state.map.treeCount)
+        XCTAssertEqual(ForestEcology.treesPerForestTile, 1)
         let forestTiles = engine.state.map.treePoints()
         XCTAssertFalse(forestTiles.isEmpty)
         let sample = forestTiles[0]
-        XCTAssertGreaterThanOrEqual(ForestEcology.livingTrees(on: engine.state.map, at: sample).count, 2)
+        XCTAssertEqual(ForestEcology.livingTrees(on: engine.state.map, at: sample).count, 1)
         XCTAssertTrue(engine.state.map.treeEntities.allSatisfy { $0.stage == .mature || $0.stage == .growing || $0.stage == .sapling || $0.stage == .stump })
     }
 

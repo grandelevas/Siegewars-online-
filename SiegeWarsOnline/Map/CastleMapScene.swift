@@ -25,9 +25,10 @@ final class CastleMapScene: SKScene {
     private var treeSignature = ""
     private var buildingSignature = ""
     private var pathSignature = ""
-    private var waterSprites: [SKSpriteNode] = []
+    private var pathShader: SKShader?
     private var unitSprites: [Int: SKSpriteNode] = [:]
-    private var lastWaterFrame = -1
+    private var treeSprites: [Int: SKSpriteNode] = [:]
+    private var unitGround: [(x: CGFloat, y: CGFloat)] = []
     private let animator = ActorAnimator()
     private var lastFelledCount = 0
 
@@ -50,11 +51,12 @@ final class CastleMapScene: SKScene {
 
     override func update(_ currentTime: TimeInterval) {
         guard let session = sessionProvider?() else { return }
+        animator.beginFrame(currentTime)
         rebuildWorld(force: false)
         refreshBuildings(session)
         refreshUnits(session, time: currentTime)
+        fadeCanopiesForUnits()
         refreshOverlay(session)
-        animateAtmosphere(time: currentTime)
         IsoLayout.clampCamera(cameraNode, mapSize: session.state.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         let grid = IsoLayout.isoToGrid(cameraNode.position, tileWidth: tileW, tileHeight: tileH)
         let tile = GridPoint(Int(grid.x.rounded()), Int(grid.y.rounded()))
@@ -206,52 +208,23 @@ final class CastleMapScene: SKScene {
         terrainNode.removeAllChildren()
         shoreNode.removeAllChildren()
         decorNode.removeAllChildren()
-        propNode.children.filter { $0.name == "worldProp" }.forEach { $0.removeFromParent() }
-        waterSprites.removeAll()
+        pathNode.removeAllChildren()
+        pathSignature = ""
+        propNode.children.filter { $0.name == "worldProp" || $0.name == "tree" }.forEach { $0.removeFromParent() }
+        treeSprites.removeAll()
+
+        let terrain = TerrainPainter.makeTerrain(map: map, tileWidth: tileW, tileHeight: tileH)
+        terrainNode.addChild(terrain.node)
+
+        for massif in MountainRange.massifs(on: map) where !MountainRange.coversTrail(map: map, massif: massif) {
+            addMassif(massif)
+        }
+        addPassFraming(map: map)
 
         for y in 0..<map.size {
             for x in 0..<map.size {
                 let point = GridPoint(x, y)
-                let sprite = SKSpriteNode(texture: terrainTexture(map: map, at: point))
-                let overlap = IsoLayout.diamondSize(tileWidth: tileW, tileHeight: tileH)
-                sprite.size = CGSize(width: overlap.width * 1.16, height: overlap.height * 1.16)
-                sprite.position = tileCenter(point)
-                sprite.zPosition = 0
-                let mottling = 0.92 + CGFloat(hash(point, salt: 2) % 12) / 100
-                sprite.color = UIColor(red: 1.0, green: 0.96, blue: 0.82, alpha: 1)
-                sprite.colorBlendFactor = 0.08
-                sprite.alpha = mottling
-                terrainNode.addChild(sprite)
-                if map.terrain(at: point) == .plains || map.terrain(at: point) == .forest {
-                    scatterGroundDetail(at: point)
-                }
-                if map.terrain(at: point) == .water {
-                    waterSprites.append(sprite)
-                    let mask = landMask(map: map, at: point)
-                    if mask != 0 {
-                        let shore = SKSpriteNode(texture: art.texture("shore_\(mask)"))
-                        shore.size = sprite.size
-                        shore.position = sprite.position
-                        shore.zPosition = 0.4
-                        shoreNode.addChild(shore)
-                    }
-                    if hash(point, salt: 23) % 4 == 0 {
-                        let sparkle = SKSpriteNode(texture: art.texture("fx_sparkle"))
-                        sparkle.size = CGSize(width: 8, height: 8)
-                        sparkle.position = CGPoint(x: sprite.position.x + 4, y: sprite.position.y + 3)
-                        sparkle.zPosition = 0.55
-                        sparkle.run(.repeatForever(.sequence([
-                            .fadeAlpha(to: 0.15, duration: 0.5),
-                            .fadeAlpha(to: 0.95, duration: 0.5)
-                        ])))
-                        shoreNode.addChild(sparkle)
-                    }
-                }
-                if map.terrain(at: point) == .mountains {
-                    addMountainCluster(at: point)
-                } else if map.terrain(at: point) == .mountainTrail {
-                    addTrail(at: point)
-                } else if map.terrain(at: point) == .stone {
+                if map.terrain(at: point) == .stone {
                     addDeposit(at: point, name: "prop_stone", label: "Kamień")
                 } else if map.terrain(at: point) == .gold {
                     addDeposit(at: point, name: "prop_gold", label: "Złoto")
@@ -277,24 +250,19 @@ final class CastleMapScene: SKScene {
         let signature = session.state.buildings.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
         guard signature != pathSignature else { return }
         pathSignature = signature
+        if let shader = pathShader, pathNode.children.isEmpty == false {
+            TerrainPainter.updatePathMask(shader, map: session.state.map, buildings: session.state.buildings)
+            return
+        }
         pathNode.removeAllChildren()
-        var occupied = Set<GridPoint>()
-        for building in session.state.buildings {
-            for tile in building.tiles {
-                occupied.insert(tile)
-                for n in tile.neighbors8 where session.state.map.inBounds(n) {
-                    occupied.insert(n)
-                }
-            }
-        }
-        for point in occupied where session.state.map.terrain(at: point) == .plains {
-            let path = SKSpriteNode(texture: art.texture("path_\(hash(point, salt: 11) % 4)"))
-            path.size = IsoLayout.diamondSize(tileWidth: tileW, tileHeight: tileH)
-            path.position = tileCenter(point)
-            path.zPosition = 0.6
-            path.alpha = 0.94
-            pathNode.addChild(path)
-        }
+        let paths = TerrainPainter.makePaths(
+            map: session.state.map,
+            buildings: session.state.buildings,
+            tileWidth: tileW,
+            tileHeight: tileH
+        )
+        pathShader = paths.shader
+        pathNode.addChild(paths.node)
     }
 
     private func refreshBuildings(_ session: GameSession) {
@@ -313,11 +281,16 @@ final class CastleMapScene: SKScene {
             node.name = "building"
             node.position = buildingCenter(building)
             let size = building.footprint
-            node.zPosition = IsoLayout.depth(
-                x: CGFloat(building.origin.x) + CGFloat(size.width),
-                y: CGFloat(building.origin.y) + CGFloat(size.height),
-                layer: 0.35
-            )
+            let groundX = CGFloat(building.origin.x) + CGFloat(size.width)
+            let groundY = CGFloat(building.origin.y) + CGFloat(size.height)
+            node.zPosition = IsoLayout.depth(x: groundX, y: groundY, layer: 0.35)
+
+            let dirt = SKSpriteNode(texture: art.texture("dirt_decal"))
+            dirt.size = CGSize(width: CGFloat(size.width + size.height) * tileW * 0.42, height: CGFloat(size.width + size.height) * tileH * 0.55)
+            dirt.alpha = 0.55
+            dirt.zPosition = -2
+            dirt.position = CGPoint(x: 0, y: -tileH * 0.15)
+            node.addChild(dirt)
 
             if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
                 let key = scaffoldKey(for: size)
@@ -356,28 +329,30 @@ final class CastleMapScene: SKScene {
 
     private func refreshUnits(_ session: GameSession, time: TimeInterval) {
         var seen = Set<Int>()
-        let frame = Int(time * 6) % 4
+        unitGround.removeAll(keepingCapacity: true)
         for var agent in session.engine.visualAgents() {
             seen.insert(agent.id)
             if session.selectedFieldUnitID != nil, agent.id == 20_000 + (session.selectedFieldUnitID ?? -1) {
                 agent.selected = true
             }
+            let ground = groundGrid(for: agent)
+            unitGround.append(ground)
             let sprite = unitSprites[agent.id] ?? makeUnitSprite(id: agent.id)
-            let textureName = unitTextureName(for: agent, frame: frame)
-            sprite.texture = art.texture(textureName)
-            sprite.anchorPoint = art.anchor(textureName)
-            sprite.size = unitSize(for: agent)
-            let iso = IsoLayout.gridToIso(x: CGFloat(agent.x) + 0.5, y: CGFloat(agent.y) + 0.5, tileWidth: tileW, tileHeight: tileH)
-            animator.apply(
+            let iso = IsoLayout.gridToIso(x: ground.0, y: ground.1, tileWidth: tileW, tileHeight: tileH)
+            let frame = animator.apply(
                 sprite: sprite,
                 id: agent.id,
                 target: iso,
-                gridX: CGFloat(agent.x) + 0.5,
-                gridY: CGFloat(agent.y) + 0.5,
+                gridX: ground.0,
+                gridY: ground.1,
                 time: time,
                 agent: agent,
                 tileHeight: tileH
             )
+            let textureName = unitTextureName(for: agent, frame: frame, walking: animator.isWalking(agent.id))
+            sprite.texture = art.texture(textureName)
+            sprite.anchorPoint = art.anchor(textureName)
+            sprite.size = unitSize(for: agent, aspect: aspect(textureName))
             if agent.action == .chop, Int(time * 9) % 3 == 0 {
                 spawnChip(at: sprite.position)
             }
@@ -385,22 +360,24 @@ final class CastleMapScene: SKScene {
                 let donkeyID = agent.id + 100_000
                 seen.insert(donkeyID)
                 let donkey = unitSprites[donkeyID] ?? makeUnitSprite(id: donkeyID)
-                let donkeyName = "unit_donkey_\(frame)"
-                donkey.texture = art.texture(donkeyName)
-                donkey.anchorPoint = art.anchor(donkeyName)
-                donkey.size = CGSize(width: 34, height: 28)
                 var donkeyAgent = agent
                 donkeyAgent.kind = .donkey
-                animator.apply(
+                let donkeyGround = (ground.0 - 0.22, ground.1 + 0.08)
+                unitGround.append(donkeyGround)
+                let donkeyFrame = animator.apply(
                     sprite: donkey,
                     id: donkeyID,
-                    target: CGPoint(x: iso.x - 16, y: iso.y - 4),
-                    gridX: CGFloat(agent.x) + 0.3,
-                    gridY: CGFloat(agent.y) + 0.3,
+                    target: CGPoint(x: iso.x - 18, y: iso.y - 4),
+                    gridX: donkeyGround.0,
+                    gridY: donkeyGround.1,
                     time: time,
                     agent: donkeyAgent,
                     tileHeight: tileH
                 )
+                let donkeyName = unitTextureName(for: donkeyAgent, frame: donkeyFrame, walking: animator.isWalking(donkeyID))
+                donkey.texture = art.texture(donkeyName)
+                donkey.anchorPoint = art.anchor(donkeyName)
+                donkey.size = CGSize(width: 54, height: 54 * aspect(donkeyName))
             }
         }
         animator.forgetMissing(seen)
@@ -410,18 +387,25 @@ final class CastleMapScene: SKScene {
                 let sid = 50_000 + soldier.id
                 seen.insert(sid)
                 let sprite = unitSprites[sid] ?? makeUnitSprite(id: sid)
-                let name = "unit_\(soldier.kind.rawValue)_\(frame)"
+                let name = "unit_\(soldier.kind.rawValue)_base"
                 sprite.texture = art.texture(name)
                 sprite.anchorPoint = art.anchor(name)
-                sprite.size = CGSize(width: 32, height: 40)
+                sprite.size = CGSize(width: 40, height: 40 * aspect(name))
+                if sprite.childNode(withName: "shadow") == nil {
+                    let shadow = SKSpriteNode(texture: art.texture("contact_shadow"))
+                    shadow.size = CGSize(width: 26, height: 10)
+                    shadow.position = CGPoint(x: 0, y: 1)
+                    shadow.zPosition = -1
+                    shadow.name = "shadow"
+                    sprite.addChild(shadow)
+                }
                 if let defenseID = soldier.assignedDefenseBuildingID,
                    let defense = session.state.building(id: defenseID) {
+                    let gx = CGFloat(defense.origin.x) + 0.5
+                    let gy = CGFloat(defense.origin.y) + 0.5
                     sprite.position = buildingCenter(defense)
-                    sprite.zPosition = IsoLayout.depth(
-                        x: CGFloat(defense.origin.x) + 0.5,
-                        y: CGFloat(defense.origin.y) + 0.5,
-                        layer: 0.6
-                    )
+                    sprite.zPosition = IsoLayout.depth(x: gx, y: gy, layer: 0.6)
+                    unitGround.append((gx, gy))
                 } else {
                     let col = index % 6
                     let row = index / 6
@@ -429,6 +413,7 @@ final class CastleMapScene: SKScene {
                     let gy = CGFloat(castle.origin.y - 1 - row) + 0.5
                     sprite.position = IsoLayout.gridToIso(x: gx, y: gy, tileWidth: tileW, tileHeight: tileH)
                     sprite.zPosition = IsoLayout.depth(x: gx, y: gy, layer: 0.55)
+                    unitGround.append((gx, gy))
                 }
             }
         }
@@ -436,6 +421,25 @@ final class CastleMapScene: SKScene {
         for (id, sprite) in unitSprites where !seen.contains(id) {
             sprite.removeFromParent()
             unitSprites.removeValue(forKey: id)
+        }
+    }
+
+    private func fadeCanopiesForUnits() {
+        for (id, tree) in treeSprites {
+            guard let session = sessionProvider?(),
+                  let entity = session.state.map.treeEntities.first(where: { $0.id == id }),
+                  entity.stage == .mature || entity.stage == .growing else {
+                tree.alpha = 1
+                continue
+            }
+            let treeDepth = CGFloat(entity.x + entity.y)
+            let covered = unitGround.contains { unit in
+                let near = hypot(unit.x - CGFloat(entity.x), unit.y - CGFloat(entity.y)) < 1.15
+                let behind = (unit.x + unit.y) < treeDepth - 0.05
+                return near && behind
+            }
+            let target: CGFloat = covered ? 0.46 : 1
+            tree.alpha += (target - tree.alpha) * 0.28
         }
     }
 
@@ -527,17 +531,6 @@ final class CastleMapScene: SKScene {
         overlayNode.addChild(ghost)
     }
 
-    private func animateAtmosphere(time: TimeInterval) {
-        let waterFrame = Int(time * 3) % 4
-        if waterFrame != lastWaterFrame {
-            lastWaterFrame = waterFrame
-            let texture = art.texture("water_\(waterFrame)")
-            for sprite in waterSprites {
-                sprite.texture = texture
-            }
-        }
-    }
-
     private func addAtmosphere(for building: Building) {
         let center = buildingCenter(building)
         let depth = IsoLayout.depth(
@@ -584,61 +577,54 @@ final class CastleMapScene: SKScene {
     }
 
     private func addTreeEntity(_ entity: TreeEntity) {
-        let name: String
+        let name = treeTextureName(entity)
         let scale: CGFloat
         switch entity.stage {
-        case .sapling:
-            name = "tree_sapling"
-            scale = 0.55
-        case .growing:
-            name = "tree_\(entity.species.rawValue)_\(entity.id % 4)"
-            scale = 0.78
-        case .mature:
-            name = "tree_\(entity.species.rawValue)_\(entity.id % 4)"
-            scale = entity.species == .oak ? 1.2 : 1.08
-        case .stump:
-            name = "tree_stump"
-            scale = 0.5
+        case .sapling: scale = 0.62
+        case .growing: scale = 1.05
+        case .mature: scale = entity.species == .oak ? 1.55 : 1.42
+        case .stump: scale = 0.55
         }
         let tree = makeAnchoredSprite(name)
         tree.size = CGSize(width: tileW * scale, height: tileW * scale * aspect(name))
         tree.position = IsoLayout.gridToIso(x: CGFloat(entity.x), y: CGFloat(entity.y), tileWidth: tileW, tileHeight: tileH)
         tree.zPosition = IsoLayout.depth(x: CGFloat(entity.x), y: CGFloat(entity.y), layer: 0.3)
-        tree.name = "worldProp"
+        tree.name = "tree"
         if entity.stage == .sapling {
             tree.color = MedievalPalette.moss
             tree.colorBlendFactor = 0.25
         }
         if entity.stage != .stump {
-            let sway = 0.025 + CGFloat(entity.id % 5) * 0.004
+            let sway = 0.018 + CGFloat(entity.id % 5) * 0.003
             tree.run(.repeatForever(.sequence([
-                .rotate(toAngle: sway, duration: 1.4 + Double(entity.id % 4) * 0.12),
-                .rotate(toAngle: -sway, duration: 1.5 + Double(entity.id % 3) * 0.1)
+                .rotate(toAngle: sway, duration: 1.6 + Double(entity.id % 4) * 0.12),
+                .rotate(toAngle: -sway, duration: 1.7 + Double(entity.id % 3) * 0.1)
             ])))
         }
-        addDropShadow(to: tree, width: tileW * scale * 0.55)
+        addDropShadow(to: tree, width: tileW * scale * 0.42)
         propNode.addChild(tree)
+        treeSprites[entity.id] = tree
     }
 
-    private func scatterGroundDetail(at point: GridPoint) {
-        let roll = hash(point, salt: 77) % 7
-        guard roll <= 2 else { return }
-        let name = roll == 0 ? "flower_\(hash(point, salt: 8) % 6)" : "tuft_\(hash(point, salt: 9) % 6)"
-        let detail = SKSpriteNode(texture: art.texture(name))
-        detail.size = CGSize(width: 18, height: 15)
-        let ox = CGFloat((hash(point, salt: 12) % 11) - 5)
-        let oy = CGFloat((hash(point, salt: 14) % 7) - 3)
-        detail.position = CGPoint(x: tileCenter(point).x + ox, y: tileCenter(point).y + oy)
-        detail.zPosition = 0.7
-        decorNode.addChild(detail)
+    private func treeTextureName(_ entity: TreeEntity) -> String {
+        switch entity.stage {
+        case .sapling: return "tree_sapling"
+        case .stump: return "tree_stump"
+        case .growing, .mature:
+            switch entity.species {
+            case .pine: return entity.id % 2 == 0 ? "tree_pine_tall" : "tree_pine_mossy"
+            case .spruce: return "tree_spruce_slender"
+            case .oak: return "tree_oak_lush"
+            }
+        }
     }
 
     private func addDropShadow(to node: SKNode, width: CGFloat) {
-        let shadow = SKSpriteNode(texture: art.texture("drop_shadow"))
+        let shadow = SKSpriteNode(texture: art.texture("contact_shadow"))
         shadow.size = CGSize(width: max(18, width), height: max(8, width * 0.34))
-        shadow.position = CGPoint(x: 6, y: -tileH * 0.22)
+        shadow.position = CGPoint(x: 4, y: 2)
         shadow.zPosition = -1
-        shadow.alpha = 0.72
+        shadow.alpha = 0.7
         shadow.name = "dropShadow"
         node.addChild(shadow)
     }
@@ -667,11 +653,17 @@ final class CastleMapScene: SKScene {
     }
 
     private func addDeposit(at point: GridPoint, name: String, label: String) {
-        addMountain(at: point, name: name)
+        let deposit = makeAnchoredSprite(name)
+        deposit.size = CGSize(width: tileW * 1.15, height: tileW * 1.15 * aspect(name))
+        deposit.position = tileCenter(point)
+        deposit.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.25)
+        deposit.name = "worldProp"
+        addDropShadow(to: deposit, width: tileW * 0.8)
+        propNode.addChild(deposit)
         if name == "prop_gold" {
             let sparkle = SKSpriteNode(texture: art.texture("fx_sparkle"))
-            sparkle.size = CGSize(width: 10, height: 10)
-            sparkle.position = CGPoint(x: tileCenter(point).x + 8, y: tileCenter(point).y + 10)
+            sparkle.size = CGSize(width: 12, height: 12)
+            sparkle.position = CGPoint(x: tileCenter(point).x + 8, y: tileCenter(point).y + 12)
             sparkle.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.72)
             sparkle.name = "worldProp"
             sparkle.run(.repeatForever(.sequence([
@@ -680,12 +672,12 @@ final class CastleMapScene: SKScene {
             ])))
             propNode.addChild(sparkle)
         }
-        if cameraNode.xScale < 0.85 {
+        if cameraNode.xScale < 0.95 {
             let badge = SKLabelNode(text: label)
             badge.fontName = "AvenirNext-DemiBold"
-            badge.fontSize = 11
+            badge.fontSize = 12
             badge.fontColor = .white
-            badge.position = CGPoint(x: tileCenter(point).x, y: tileCenter(point).y + tileH * 1.6)
+            badge.position = CGPoint(x: tileCenter(point).x, y: tileCenter(point).y + tileH * 1.7)
             badge.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.7)
             badge.name = "worldProp"
             propNode.addChild(badge)
@@ -693,7 +685,7 @@ final class CastleMapScene: SKScene {
     }
 
     private func shakeNearbyTrees() {
-        for child in propNode.children where child.name == "worldProp" {
+        for child in propNode.children where child.name == "tree" {
             child.run(.sequence([
                 .rotate(byAngle: 0.04, duration: 0.05),
                 .rotate(byAngle: -0.08, duration: 0.08),
@@ -717,51 +709,34 @@ final class CastleMapScene: SKScene {
         ]))
     }
 
-    private func addMountain(at point: GridPoint, name: String) {
+    private func addMassif(_ massif: MountainRange.Massif) {
+        let name = massif.peak ? "mountain_massif_peak" : "mountain_massif_ridge"
         let mountain = makeAnchoredSprite(name)
-        mountain.size = CGSize(width: tileW * 1.35, height: tileW * 1.35 * aspect(name))
-        mountain.position = tileCenter(point)
-        mountain.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.25)
+        let width = tileW * massif.widthTiles
+        mountain.size = CGSize(width: width, height: width * aspect(name))
+        mountain.position = IsoLayout.gridToIso(x: massif.x, y: massif.y, tileWidth: tileW, tileHeight: tileH)
+        mountain.zPosition = IsoLayout.depth(x: massif.x, y: massif.y, layer: 0.18)
         mountain.name = "worldProp"
-        addDropShadow(to: mountain, width: tileW * 0.9)
+        addDropShadow(to: mountain, width: width * 0.55)
         propNode.addChild(mountain)
     }
 
-    private func addMountainCluster(at point: GridPoint) {
-        let count = 1 + hash(point, salt: 41) % 2
-        for i in 0..<count {
-            let rockName = i == 0 ? "prop_mountain" : "rock_\(hash(point, salt: 44 + i) % 4)"
-            let rock = makeAnchoredSprite(rockName)
-            let scale: CGFloat = i == 0 ? 1.28 : 0.72
-            rock.size = CGSize(width: tileW * scale, height: tileW * scale * aspect(rockName))
-            let ox = CGFloat((hash(point, salt: 51 + i) % 9) - 4)
-            let oy = CGFloat((hash(point, salt: 61 + i) % 7) - 3)
-            rock.position = CGPoint(x: tileCenter(point).x + ox, y: tileCenter(point).y + oy)
-            rock.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.25 + CGFloat(i) * 0.02)
-            rock.name = "worldProp"
-            addDropShadow(to: rock, width: tileW * scale * 0.7)
-            propNode.addChild(rock)
-        }
-    }
-
-    private func addTrail(at point: GridPoint) {
-        if hash(point, salt: 19) % 2 == 0 {
-            let rock = makeAnchoredSprite("rock_\(hash(point, salt: 5) % 4)")
-            rock.size = CGSize(width: tileW * 0.55, height: tileW * 0.55 * aspect("rock_0"))
-            rock.position = CGPoint(x: tileCenter(point).x + 10, y: tileCenter(point).y + 4)
-            rock.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.22)
-            rock.name = "worldProp"
-            propNode.addChild(rock)
-        }
-        if cameraNode.xScale < 0.9 {
-            let badge = SKLabelNode(text: "Szlak")
-            badge.fontName = "AvenirNext-DemiBold"
-            badge.fontSize = 10
-            badge.fontColor = .white
-            badge.position = CGPoint(x: tileCenter(point).x, y: tileCenter(point).y + tileH * 1.2)
-            badge.zPosition = 12
-            badge.name = "worldProp"
-            propNode.addChild(badge)
+    private func addPassFraming(map: GameMap) {
+        for y in 0..<map.size {
+            for x in 0..<map.size {
+                let point = GridPoint(x, y)
+                guard map.terrain(at: point) == .mountainTrail else { continue }
+                let besideMountain = point.neighbors8.contains { map.inBounds($0) && map.terrain(at: $0) == .mountains }
+                guard besideMountain, hash(point, salt: 19) % 2 == 0 else { continue }
+                let rockName = "rock_\(hash(point, salt: 5) % 4)"
+                let rock = makeAnchoredSprite(rockName)
+                rock.size = CGSize(width: tileW * 0.62, height: tileW * 0.62 * aspect(rockName))
+                let side: CGFloat = hash(point, salt: 8) % 2 == 0 ? 16 : -16
+                rock.position = CGPoint(x: tileCenter(point).x + side, y: tileCenter(point).y + 6)
+                rock.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.22)
+                rock.name = "worldProp"
+                propNode.addChild(rock)
+            }
         }
     }
 
@@ -806,55 +781,45 @@ final class CastleMapScene: SKScene {
         return sprite
     }
 
-    private func unitTextureName(for agent: VisualAgent, frame: Int) -> String {
+    private func groundGrid(for agent: VisualAgent) -> (CGFloat, CGFloat) {
         switch agent.kind {
-        case .carrier: return "unit_carrier_\(frame)"
-        case .worker, .forester: return "unit_worker_\(frame)"
-        case .hunter: return "unit_hunter_\(frame)"
-        case .donkey: return "unit_donkey_\(frame)"
-        case .scout: return "unit_scout_\(frame)"
-        case .soldier: return "unit_swordsman_\(frame)"
-        case .deer: return "wildlife_deer_\(frame)"
-        case .rabbit: return "wildlife_rabbit_\(frame)"
+        case .deer, .rabbit:
+            // Wildlife simulation already stores tile-centered coordinates.
+            return (CGFloat(agent.x), CGFloat(agent.y))
+        case .carrier, .worker, .hunter, .forester, .scout, .soldier, .donkey:
+            // Walkers store tile indices; shift onto the same ground plane as trees.
+            return (CGFloat(agent.x) + 0.5, CGFloat(agent.y) + 0.5)
         }
     }
 
-    private func unitSize(for agent: VisualAgent) -> CGSize {
+    private func unitTextureName(for agent: VisualAgent, frame: Int, walking: Bool) -> String {
+        let prefix: String
         switch agent.kind {
-        case .donkey: return CGSize(width: 36, height: 30)
-        case .deer: return CGSize(width: 34, height: 30)
-        case .rabbit: return CGSize(width: 22, height: 18)
-        case .carrier, .worker, .scout, .soldier, .hunter, .forester: return CGSize(width: 30, height: 38)
+        case .carrier: prefix = "unit_carrier"
+        case .worker: prefix = "unit_woodcutter"
+        case .forester: prefix = "unit_worker"
+        case .hunter: prefix = "unit_hunter"
+        case .donkey: prefix = "unit_donkey"
+        case .scout: prefix = "unit_scout"
+        case .soldier: prefix = "unit_swordsman"
+        case .deer: prefix = "wildlife_deer"
+        case .rabbit: prefix = "wildlife_rabbit"
         }
+        if walking {
+            return "\(prefix)_walk_\(frame)"
+        }
+        return "\(prefix)_base"
     }
 
-    private func terrainTexture(map: GameMap, at point: GridPoint) -> SKTexture {
-        let h = hash(point, salt: 1)
-        switch map.terrain(at: point) {
-        case .plains, .forest: return art.texture("grass_\(h % 6)")
-        case .mountains: return art.texture("mountain_\(h % 16)")
-        case .mountainTrail: return art.texture("trail_\(h % 3)")
-        case .water: return art.texture("water_0")
-        case .stone: return art.texture("stone_\(h % 3)")
-        case .coal: return art.texture("coal_\(h % 3)")
-        case .iron: return art.texture("iron_\(h % 3)")
-        case .gold: return art.texture("gold_\(h % 3)")
+    private func unitSize(for agent: VisualAgent, aspect: CGFloat) -> CGSize {
+        let width: CGFloat
+        switch agent.kind {
+        case .donkey: width = 58
+        case .deer: width = 56
+        case .rabbit: width = 30
+        case .carrier, .worker, .scout, .soldier, .hunter, .forester: width = 46
         }
-    }
-
-    private func landMask(map: GameMap, at point: GridPoint) -> Int {
-        neighborMask(map: map, at: point) { $0 != .water }
-    }
-
-    private func neighborMask(map: GameMap, at point: GridPoint, matches: (Terrain) -> Bool) -> Int {
-        var mask = 0
-        let dirs = [GridPoint(point.x, point.y + 1), GridPoint(point.x + 1, point.y), GridPoint(point.x, point.y - 1), GridPoint(point.x - 1, point.y)]
-        for (bit, neighbor) in dirs.enumerated() {
-            if !map.inBounds(neighbor) || matches(map.terrain(at: neighbor)) {
-                mask |= 1 << bit
-            }
-        }
-        return mask
+        return CGSize(width: width, height: width * aspect)
     }
 
     private func wallMask(_ state: GameState, at point: GridPoint) -> Int {
@@ -888,11 +853,5 @@ final class CastleMapScene: SKScene {
 
     private func hash(_ point: GridPoint, salt: Int) -> Int {
         abs(point.x &* 73856093 ^ point.y &* 19349663 ^ salt &* 83492791)
-    }
-}
-
-private extension Terrain {
-    var isOre: Bool {
-        self == .stone || self == .coal || self == .iron || self == .gold
     }
 }

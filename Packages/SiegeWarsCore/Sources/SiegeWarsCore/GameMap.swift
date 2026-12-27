@@ -181,7 +181,7 @@ public struct GameMap: Codable, Equatable, Sendable {
 public enum MapGenerator {
     public static let forestTiles = 1200
     public static let mountainTiles = 520
-    public static let mountainTrailTiles = 48
+    public static let mountainTrailTiles = 96
     public static let mountainPeakTiles = mountainTiles - mountainTrailTiles
     public static let waterTiles = 380
     public static let stoneDeposits = 48
@@ -283,24 +283,48 @@ public enum MapGenerator {
     private static func carveMountainTrails(terrain: inout [Terrain], size: Int, rng: inout SeededRNG) {
         var carved = 0
         var attempts = 0
-        while carved < mountainTrailTiles && attempts < mountainTrailTiles * 40 {
+        while carved < mountainTrailTiles && attempts < mountainTrailTiles * 50 {
             attempts += 1
             let start = GridPoint(rng.int(in: 2..<(size - 2)), rng.int(in: 2..<(size - 2)))
             guard terrain[start.y * size + start.x] == .mountains else { continue }
             var current = start
-            let steps = 6 + rng.int(in: 0..<8)
-            for _ in 0..<steps where carved < mountainTrailTiles {
-                let idx = current.y * size + current.x
-                if terrain[idx] == .mountains && !((40..<60).contains(current.x) && (40..<60).contains(current.y)) {
-                    terrain[idx] = .mountainTrail
-                    carved += 1
+            var previous = start
+            let steps = 10 + rng.int(in: 0..<10)
+            for step in 0..<steps where carved < mountainTrailTiles {
+                carved += carveTrailTile(current, terrain: &terrain, size: size)
+                let options = current.neighbors4.filter { next in
+                    next.x > 1 && next.y > 1 && next.x < size - 1 && next.y < size - 1
+                        && terrain[next.y * size + next.x] == .mountains
                 }
-                let next = current.neighbors4[rng.int(in: 0..<4)]
-                guard next.x > 1, next.y > 1, next.x < size - 1, next.y < size - 1 else { break }
+                if options.isEmpty { break }
+                let forward = options.filter { $0 != previous }
+                let next = (forward.isEmpty || rng.int(in: 0..<5) == 0)
+                    ? options[rng.int(in: 0..<options.count)]
+                    : forward[rng.int(in: 0..<forward.count)]
+                if carved < mountainTrailTiles, step % 2 == 0 {
+                    let widen = GridPoint(current.x + (next.y - current.y), current.y - (next.x - current.x))
+                    carved += carveTrailTile(widen, terrain: &terrain, size: size)
+                }
+                previous = current
                 current = next
             }
         }
         var fillGuard = 0
+        while carved < mountainTrailTiles && fillGuard < mountainTrailTiles * 80 {
+            fillGuard += 1
+            let point = GridPoint(rng.int(in: 1..<(size - 1)), rng.int(in: 1..<(size - 1)))
+            let nearTrail = point.neighbors8.contains { neighbor in
+                neighbor.x >= 0 && neighbor.y >= 0 && neighbor.x < size && neighbor.y < size
+                    && terrain[neighbor.y * size + neighbor.x] == .mountainTrail
+            }
+            if terrain[point.y * size + point.x] == .mountains
+                && nearTrail
+                && !((40..<60).contains(point.x) && (40..<60).contains(point.y)) {
+                terrain[point.y * size + point.x] = .mountainTrail
+                carved += 1
+            }
+        }
+        fillGuard = 0
         while carved < mountainTrailTiles && fillGuard < mountainTrailTiles * 80 {
             fillGuard += 1
             let point = GridPoint(rng.int(in: 1..<(size - 1)), rng.int(in: 1..<(size - 1)))
@@ -310,6 +334,15 @@ public enum MapGenerator {
                 carved += 1
             }
         }
+    }
+
+    private static func carveTrailTile(_ point: GridPoint, terrain: inout [Terrain], size: Int) -> Int {
+        guard point.x > 1, point.y > 1, point.x < size - 1, point.y < size - 1 else { return 0 }
+        guard !((40..<60).contains(point.x) && (40..<60).contains(point.y)) else { return 0 }
+        let idx = point.y * size + point.x
+        guard terrain[idx] == .mountains else { return 0 }
+        terrain[idx] = .mountainTrail
+        return 1
     }
 
     private static func placeDeposits(
