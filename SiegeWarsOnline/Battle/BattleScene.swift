@@ -15,9 +15,11 @@ final class BattleScene: SKScene {
     private var dragStart: CGPoint?
     private var mapSeed: UInt64?
     private var buildingSignature = ""
-    private var waterSprites: [SKSpriteNode] = []
-    private var lastWaterFrame = -1
     private var vignette: SKSpriteNode?
+    private var unitSprites: [Int: SKSpriteNode] = [:]
+    private var treeSprites: [Int: SKSpriteNode] = [:]
+    private var unitGround: [(x: CGFloat, y: CGFloat)] = []
+    private let animator = ActorAnimator()
 
     override func didMove(to view: SKView) {
         backgroundColor = MedievalPalette.void
@@ -39,9 +41,10 @@ final class BattleScene: SKScene {
     }
 
     override func update(_ currentTime: TimeInterval) {
+        animator.beginFrame(currentTime)
         rebuildTerrainIfNeeded(force: false)
         refreshBattle(time: currentTime)
-        animateWater(time: currentTime)
+        fadeCanopiesForUnits()
         if let battle = sessionProvider?()?.engine.battle {
             IsoLayout.clampCamera(cameraNode, mapSize: battle.map.size, tileWidth: tileW, tileHeight: tileH, viewSize: size)
         }
@@ -64,7 +67,7 @@ final class BattleScene: SKScene {
                 let maxY = max(start.y, end.y)
                 let ids = battle.units.filter { unit in
                     guard unit.isAttacker, unit.hp > 0 else { return false }
-                    let iso = IsoLayout.gridToIso(x: CGFloat(unit.x), y: CGFloat(unit.y), tileWidth: tileW, tileHeight: tileH)
+                    let iso = IsoLayout.gridToIso(x: CGFloat(unit.x) + 0.5, y: CGFloat(unit.y) + 0.5, tileWidth: tileW, tileHeight: tileH)
                     return iso.x >= minX && iso.x <= maxX && iso.y >= minY && iso.y <= maxY
                 }.map(\.id)
                 Task { @MainActor in
@@ -110,53 +113,56 @@ final class BattleScene: SKScene {
         mapSeed = battle.map.seed
         terrainNode.removeAllChildren()
         propNode.children.filter { $0.name == "worldProp" }.forEach { $0.removeFromParent() }
-        waterSprites.removeAll()
+        treeSprites.removeAll()
+        animator.reset()
         let map = battle.map
+        let terrain = TerrainPainter.makeTerrain(map: map, tileWidth: tileW, tileHeight: tileH)
+        terrainNode.addChild(terrain.node)
+        for massif in MountainRange.massifs(on: map) where !MountainRange.coversTrail(map: map, massif: massif) {
+            let name = massif.peak ? "mountain_massif_peak" : "mountain_massif_ridge"
+            let mountain = SKSpriteNode(texture: art.texture(name))
+            mountain.anchorPoint = art.anchor(name)
+            let width = tileW * massif.widthTiles
+            mountain.size = CGSize(width: width, height: width * aspect(name))
+            mountain.position = IsoLayout.gridToIso(x: massif.x, y: massif.y, tileWidth: tileW, tileHeight: tileH)
+            mountain.zPosition = IsoLayout.depth(x: massif.x, y: massif.y, layer: 0.18)
+            mountain.name = "worldProp"
+            propNode.addChild(mountain)
+        }
         for y in 0..<map.size {
             for x in 0..<map.size {
                 let point = GridPoint(x, y)
-                let sprite = SKSpriteNode(texture: terrainTexture(map: map, at: point))
-                let overlap = IsoLayout.diamondSize(tileWidth: tileW, tileHeight: tileH)
-                sprite.size = CGSize(width: overlap.width * 1.16, height: overlap.height * 1.16)
-                sprite.position = IsoLayout.tileCenter(point, tileWidth: tileW, tileHeight: tileH)
-                sprite.color = UIColor(red: 1.0, green: 0.96, blue: 0.82, alpha: 1)
-                sprite.colorBlendFactor = 0.08
-                terrainNode.addChild(sprite)
-                if map.terrain(at: point) == .water {
-                    waterSprites.append(sprite)
-                    let mask = landMask(map: map, at: point)
-                    if mask != 0 {
-                        let shore = SKSpriteNode(texture: art.texture("shore_\(mask)"))
-                        shore.size = sprite.size
-                        shore.position = sprite.position
-                        shore.zPosition = 0.3
-                        terrainNode.addChild(shore)
-                    }
-                }
-                if map.terrain(at: point) == .mountains {
-                    addRock(name: "prop_mountain", at: point, position: sprite.position)
-                } else if map.terrain(at: point) == .mountainTrail {
-                    addRock(name: "rock_\(abs(x + y) % 4)", at: point, position: sprite.position)
-                } else if map.terrain(at: point) == .stone {
-                    addRock(name: "prop_stone", at: point, position: sprite.position)
+                let position = IsoLayout.tileCenter(point, tileWidth: tileW, tileHeight: tileH)
+                if map.terrain(at: point) == .stone {
+                    addRock(name: "prop_stone", at: point, position: position)
                 } else if map.terrain(at: point) == .gold {
-                    addRock(name: "prop_gold", at: point, position: sprite.position)
+                    addRock(name: "prop_gold", at: point, position: position)
                 } else if map.terrain(at: point) == .iron {
-                    addRock(name: "prop_iron", at: point, position: sprite.position)
+                    addRock(name: "prop_iron", at: point, position: position)
                 } else if map.terrain(at: point) == .coal {
-                    addRock(name: "prop_coal", at: point, position: sprite.position)
+                    addRock(name: "prop_coal", at: point, position: position)
                 }
             }
         }
         for tree in map.treeEntities {
-            let name = tree.stage == .stump ? "tree_stump" : "tree_\(tree.species.rawValue)_\(tree.id % 4)"
+            let name: String
+            if tree.stage == .stump {
+                name = "tree_stump"
+            } else if tree.species == .oak {
+                name = "tree_oak_lush"
+            } else if tree.species == .spruce {
+                name = "tree_spruce_slender"
+            } else {
+                name = tree.id % 2 == 0 ? "tree_pine_tall" : "tree_pine_mossy"
+            }
             let sprite = SKSpriteNode(texture: art.texture(name))
             sprite.anchorPoint = art.anchor(name)
-            sprite.size = CGSize(width: tileW * 1.05, height: tileW * 1.05 * aspect(name))
+            sprite.size = CGSize(width: tileW * 1.35, height: tileW * 1.35 * aspect(name))
             sprite.position = IsoLayout.gridToIso(x: CGFloat(tree.x), y: CGFloat(tree.y), tileWidth: tileW, tileHeight: tileH)
             sprite.zPosition = IsoLayout.depth(x: CGFloat(tree.x), y: CGFloat(tree.y), layer: 0.3)
             sprite.name = "worldProp"
             propNode.addChild(sprite)
+            treeSprites[tree.id] = sprite
         }
         for y in battle.deployZoneMinY..<map.size {
             for x in 0..<map.size where map.terrain(at: GridPoint(x, y)) != .water {
@@ -238,58 +244,67 @@ final class BattleScene: SKScene {
             }
         }
 
-        propNode.children.filter { $0.name == "battleUnit" }.forEach { $0.removeFromParent() }
-        let frame = Int(time * 7) % 4
+        fxNode.children.filter { $0.name == "battleFX" }.forEach { $0.removeFromParent() }
+        var seen = Set<Int>()
+        unitGround.removeAll(keepingCapacity: true)
         for unit in battle.units where unit.hp > 0 {
+            seen.insert(unit.id)
             let suffix = unit.isAttacker ? "" : "_enemy"
-            let name = "unit_\(unit.kind.rawValue)\(suffix)_\(frame)"
-            let sprite = SKSpriteNode(texture: art.texture(name))
+            let gx = CGFloat(unit.x) + 0.5
+            let gy = CGFloat(unit.y) + 0.5
+            unitGround.append((gx, gy))
+            let sprite = unitSprites[unit.id] ?? makeBattleUnitSprite(id: unit.id)
+            let iso = IsoLayout.gridToIso(x: gx, y: gy, tileWidth: tileW, tileHeight: tileH)
+            let walking = unit.destX != nil || unit.destY != nil
+            let agent = VisualAgent(
+                id: unit.id,
+                x: unit.x,
+                y: unit.y,
+                kind: .soldier,
+                selected: unit.selected,
+                facing: unit.facing,
+                moving: walking,
+                action: walking ? .walk : .idle
+            )
+            let frame = animator.apply(
+                sprite: sprite,
+                id: unit.id,
+                target: iso,
+                gridX: gx,
+                gridY: gy,
+                time: time,
+                agent: agent,
+                tileHeight: tileH
+            )
+            let name = animator.isWalking(unit.id)
+                ? "unit_\(unit.kind.rawValue)\(suffix)_walk_\(frame)"
+                : "unit_\(unit.kind.rawValue)\(suffix)_base"
+            sprite.texture = art.texture(name)
             sprite.anchorPoint = art.anchor(name)
-            sprite.size = CGSize(width: 30, height: 38)
-            let iso = IsoLayout.gridToIso(x: CGFloat(unit.x), y: CGFloat(unit.y), tileWidth: tileW, tileHeight: tileH)
-            let bob = CGFloat(sin(time * 10 + Double(unit.id))) * 1.8
-            sprite.position = CGPoint(x: iso.x, y: iso.y + bob)
-            sprite.zPosition = IsoLayout.depth(x: CGFloat(unit.x), y: CGFloat(unit.y), layer: 0.55)
-            sprite.name = "battleUnit"
-            sprite.xScale = cos(unit.facing) >= 0 ? 1 : -1
-            if sprite.childNode(withName: "shadow") == nil {
-                let shadow = SKSpriteNode(texture: art.texture("drop_shadow"))
-                shadow.size = CGSize(width: 22, height: 9)
-                shadow.position = CGPoint(x: 4, y: -8)
-                shadow.zPosition = -1
-                shadow.name = "shadow"
-                sprite.addChild(shadow)
-            }
+            sprite.size = CGSize(width: 44, height: 44 * aspect(name))
             if unit.kind != .archer, unit.attackCooldown > 0.55 {
                 sprite.zRotation = 0.18
                 sprite.position.x += 4
             }
-            if unit.selected {
-                let ring = SKSpriteNode(texture: art.texture("iso_select_ring"))
-                ring.size = IsoLayout.diamondSize(tileWidth: tileW, tileHeight: tileH)
-                ring.zPosition = -1
-                sprite.addChild(ring)
-            }
-            propNode.addChild(sprite)
 
             if unit.kind == .archer, unit.attackCooldown > 0.45, let targetID = unit.targetUnitID,
                let target = battle.units.first(where: { $0.id == targetID }) {
                 let arrow = SKSpriteNode(texture: art.texture("fx_arrow"))
                 arrow.size = CGSize(width: 16, height: 5)
                 let t = CGFloat(min(1, max(0, (0.8 - unit.attackCooldown) / 0.35)))
-                let dest = IsoLayout.gridToIso(x: CGFloat(target.x), y: CGFloat(target.y), tileWidth: tileW, tileHeight: tileH)
+                let dest = IsoLayout.gridToIso(x: CGFloat(target.x) + 0.5, y: CGFloat(target.y) + 0.5, tileWidth: tileW, tileHeight: tileH)
                 arrow.position = CGPoint(x: iso.x + (dest.x - iso.x) * t, y: iso.y + 10 + (dest.y - iso.y) * t)
                 arrow.zRotation = atan2(dest.y - iso.y, dest.x - iso.x)
                 arrow.zPosition = sprite.zPosition + 0.2
-                arrow.name = "battleUnit"
-                propNode.addChild(arrow)
+                arrow.name = "battleFX"
+                fxNode.addChild(arrow)
             }
             if unit.attackCooldown > 0.7 {
                 let spark = SKSpriteNode(texture: art.texture("fx_spark"))
                 spark.size = CGSize(width: 14, height: 14)
                 spark.position = CGPoint(x: sprite.position.x + 6, y: sprite.position.y + 12)
                 spark.zPosition = sprite.zPosition + 0.3
-                spark.name = "battleUnit"
+                spark.name = "battleFX"
                 if unit.lastAmbush || unit.lastAspect != .front {
                     spark.color = unit.lastAmbush || unit.lastAspect == .rear ? MedievalPalette.crimson : MedievalPalette.gold
                     spark.colorBlendFactor = 0.7
@@ -300,61 +315,54 @@ final class BattleScene: SKScene {
                     label.fontColor = MedievalPalette.gold
                     label.position = CGPoint(x: sprite.position.x, y: sprite.position.y + 22)
                     label.zPosition = sprite.zPosition + 0.4
-                    label.name = "battleUnit"
-                    propNode.addChild(label)
+                    label.name = "battleFX"
+                    fxNode.addChild(label)
                 }
-                propNode.addChild(spark)
+                fxNode.addChild(spark)
             }
+        }
+        animator.forgetMissing(seen)
+        for (id, sprite) in unitSprites where !seen.contains(id) {
+            sprite.removeFromParent()
+            unitSprites.removeValue(forKey: id)
         }
     }
 
-    private func animateWater(time: TimeInterval) {
-        let frame = Int(time * 3) % 4
-        guard frame != lastWaterFrame else { return }
-        lastWaterFrame = frame
-        let texture = art.texture("water_\(frame)")
-        for sprite in waterSprites {
-            sprite.texture = texture
+    private func makeBattleUnitSprite(id: Int) -> SKSpriteNode {
+        let sprite = SKSpriteNode()
+        sprite.name = "battleUnit"
+        propNode.addChild(sprite)
+        unitSprites[id] = sprite
+        return sprite
+    }
+
+    private func fadeCanopiesForUnits() {
+        guard let battle = sessionProvider?()?.engine.battle else { return }
+        for (id, tree) in treeSprites {
+            guard let entity = battle.map.treeEntities.first(where: { $0.id == id }),
+                  entity.stage == .mature || entity.stage == .growing else {
+                tree.alpha = 1
+                continue
+            }
+            let treeDepth = CGFloat(entity.x + entity.y)
+            let covered = unitGround.contains { unit in
+                let near = hypot(unit.x - CGFloat(entity.x), unit.y - CGFloat(entity.y)) < 1.15
+                let behind = (unit.x + unit.y) < treeDepth - 0.05
+                return near && behind
+            }
+            let target: CGFloat = covered ? 0.46 : 1
+            tree.alpha += (target - tree.alpha) * 0.28
         }
     }
 
     private func addRock(name: String, at point: GridPoint, position: CGPoint) {
         let rock = SKSpriteNode(texture: art.texture(name))
         rock.anchorPoint = art.anchor(name)
-        rock.size = CGSize(width: tileW * 1.3, height: tileW * 1.3 * aspect(name))
+        rock.size = CGSize(width: tileW * 1.15, height: tileW * 1.15 * aspect(name))
         rock.position = position
         rock.zPosition = IsoLayout.depth(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5, layer: 0.25)
         rock.name = "worldProp"
         propNode.addChild(rock)
-    }
-
-    private func terrainTexture(map: GameMap, at point: GridPoint) -> SKTexture {
-        let h = abs(point.x &* 73856093 ^ point.y &* 19349663)
-        switch map.terrain(at: point) {
-        case .plains, .forest: return art.texture("grass_0")
-        case .mountains: return art.texture("mountain_\(h % 16)")
-        case .mountainTrail: return art.texture("trail_\(h % 3)")
-        case .water: return art.texture("water_0")
-        case .stone: return art.texture("stone_\(h % 3)")
-        case .coal: return art.texture("coal_\(h % 3)")
-        case .iron: return art.texture("iron_\(h % 3)")
-        case .gold: return art.texture("gold_\(h % 3)")
-        }
-    }
-
-    private func landMask(map: GameMap, at point: GridPoint) -> Int {
-        mask(map: map, at: point) { $0 != .water }
-    }
-
-    private func mask(map: GameMap, at point: GridPoint, matches: (Terrain) -> Bool) -> Int {
-        var value = 0
-        let dirs = [GridPoint(point.x, point.y + 1), GridPoint(point.x + 1, point.y), GridPoint(point.x, point.y - 1), GridPoint(point.x - 1, point.y)]
-        for (bit, neighbor) in dirs.enumerated() {
-            if !map.inBounds(neighbor) || matches(map.terrain(at: neighbor)) {
-                value |= 1 << bit
-            }
-        }
-        return value
     }
 
     private func aspect(_ name: String) -> CGFloat {

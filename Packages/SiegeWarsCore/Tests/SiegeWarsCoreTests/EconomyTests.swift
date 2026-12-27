@@ -9,16 +9,45 @@ final class EconomyTests: XCTestCase {
     }
 
     func firstPlainsOrigin(engine: GameEngine, kind: BuildingKind, rotation: Int = 0) -> GridPoint {
+        let mask = engine.state.carrierBlockedMask()
+        let castle = carrierStart(engine: engine, mask: mask)
+        var best: GridPoint?
+        var bestDistance = Int.max
         for y in 0..<90 {
             for x in 0..<90 {
                 let origin = GridPoint(x, y)
-                if Placement.validate(kind: kind, origin: origin, rotation: rotation, state: engine.state) == nil {
-                    return origin
+                guard Placement.validate(kind: kind, origin: origin, rotation: rotation, state: engine.state) == nil else { continue }
+                let size = Catalog.definition(for: kind).footprint.rotated(rotation)
+                let center = GridPoint(origin.x + size.width / 2, origin.y + size.height / 2)
+                guard Pathfinding.findPath(from: castle, to: center, map: engine.state.map, blockedMask: mask, allowGoalBlocked: true) != nil else { continue }
+                let distance = castle.manhattan(to: origin)
+                if distance < bestDistance {
+                    bestDistance = distance
+                    best = origin
                 }
             }
         }
+        if let best { return best }
         XCTFail("No valid origin for \(kind)")
         return GridPoint(0, 0)
+    }
+
+    func carrierStart(engine: GameEngine, mask: [Bool]) -> GridPoint {
+        let castle = engine.state.castle?.center ?? GridPoint(50, 50)
+        if engine.state.map.inBounds(castle), !mask[engine.state.map.index(castle)] {
+            return castle
+        }
+        for radius in 1...12 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(castle.x + dx, castle.y + dy)
+                    if engine.state.map.inBounds(point), !mask[engine.state.map.index(point)] {
+                        return point
+                    }
+                }
+            }
+        }
+        return castle
     }
 
     func finishConstruction(_ engine: GameEngine, kind: BuildingKind) {

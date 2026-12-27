@@ -15,23 +15,26 @@ final class MedievalArtCache {
     func preload() {
         loadAnchorsIfNeeded()
         let names = [
-            "grass_0", "water_0", "mountain_0", "tree_pine_0", "bld_castle_r0",
-            "unit_carrier_0", "fx_vignette", "ui_panel"
+            "terrain_meadow", "terrain_water", "terrain_dirt_sand",
+            "tree_pine_tall", "mountain_massif_peak", "bld_castle_r0",
+            "unit_scout_walk_0", "fx_vignette", "ui_panel"
         ]
         names.forEach { _ = texture($0) }
     }
 
     func anchor(_ name: String) -> CGPoint {
         loadAnchorsIfNeeded()
-        return anchors[name] ?? CGPoint(x: 0.5, y: 0.18)
+        let resolved = resolveName(name)
+        return anchors[resolved] ?? anchors[name] ?? CGPoint(x: 0.5, y: 0.18)
     }
 
     func texture(_ name: String) -> SKTexture {
         if let cached = textures[name] {
             return cached
         }
+        let resolved = resolveName(name)
         let texture: SKTexture
-        if let image = loadImage(named: name) {
+        if let image = loadImage(named: resolved) ?? loadImage(named: name) {
             texture = SKTexture(image: image)
         } else {
             texture = SKTexture(image: fallbackImage())
@@ -41,12 +44,40 @@ final class MedievalArtCache {
         return texture
     }
 
+    /// Maps legacy `unit_scout_0` / `tree_oak_0` names onto the painterly pack.
+    func resolveName(_ name: String) -> String {
+        if name.hasPrefix("tree_oak"), name != "tree_oak_lush" { return "tree_oak_lush" }
+        if name.hasPrefix("tree_spruce"), name != "tree_spruce_slender" { return "tree_spruce_slender" }
+        if name.hasPrefix("tree_pine"), name != "tree_pine_tall", name != "tree_pine_mossy" { return "tree_pine_tall" }
+        if let walk = legacyWalkAlias(name), loadImage(named: walk) != nil {
+            return walk
+        }
+        if loadImage(named: name) != nil {
+            return name
+        }
+        if name.hasSuffix("_base") {
+            let prefix = String(name.dropLast(5))
+            if loadImage(named: "\(prefix)_walk_0") != nil {
+                return "\(prefix)_walk_0"
+            }
+        }
+        return name
+    }
+
+    private func legacyWalkAlias(_ name: String) -> String? {
+        guard let underscore = name.lastIndex(of: "_") else { return nil }
+        let suffix = name[name.index(after: underscore)...]
+        guard suffix.count == 1, let frame = Int(suffix), (0...3).contains(frame) else { return nil }
+        let prefix = String(name[..<underscore])
+        return "\(prefix)_walk_\(frame)"
+    }
+
     func textures(prefix: String, count: Int) -> [SKTexture] {
         (0..<count).map { texture("\(prefix)_\($0)") }
     }
 
     func uiImage(_ name: String) -> UIImage {
-        loadImage(named: name) ?? fallbackImage()
+        loadImage(named: resolveName(name)) ?? loadImage(named: name) ?? fallbackImage()
     }
 
     private func loadImage(named name: String) -> UIImage? {
