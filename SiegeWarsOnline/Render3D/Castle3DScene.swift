@@ -24,6 +24,9 @@ final class Castle3DScene: Scene3DWorld {
     private var unitClips: [Int: String] = [:]
     private var pendingFocus: (x: Double, z: Double)?
     private var centeredOnCastle = false
+    private var heightfield: Heightfield3D.Field?
+    private var heightfieldSeed: UInt64?
+    private var cullTile = GridPoint(50, 50)
 
     var locksOneFingerPan: Bool {
         guard let session = sessionProvider?() else { return false }
@@ -99,13 +102,23 @@ final class Castle3DScene: Scene3DWorld {
 
     func cameraLookAtY(focusX: Double, focusZ: Double) -> Double {
         guard let session = sessionProvider?() else {
-            return Heightfield3D.waterLevel + Camera3DMath.lookAtLift
+            return Heightfield3D.waterLevel
         }
-        return Heightfield3D.height(
-            map: session.state.map,
+        let field = cachedField(for: session.state.map)
+        return field.height(
             gridX: Heightfield3D.gridX(worldX: focusX),
             gridY: Heightfield3D.gridY(worldZ: focusZ)
         )
+    }
+
+    private func cachedField(for map: GameMap) -> Heightfield3D.Field {
+        if let heightfield, heightfieldSeed == map.seed, heightfield.mapSize == map.size {
+            return heightfield
+        }
+        let field = Heightfield3D.Field(map: map)
+        heightfield = field
+        heightfieldSeed = map.seed
+        return field
     }
 
     private func recenterOnVillageIfNeeded(_ session: GameSession) {
@@ -122,12 +135,13 @@ final class Castle3DScene: Scene3DWorld {
         session.cameraCenterTile = castle.center
     }
 
-    func updateCameraCenter(_ pose: Camera3DMath.Pose, session: GameSession) {
+    func updateCameraCenter(_ pose: Camera3DMath.Pose, session: GameSession, gesturing: Bool) {
         let tile = Heightfield3D.tile(containingWorldX: pose.focusX, z: pose.focusZ, mapSize: session.state.map.size)
-        if tile != session.cameraCenterTile {
+        cullTile = tile
+        if !gesturing, tile != session.cameraCenterTile {
             session.cameraCenterTile = tile
         }
-        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)))
+        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance)
     }
 
     func handleTap(at viewPoint: CGPoint, in view: SCNView) {
@@ -148,9 +162,9 @@ final class Castle3DScene: Scene3DWorld {
         _ = ended
     }
 
-    func syncCamera(_ pose: Camera3DMath.Pose) {
+    func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool) {
         guard let session = sessionProvider?() else { return }
-        updateCameraCenter(pose, session: session)
+        updateCameraCenter(pose, session: session, gesturing: gesturing)
     }
 
     private func rebuildWorldIfNeeded(_ session: GameSession) {
@@ -700,7 +714,7 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     private func cullAndPause(_ session: GameSession) {
-        let focus = session.cameraCenterTile
+        let focus = cullTile
         natureRoot.enumerateChildNodes { node, _ in
             guard node.name?.hasPrefix("foliage-") == true else { return }
             let dx = abs(Int(node.position.x / Float(Heightfield3D.metersPerTile)) / Heightfield3D.chunkTiles - focus.x / Heightfield3D.chunkTiles)

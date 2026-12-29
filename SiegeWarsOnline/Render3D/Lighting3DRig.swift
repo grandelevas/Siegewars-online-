@@ -28,10 +28,10 @@ final class Lighting3DRig {
         sun.shadowSampleCount = 8
         sun.shadowRadius = 3.2
         sun.shadowColor = UIColor(white: 0, alpha: 0.48)
-        sun.orthographicScale = 48
+        sun.orthographicScale = 96
         sun.automaticallyAdjustsShadowProjection = false
         sun.zNear = 1
-        sun.zFar = 220
+        sun.zFar = 420
         sunNode.light = sun
         sunNode.eulerAngles = SCNVector3(-0.72, 0.78, 0)
         scene.rootNode.addChildNode(sunNode)
@@ -55,12 +55,14 @@ final class Lighting3DRig {
         camera.fieldOfView = CGFloat(Camera3DMath.fieldOfViewDegrees)
         camera.wantsHDR = true
         camera.wantsExposureAdaptation = false
-        camera.exposureOffset = 0.15
-        camera.bloomIntensity = 0.28
-        camera.bloomThreshold = 0.82
-        camera.bloomBlurRadius = 6
-        camera.vignettingIntensity = 0.18
-        camera.vignettingPower = 0.7
+        camera.exposureOffset = 0.22
+        camera.bloomIntensity = 0.16
+        camera.bloomThreshold = 0.9
+        camera.bloomBlurRadius = 4
+        camera.vignettingIntensity = 0.08
+        camera.vignettingPower = 0.55
+        camera.contrast = 0.12
+        camera.saturation = 1.12
         camera.zNear = CGFloat(Camera3DMath.cameraZNear)
         camera.zFar = CGFloat(Camera3DMath.cameraZFar)
         camera.screenSpaceAmbientOcclusionIntensity = 0
@@ -69,8 +71,13 @@ final class Lighting3DRig {
         scene.rootNode.addChildNode(cameraNode)
     }
 
-    func follow(focus: SCNVector3) {
+    func follow(focus: SCNVector3, distance: Double = Camera3DMath.defaultDistance) {
+        let safeDistance = Camera3DMath.clampDistance(distance)
         sunNode.position = SCNVector3(focus.x + 28, focus.y + 46, focus.z + 18)
-        sunNode.look(at: focus)
+        sunNode.eulerAngles = SCNVector3(-0.72, 0.78, 0)
+        if let sun = sunNode.light {
+            sun.orthographicScale = CGFloat(max(96, safeDistance * 0.72))
+            sun.zFar = CGFloat(max(420, safeDistance * 2.1))
+        }
     }
 }

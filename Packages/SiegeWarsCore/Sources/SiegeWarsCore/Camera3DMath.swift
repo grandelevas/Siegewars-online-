@@ -3,23 +3,29 @@ import Foundation
 /// Orbit-camera helpers for the SceneKit map. Outputs stay finite so a bad
 /// pinch or pan cannot NaN the 3D view.
 public enum Camera3DMath {
-    public static let fieldOfViewDegrees: Double = 35
-    public static let defaultDistance: Double = 28
-    public static let minDistance: Double = 8
-    public static let maxDistance: Double = 210
-    public static let defaultPitchDegrees: Double = 45
-    public static let minPitchDegrees: Double = 38
+    public static let fieldOfViewDegrees: Double = 38
+    /// Strategic overview: village plus surrounding fields, Wild Rift readable
+    /// but pulled back for RTS planning.
+    public static let defaultDistance: Double = 92
+    public static let minDistance: Double = 22
+    public static let maxDistance: Double = 340
+    public static let defaultPitchDegrees: Double = 52
+    public static let minPitchDegrees: Double = 42
     public static let maxPitchDegrees: Double = 68
     public static let defaultYaw: Double = 0.55
-    public static let cameraZNear: Double = 0.5
-    public static let cameraZFar: Double = 1200
+    public static let cameraZNear: Double = 0.8
+    public static let cameraZFar: Double = 2200
     /// Fog must start beyond the farthest orbit so it can never paint the
     /// whole viewport as sky-colored haze.
-    public static let fogStartDistance: Double = 260
-    public static let fogEndDistance: Double = 720
+    public static let fogStartDistance: Double = 520
+    public static let fogEndDistance: Double = 1400
     public static let terrainTextureSize: Int = 2048
     public static let terrainTextureBudgetBytes: Int = 24 * 1024 * 1024
     public static let lookAtLift: Double = 1.2
+    public static let minLookAtY: Double = -6
+    public static let maxLookAtY: Double = 32
+    public static let maxInertiaSpeed: Double = 2400
+    public static let followLerp: Double = 0.18
 
     public static var terrainTextureBytes: Int {
         terrainTextureSize * terrainTextureSize * 4
@@ -60,6 +66,19 @@ public enum Camera3DMath {
             self.x = x
             self.y = y
             self.z = z
+        }
+    }
+
+    /// SceneKit camera euler: pitch around X (negative looks down), yaw around Y.
+    public struct Euler: Equatable, Sendable {
+        public var pitch: Double
+        public var yaw: Double
+        public var roll: Double
+
+        public init(pitch: Double, yaw: Double, roll: Double) {
+            self.pitch = pitch
+            self.yaw = yaw
+            self.roll = roll
         }
     }
 
@@ -110,6 +129,14 @@ public enum Camera3DMath {
             yaw: finite(pose.yaw),
             pitchDegrees: clampPitch(pose.pitchDegrees)
         )
+    }
+
+    public static func poseIsFinite(_ pose: Pose) -> Bool {
+        pose.focusX.isFinite
+            && pose.focusZ.isFinite
+            && pose.distance.isFinite
+            && pose.yaw.isFinite
+            && pose.pitchDegrees.isFinite
     }
 
     public static func startingPose(focusX: Double, focusZ: Double) -> Pose {
@@ -176,6 +203,54 @@ public enum Camera3DMath {
         return next
     }
 
+    public static func clampInertia(x: Double, y: Double) -> (x: Double, y: Double) {
+        let sx = finite(x)
+        let sy = finite(y)
+        let speed = hypot(sx, sy)
+        guard speed.isFinite, speed > 0 else { return (0, 0) }
+        if speed <= maxInertiaSpeed { return (sx, sy) }
+        let scale = maxInertiaSpeed / speed
+        return (sx * scale, sy * scale)
+    }
+
+    /// Lift and clamp a terrain sample so look-at Y stays finite while panning
+    /// across water, plains, and peaks.
+    public static func safeLookAtY(_ height: Double) -> Double {
+        let sampled = finite(height, fallback: Heightfield3D.waterLevel)
+        let clamped = min(maxLookAtY, max(minLookAtY, sampled))
+        return clamped + lookAtLift
+    }
+
+    public static func lerpLookAtY(current: Double, target: Double, alpha: Double = followLerp) -> Double {
+        let from = finite(current, fallback: target)
+        let to = finite(target, fallback: from)
+        let t = min(1, max(0, finite(alpha, fallback: followLerp)))
+        return from + (to - from) * t
+    }
+
+    /// Stable camera orientation that never depends on SceneKit `look(at:)`.
+    /// Yaw 0 looks toward −Z; pitch is stored as a downward tilt.
+    public static func cameraEuler(pose: Pose) -> Euler {
+        Euler(
+            pitch: -clampPitch(pose.pitchDegrees) * .pi / 180,
+            yaw: finite(pose.yaw),
+            roll: 0
+        )
+    }
+
+    public static func followFocus(
+        currentX: Double,
+        currentZ: Double,
+        targetX: Double,
+        targetZ: Double,
+        alpha: Double = followLerp
+    ) -> (x: Double, z: Double) {
+        let t = min(1, max(0, finite(alpha, fallback: followLerp)))
+        let x = finite(currentX) + (finite(targetX, fallback: currentX) - finite(currentX)) * t
+        let z = finite(currentZ) + (finite(targetZ, fallback: currentZ) - finite(currentZ)) * t
+        return (x, z)
+    }
+
     /// World-space camera position for an orbit pose. Matches SceneKit
     /// `applyCamera`: yaw 0 sits on +Z and the camera looks toward −Z.
     public static func cameraWorldPosition(pose: Pose, focusY: Double) -> WorldPoint {
@@ -217,6 +292,29 @@ public enum Camera3DMath {
             x: finite(position.x) + finite(forward.x) * t,
             y: plane,
             z: finite(position.z) + finite(forward.z) * t
+        )
+    }
+
+    /// Camera-relative stick: +Y is up the screen (into the map along look).
+    public static func stickWorldDelta(
+        stickX: Double,
+        stickY: Double,
+        yaw: Double,
+        speed: Double,
+        dt: Double
+    ) -> GroundVector {
+        let x = min(1, max(-1, finite(stickX)))
+        let y = min(1, max(-1, finite(stickY)))
+        let mag = min(1, hypot(x, y))
+        guard mag > 0.04 else { return GroundVector(x: 0, z: 0) }
+        let nx = x / max(hypot(x, y), 1e-9)
+        let ny = y / max(hypot(x, y), 1e-9)
+        let right = groundRight(yaw: yaw)
+        let forward = groundForward(yaw: yaw)
+        let step = max(0, finite(speed)) * max(0, finite(dt)) * mag
+        return GroundVector(
+            x: (nx * right.x + ny * forward.x) * step,
+            z: (nx * right.z + ny * forward.z) * step
         )
     }
 }

@@ -22,6 +22,8 @@ final class Battle3DScene: Scene3DWorld {
     private var dragStartWorld: SCNVector3?
     private var pendingFocus: (x: Double, z: Double)?
     private var didCenter = false
+    private var heightfield: Heightfield3D.Field?
+    private var heightfieldSeed: UInt64?
 
     var locksOneFingerPan: Bool { true }
 
@@ -56,8 +58,9 @@ final class Battle3DScene: Scene3DWorld {
         _ = viewSize
     }
 
-    func syncCamera(_ pose: Camera3DMath.Pose) {
-        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)))
+    func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool) {
+        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance)
+        _ = gesturing
     }
 
     func preferredFocus() -> (x: Double, z: Double) {
@@ -83,13 +86,16 @@ final class Battle3DScene: Scene3DWorld {
 
     func cameraLookAtY(focusX: Double, focusZ: Double) -> Double {
         guard let battle = sessionProvider?()?.engine.battle else {
-            return Heightfield3D.waterLevel + Camera3DMath.lookAtLift
+            return Heightfield3D.waterLevel
         }
-        return Heightfield3D.height(
-            map: battle.map,
+        if heightfield == nil || heightfieldSeed != battle.map.seed {
+            heightfield = Heightfield3D.Field(map: battle.map)
+            heightfieldSeed = battle.map.seed
+        }
+        return heightfield?.height(
             gridX: Heightfield3D.gridX(worldX: focusX),
             gridY: Heightfield3D.gridY(worldZ: focusZ)
-        )
+        ) ?? Heightfield3D.waterLevel
     }
 
     func handleTap(at viewPoint: CGPoint, in view: SCNView) {

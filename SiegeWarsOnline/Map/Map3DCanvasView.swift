@@ -17,9 +17,7 @@ struct Map3DCanvasView: UIViewRepresentable {
 
     func updateUIView(_ uiView: SCNView, context: Context) {
         context.coordinator.world?.attach(sessionProvider: { [weak session] in session })
-        if let camera = context.coordinator.world?.scnScene.rootNode.childNode(withName: "camera3D", recursively: true) {
-            uiView.pointOfView = camera
-        }
+        context.coordinator.runtime?.pinCamera()
     }
 
     func makeCoordinator() -> Coordinator {

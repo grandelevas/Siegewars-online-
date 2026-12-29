@@ -128,14 +128,33 @@
 - Odrzucenie konkretnego meczu nie zmienia kolejności stron.
 - Przeciwnik ma być online i nie może aktualnie walczyć. Wstępnie ma minąć co najmniej pięć minut od jego walki, dokładna zasada do doprecyzowania.
 
+## Kamera i kierunek wizualny
+
+- Gra łączy czytelną, stylizowaną grafikę 3D w duchu League of Legends: Wild Rift z widokiem strategicznym RTS.
+- Kamera startuje dalej niż w MOBA, żeby gracz widział wioskę i okolicę bez mikroprecyzji.
+- Przybliżenie i oddalenie, przesuwanie oraz obrót kamery w poziomie muszą być płynne i bezpieczne.
+- Maksymalne oddalenie pokazuje szeroki, czytelny fragment mapy. Mgła i płaszczyzny odcinania są ustawione tak, żeby teren nie znikał przy pełnym oddaleniu.
+- Sylwetki budynków i jednostek mają być ostre, a światło i kontrast czytelne na iPhonie w poziomie.
+
 ## Zwiad
 
 - Zwiad jest osobną fazą przed atakiem.
+- Mapa zwiadu jest mapą przeciwnika: zamek, mury, wieże, budynki i patrole, a nie stała arena MOBA.
+- Gracz steruje zwiadowcą bezpośrednio, jak w League of Legends: Wild Rift.
+- Lewy wirtualny joystick daje płynny ruch 360°. Kamera 3D płynnie podąża za zwiadowcą.
+- Po prawej są okrągłe przyciski akcji pod kciuk w poziomie: Skradanie / ukrycie w lesie, Sprint, Zwiad / oznaczenie oraz Powrót z raportem.
+- Nieodkryty teren mapy przeciwnika zaczyna w czystej mgle wojny. Ruch zwiadowcy odsłania teren w czasie rzeczywistym.
+- Aktualny zasięg widzenia pokazuje żywe patrole i jednostki wroga. Wcześniej odkryty teren zostaje widoczny jako przygaszony, już zbadany obszar.
 - Zwiadowcy atakującego mogą przeniknąć do zamku. Po powrocie albo przekazaniu raportu ujawniają to, co zobaczyli.
 - Obrońca obserwuje miasto i porusza tylko strażnikami.
 - Złapani zwiadowcy tracą raport, a obrońca zdobywa częściowe informacje o atakującym.
 - Umiejętności zwiadowców kupuje się za SP. Przykładowe umiejętności to gołąb albo kruk dający od razu mniejszą, częściową informację o mapie, przebranie, dodatkowe sterowanie i podwójny strażnik.
 - Częściowy raport atakującego i informacje obrońcy mogą wystąpić jednocześnie.
+
+## Tryb RTS
+
+- Poza zwiadem zostaje budowa bazy, układ budynków, HUD zasobów / transportu / wojska oraz strategia armii.
+- Zwiad i tryb RTS przełączają się czysto: baza zostaje na mapie gracza, a zwiad otwiera mapę przeciwnika.
 
 ## Bitwa
 

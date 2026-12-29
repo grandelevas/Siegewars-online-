@@ -8,7 +8,7 @@ Grywalny prototyp natywnej gry iOS: gospodarka zamku, mapa 100×100, transport t
 - Katalog budynków z GDD, obrót o 90°, place budowy, ulepszenia, anulowanie i wyburzanie.
 - 23 towary, osły, łańcuchy produkcji, magazyny, populacja, żywność i głód.
 - Tragarze z wyszukiwaniem ścieżki A*, zapis JSON i nadrabianie offline.
-- Baraki, szkolenie miecznika / włócznika / łucznika, zwiad, bitwa SpriteKit, ranking (miecz + 2 wieńce).
+- Baraki, szkolenie miecznika / włócznika / łucznika, zwiad 3D z joystickiem i mgłą wojny, bitwa 3D, ranking (miecz + 2 wieńce).
 - Ukryte sterowanie prototypu w Ustawieniach: 1× / 10× / 60× oraz skok +1 h / +24 h.
 
 Logika gry jest w pakiecie `Packages/SiegeWarsCore` (Foundation only) i działa na Linuxie oraz Apple.
@@ -49,12 +49,13 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 
 ## Sterowanie
 
-- Przeciąganie przesuwa kamerę, szczypanie przybliża mapę. Dwa palce też przesuwają widok.
+- Przeciąganie przesuwa kamerę, szczypanie przybliża i oddala mapę. Dwa palce też przesuwają widok. Domyślna kamera jest odsunięta strategicznie, a pełne oddalenie pokazuje szeroki fragment mapy.
 - Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
 - **Buduj** od razu pokazuje półprzezroczysty budynek. Przeciąganie przy duchu przesuwa tylko budynek. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku.
 - **Układ** włącza edycję rozmieszczenia: można przesunąć zamek, budynki i mury za darmo, z obrotem i zatwierdzeniem.
-- Zaznacz zwiadowcę, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
+- Zaznacz zwiadowcę na własnej mapie, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
 - **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę. Edycja układu jest wtedy wstrzymana.
+- W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.
 - Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).
 - Góry mają szlaki: wojsko i zwiadowca mogą nimi iść, a zasadzka w przełęczy daje premię do pierwszego ciosu.
 - Magazyn nie ma limitu pojemności. Panel Zamku pokazuje Skarbiec / Surowce, Transport / Stajnię i Wojsko jako kafelki z ikonami.
