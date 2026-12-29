@@ -81,6 +81,17 @@ final class Battle3DScene: Scene3DWorld {
         return focus
     }
 
+    func cameraLookAtY(focusX: Double, focusZ: Double) -> Double {
+        guard let battle = sessionProvider?()?.engine.battle else {
+            return Heightfield3D.waterLevel + Camera3DMath.lookAtLift
+        }
+        return Heightfield3D.height(
+            map: battle.map,
+            gridX: Heightfield3D.gridX(worldX: focusX),
+            gridY: Heightfield3D.gridY(worldZ: focusZ)
+        )
+    }
+
     func handleTap(at viewPoint: CGPoint, in view: SCNView) {
         guard let session = sessionProvider?(), let battle = session.engine.battle else { return }
         guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) else { return }
@@ -164,13 +175,30 @@ final class Battle3DScene: Scene3DWorld {
     }
 
     private func refreshBuildings(_ battle: BattleState) {
-        let signature = battle.buildings.map { "\($0.id):\($0.hp)" }.joined(separator: "|") + " ready:\(library.isReady)"
+        let signature = battle.buildings.map { "\($0.id):\($0.hp)" }.joined(separator: "|") + " ready:\(library.isReady) rev:\(library.revision)"
         guard signature != buildingSignature else { return }
         buildingSignature = signature
         buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
-        guard library.isReady else { return }
         for building in battle.buildings where building.hp > 0 {
-            guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else { continue }
+            guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else {
+                library.requestLoad("buildings/\(building.kind.rawValue)")
+                let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
+                let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
+                let size = GridSize(width, height)
+                let box = SCNBox(
+                    width: CGFloat(max(size.width, 1)) * CGFloat(Heightfield3D.metersPerTile) * 0.72,
+                    height: building.kind == .castle ? 6.4 : 3.2,
+                    length: CGFloat(max(size.height, 1)) * CGFloat(Heightfield3D.metersPerTile) * 0.72,
+                    chamferRadius: 0.12
+                )
+                box.firstMaterial?.diffuse.contents = UIColor(red: 0.58, green: 0.46, blue: 0.32, alpha: 1)
+                let placeholder = SCNNode(geometry: box)
+                placeholder.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                placeholder.position.y += building.kind == .castle ? 3.2 : 1.6
+                placeholder.castsShadow = true
+                buildingRoot.addChildNode(placeholder)
+                continue
+            }
             let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
             let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
             let size = GridSize(width, height)

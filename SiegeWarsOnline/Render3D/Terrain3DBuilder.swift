@@ -3,38 +3,45 @@ import SiegeWarsCore
 import UIKit
 
 enum Terrain3DBuilder {
-    static let chunkTextureSize = 512
+    static let fullMapTextureSize = Camera3DMath.terrainTextureSize
+    private static let bakeQueue = DispatchQueue(label: "siegewars.terrain.bake", qos: .userInitiated)
+    private static var bakeGeneration = 0
 
     static func build(map: GameMap, buildings: [Building]) -> SCNNode {
         let root = SCNNode()
         root.name = "terrain3D"
         let dirtTiles = pathTiles(map: map, buildings: buildings)
+        let field = Heightfield3D.Field(map: map)
         let chunks = Heightfield3D.chunkCount(mapSize: map.size)
         for cy in 0..<chunks {
             for cx in 0..<chunks {
-                if let node = chunkNode(map: map, chunkX: cx, chunkY: cy, dirtTiles: dirtTiles) {
+                if let node = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy, dirtTiles: dirtTiles) {
                     root.addChildNode(node)
                 }
             }
         }
+        scheduleBake(on: root, map: map, field: field, dirtTiles: dirtTiles)
         return root
     }
 
     static func refreshPaths(on root: SCNNode, map: GameMap, buildings: [Building]) {
         let dirtTiles = pathTiles(map: map, buildings: buildings)
+        let field = Heightfield3D.Field(map: map)
         let chunks = Heightfield3D.chunkCount(mapSize: map.size)
         root.childNodes.forEach { $0.removeFromParentNode() }
         for cy in 0..<chunks {
             for cx in 0..<chunks {
-                if let node = chunkNode(map: map, chunkX: cx, chunkY: cy, dirtTiles: dirtTiles) {
+                if let node = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy, dirtTiles: dirtTiles) {
                     root.addChildNode(node)
                 }
             }
         }
+        scheduleBake(on: root, map: map, field: field, dirtTiles: dirtTiles)
     }
 
     private static func chunkNode(
         map: GameMap,
+        field: Heightfield3D.Field,
         chunkX: Int,
         chunkY: Int,
         dirtTiles: Set<GridPoint>
@@ -54,14 +61,13 @@ enum Terrain3DBuilder {
         normals.reserveCapacity(vertsX * vertsY)
         uvs.reserveCapacity(vertsX * vertsY)
 
-        let spanX = max(1, endX - startX)
-        let spanY = max(1, endY - startY)
+        let mapSize = CGFloat(max(map.size, 1))
 
         for iy in 0..<vertsY {
             for ix in 0..<vertsX {
                 let gx = startX + ix
                 let gy = startY + iy
-                var sample = Heightfield3D.cornerSample(map: map, x: gx, y: gy)
+                var sample = field.cornerSample(x: gx, y: gy)
                 if dirtTiles.contains(GridPoint(min(gx, map.size - 1), min(gy, map.size - 1)))
                     || dirtTiles.contains(GridPoint(max(gx - 1, 0), max(gy - 1, 0))) {
                     sample.dirt = max(sample.dirt, 0.78)
@@ -73,8 +79,8 @@ enum Terrain3DBuilder {
                 positions.append(SCNVector3(wx, Float(sample.height), wz))
                 uvs.append(
                     CGPoint(
-                        x: CGFloat(ix) / CGFloat(spanX),
-                        y: CGFloat(iy) / CGFloat(spanY)
+                        x: CGFloat(gx) / mapSize,
+                        y: CGFloat(gy) / mapSize
                     )
                 )
                 normals.append(SCNVector3(0, 1, 0))
@@ -125,15 +131,7 @@ enum Terrain3DBuilder {
             ],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
-        let baked = bakeChunkTexture(
-            map: map,
-            startX: startX,
-            startY: startY,
-            endX: endX,
-            endY: endY,
-            dirtTiles: dirtTiles
-        )
-        geometry.materials = [terrainMaterial(diffuse: baked)]
+        geometry.materials = [terrainMaterial(diffuse: fallbackColor)]
 
         let node = SCNNode(geometry: geometry)
         node.name = "terrainChunk-\(chunkX)-\(chunkY)"
@@ -174,7 +172,9 @@ enum Terrain3DBuilder {
         }
     }
 
-    private static func terrainMaterial(diffuse: UIImage) -> SCNMaterial {
+    private static let fallbackColor = UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1)
+
+    private static func terrainMaterial(diffuse: Any) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
         material.diffuse.contents = diffuse
@@ -185,31 +185,54 @@ enum Terrain3DBuilder {
         material.roughness.contents = 0.86
         material.metalness.contents = 0.02
         material.locksAmbientWithDiffuse = true
+        material.isDoubleSided = true
         return material
     }
 
-    private static func bakeChunkTexture(
+    private static func scheduleBake(
+        on root: SCNNode,
         map: GameMap,
-        startX: Int,
-        startY: Int,
-        endX: Int,
-        endY: Int,
+        field: Heightfield3D.Field,
+        dirtTiles: Set<GridPoint>
+    ) {
+        bakeGeneration += 1
+        let generation = bakeGeneration
+        bakeQueue.async {
+            let image: UIImage = autoreleasepool {
+                bakeFullMapTexture(map: map, field: field, dirtTiles: dirtTiles)
+            }
+            DispatchQueue.main.async {
+                guard generation == bakeGeneration else { return }
+                apply(texture: image, to: root)
+            }
+        }
+    }
+
+    private static func apply(texture: UIImage, to root: SCNNode) {
+        root.enumerateChildNodes { node, _ in
+            guard node.name?.hasPrefix("terrainChunk-") == true else { return }
+            node.geometry?.firstMaterial?.diffuse.contents = texture
+        }
+    }
+
+    private static func bakeFullMapTexture(
+        map: GameMap,
+        field: Heightfield3D.Field,
         dirtTiles: Set<GridPoint>
     ) -> UIImage {
-        let size = chunkTextureSize
+        let size = fullMapTextureSize
         var pixels = [UInt8](repeating: 255, count: size * size * 4)
         let meadow = TextureRaster.cached("terrain_meadow")
         let dirt = TextureRaster.cached("terrain_dirt_sand")
-        let spanX = Double(max(1, endX - startX))
-        let spanY = Double(max(1, endY - startY))
+        let mapSize = Double(max(map.size, 1))
 
         for py in 0..<size {
             let v = (Double(py) + 0.5) / Double(size)
-            let gy = Double(startY) + v * spanY
+            let gy = v * mapSize
             for px in 0..<size {
                 let u = (Double(px) + 0.5) / Double(size)
-                let gx = Double(startX) + u * spanX
-                var sample = Heightfield3D.sample(map: map, gridX: gx, gridY: gy)
+                let gx = u * mapSize
+                var sample = field.sample(gridX: gx, gridY: gy)
                 let tile = GridPoint(
                     min(max(Int(floor(gx)), 0), max(map.size - 1, 0)),
                     min(max(Int(floor(gy)), 0), max(map.size - 1, 0))
@@ -223,7 +246,7 @@ enum Terrain3DBuilder {
                 let meadowRGB = meadow?.sample(u: gx * 0.22, v: gy * 0.22) ?? SIMD3(0.38, 0.58, 0.24)
                 let dirtRGB = dirt?.sample(u: gx * 0.28, v: gy * 0.28) ?? SIMD3(0.62, 0.48, 0.28)
                 let sandRGB = dirtRGB * SIMD3(1.08, 1.02, 0.82) + SIMD3(0.08, 0.06, 0.02)
-                let rockNoise = Float(Heightfield3D.sample(map: map, gridX: gx * 1.7, gridY: gy * 1.7).rock)
+                let rockNoise = Float(field.sample(gridX: gx * 1.7, gridY: gy * 1.7).rock)
                 let granite = SIMD3<Float>(0.40, 0.41, 0.38) + SIMD3(repeating: rockNoise * 0.08)
                 let moss = meadowRGB * SIMD3(0.55, 0.62, 0.42)
                 let rockRGB = mix(granite, moss, 0.28)
@@ -255,7 +278,7 @@ enum Terrain3DBuilder {
             }
         }
         return TextureRaster.image(pixels: pixels, size: size)
-            ?? UIImage.solid(UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1), size: size)
+            ?? UIImage.solid(fallbackColor, size: size)
     }
 
     private static func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
@@ -266,7 +289,7 @@ enum Terrain3DBuilder {
         UInt8(max(0, min(255, Int((value * 255).rounded()))))
     }
 
-    private static func pathTiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
+    static func pathTiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
         var tiles = Set<GridPoint>()
         for building in buildings {
             for tile in building.tiles {
@@ -307,13 +330,21 @@ struct TextureRaster {
     var pixels: [UInt8]
 
     private static var cache: [String: TextureRaster] = [:]
+    private static let cacheLock = NSLock()
 
     static func cached(_ name: String) -> TextureRaster? {
-        if let hit = cache[name] { return hit }
+        cacheLock.lock()
+        if let hit = cache[name] {
+            cacheLock.unlock()
+            return hit
+        }
+        cacheLock.unlock()
         guard let image = World3D.loadMedievalTexture(name), let raster = TextureRaster(image: image) else {
             return nil
         }
+        cacheLock.lock()
         cache[name] = raster
+        cacheLock.unlock()
         return raster
     }
 

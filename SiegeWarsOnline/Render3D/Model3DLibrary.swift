@@ -24,11 +24,21 @@ final class Model3DLibrary: @unchecked Sendable {
     private var oneShot: Set<String> = []
     private var loaded = false
     private var loadingTask: Task<Void, Never>?
+    private var inflight: Set<String> = []
+    private var manifestCache: Model3DManifest?
+    private var modelsRootCache: URL?
+    private var loadRevision = 0
 
     var isReady: Bool {
         lock.lock()
         defer { lock.unlock() }
         return loaded
+    }
+
+    var revision: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadRevision
     }
 
     func loadIfNeeded() async {
@@ -38,7 +48,7 @@ final class Model3DLibrary: @unchecked Sendable {
             return
         }
         let task = Task.detached(priority: .userInitiated) { [weak self] in
-            await self?.loadAll()
+            await self?.loadPriorityThenRest()
         }
         loadingTask = Task {
             await task.value
@@ -46,11 +56,27 @@ final class Model3DLibrary: @unchecked Sendable {
         await task.value
     }
 
+    func requestLoad(_ key: String) {
+        lock.lock()
+        let already = staticRoots[key] != nil || skinnedRoots[key] != nil || inflight.contains(key)
+        if !already {
+            inflight.insert(key)
+        }
+        lock.unlock()
+        guard !already else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            await self?.loadOne(key)
+        }
+    }
+
     func instantiateStatic(_ key: String) -> SCNNode? {
         lock.lock()
         let root = staticRoots[key]
         lock.unlock()
-        guard let root else { return nil }
+        guard let root else {
+            requestLoad(key)
+            return nil
+        }
         let clone = SceneKitClone.cloneSharingGeometry(root)
         Material3D.prepareLoadedMaterials(on: clone, wind: key.hasPrefix("nature/"))
         return clone
@@ -60,7 +86,10 @@ final class Model3DLibrary: @unchecked Sendable {
         lock.lock()
         let root = skinnedRoots[key]
         lock.unlock()
-        guard let root else { return nil }
+        guard let root else {
+            requestLoad(key)
+            return nil
+        }
         let clone = SceneKitClone.cloneSkinned(root)
         Material3D.prepareLoadedMaterials(on: clone, wind: false)
         return clone
@@ -119,49 +148,104 @@ final class Model3DLibrary: @unchecked Sendable {
         player.play()
     }
 
-    private func loadAll() async {
+    private func loadPriorityThenRest() async {
         guard let root = modelsRoot() else { return }
         let manifest = loadManifest(root: root)
         var nextOneShot = Set(manifest?.oneShotClips ?? [])
         if nextOneShot.isEmpty {
             nextOneShot = ["SwordAttack", "SwordCombo", "SpearThrust", "BowShoot", "Hit", "Death", "Block"]
         }
-
-        var nextStatic: [String: SCNNode] = [:]
-        var nextSkinned: [String: SCNNode] = [:]
-        var nextEmbedded: [String: [String: SCNAnimation]] = [:]
+        lock.lock()
+        oneShot = nextOneShot
+        manifestCache = manifest
+        modelsRootCache = root
+        lock.unlock()
 
         let keys = manifest?.assets.keys.sorted() ?? fallbackKeys(root: root)
-        for key in keys {
-            let file = manifest?.assets[key]?.file ?? "\(key).gltf"
-            let url = root.appendingPathComponent(file)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            guard let loaded = await loadScene(url: url) else { continue }
-            let container = SCNNode()
-            for child in loaded.scene.rootNode.childNodes {
-                container.addChildNode(child)
-            }
-            if key.hasPrefix("characters/") {
-                nextSkinned[key] = container
-            } else if key.hasPrefix("animals/") {
-                nextSkinned[key] = container
-                nextEmbedded[key] = loaded.animations
-            } else {
-                nextStatic[key] = container
-            }
+        let priority = keys.filter(isPriorityKey)
+        for key in priority {
+            await loadOne(key)
         }
 
         let male = await loadAnimations(root.appendingPathComponent("characters/anims_male.glb"))
         let female = await loadAnimations(root.appendingPathComponent("characters/anims_female.glb"))
-
         lock.lock()
-        staticRoots = nextStatic
-        skinnedRoots = nextSkinned
-        embeddedAnimations = nextEmbedded
         maleClips = male
         femaleClips = female
-        oneShot = nextOneShot
-        loaded = !nextStatic.isEmpty || !nextSkinned.isEmpty
+        loaded = !staticRoots.isEmpty || !skinnedRoots.isEmpty
+        loadRevision += 1
+        lock.unlock()
+
+        let rest = keys.filter { !isPriorityKey($0) }
+        Task.detached(priority: .utility) { [weak self] in
+            for key in rest {
+                await self?.loadOne(key)
+            }
+        }
+    }
+
+    private func isPriorityKey(_ key: String) -> Bool {
+        if key.hasPrefix("nature/") || key.hasPrefix("characters/") || key.hasPrefix("animals/") {
+            return true
+        }
+        switch key {
+        case "buildings/castle", "buildings/construction", "buildings/wall", "buildings/gate":
+            return true
+        default:
+            return key.hasPrefix("buildings/prop_")
+        }
+    }
+
+    private func loadOne(_ key: String) async {
+        lock.lock()
+        if staticRoots[key] != nil || skinnedRoots[key] != nil {
+            inflight.remove(key)
+            lock.unlock()
+            return
+        }
+        inflight.insert(key)
+        let root = modelsRootCache ?? modelsRoot()
+        let manifest = manifestCache ?? root.flatMap { loadManifest(root: $0) }
+        lock.unlock()
+
+        guard let root else {
+            lock.lock()
+            inflight.remove(key)
+            lock.unlock()
+            return
+        }
+        let file = manifest?.assets[key]?.file ?? "\(key).gltf"
+        let url = root.appendingPathComponent(file)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            lock.lock()
+            inflight.remove(key)
+            lock.unlock()
+            return
+        }
+        guard let loadedScene = await loadScene(url: url) else {
+            lock.lock()
+            inflight.remove(key)
+            lock.unlock()
+            return
+        }
+        let container = SCNNode()
+        for child in loadedScene.scene.rootNode.childNodes {
+            container.addChildNode(child)
+        }
+        lock.lock()
+        if key.hasPrefix("characters/") {
+            skinnedRoots[key] = container
+        } else if key.hasPrefix("animals/") {
+            skinnedRoots[key] = container
+            embeddedAnimations[key] = loadedScene.animations
+        } else {
+            staticRoots[key] = container
+        }
+        inflight.remove(key)
+        loadRevision += 1
+        if !loaded {
+            loaded = true
+        }
         lock.unlock()
     }
 

@@ -116,7 +116,7 @@ enum Water3DBuilder {
         material.transparency = 0.78
         material.blendMode = .alpha
         material.writesToDepthBuffer = false
-        material.isDoubleSided = false
+        material.isDoubleSided = true
         material.locksAmbientWithDiffuse = true
         return material
     }
