@@ -1,4 +1,5 @@
 import SceneKit
+import SiegeWarsCore
 import UIKit
 
 final class Lighting3DRig {
@@ -51,7 +52,7 @@ final class Lighting3DRig {
         fillNode.eulerAngles = SCNVector3(-0.2, -2.2, 0)
         scene.rootNode.addChildNode(fillNode)
 
-        camera.fieldOfView = 34
+        camera.fieldOfView = CGFloat(Camera3DMath.fieldOfViewDegrees)
         camera.wantsHDR = true
         camera.wantsExposureAdaptation = false
         camera.exposureOffset = 0.15

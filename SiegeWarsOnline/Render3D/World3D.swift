@@ -52,63 +52,21 @@ enum Material3D {
         return material.transparencyMode == .rgbZero || material.transparencyMode == .aOne
     }
 
-    /// Keep GLTFKit2 alpha-mask discard, then add optional wind. Never replace
-    /// an existing fragment modifier that already discards transparent texels.
+    /// Leave GLTFKit2 materials untouched. Optional tint is the only override
+    /// (battle damage / enemy colors). Never attach custom shader modifiers.
     static func prepareLoadedMaterials(on root: SCNNode, wind: Bool, tint: UIColor? = nil) {
         root.enumerateHierarchy { node, _ in
             guard let geometry = node.geometry else { return }
             for material in geometry.materials {
-                preserveAlphaMask(material)
-                if wind, isFoliage(material) {
-                    addWind(material)
-                }
                 if let tint {
                     material.multiply.contents = tint
                 }
-                material.isDoubleSided = material.isDoubleSided || isFoliage(material)
-            }
-        }
-    }
-
-    static func preserveAlphaMask(_ material: SCNMaterial) {
-        var modifiers = material.shaderModifiers ?? [:]
-        let fragment = modifiers[.fragment] ?? ""
-        let surface = modifiers[.surface] ?? ""
-        let alreadyDiscards = fragment.contains("discard_fragment") || surface.contains("discard_fragment")
-        if isFoliage(material) || material.transparencyMode != .default {
-            material.transparencyMode = .aOne
-            material.blendMode = .alpha
-            material.writesToDepthBuffer = true
-            if !alreadyDiscards {
-                let discard = """
-                #pragma transparent
-                #pragma body
-                if (_surface.diffuse.a < 0.35) {
-                    discard_fragment();
+                if isFoliage(material) {
+                    material.isDoubleSided = true
                 }
-                """
-                modifiers[.fragment] = fragment.isEmpty ? discard : fragment + "\n" + discard
             }
         }
-        if !modifiers.isEmpty {
-            material.shaderModifiers = modifiers
-        }
-    }
-
-    static func addWind(_ material: SCNMaterial) {
-        var modifiers = material.shaderModifiers ?? [:]
-        let geometry = modifiers[.geometry] ?? ""
-        guard !geometry.contains("sw_wind") else { return }
-        let wind = """
-        #pragma body
-        float sw_wind = sin(u_time * 1.35 + _geometry.position.x * 0.41 + _geometry.position.z * 0.29);
-        float sw_amp = 0.045 * max(_geometry.position.y, 0.0);
-        _geometry.position.x += sw_wind * sw_amp;
-        _geometry.position.z += cos(u_time * 1.1 + _geometry.position.x * 0.22) * sw_amp * 0.45;
-        """
-        modifiers[.geometry] = geometry.isEmpty ? wind : geometry + "\n" + wind
-        material.shaderModifiers = modifiers
-        preserveAlphaMask(material)
+        _ = wind
     }
 
     static func ghost(valid: Bool) -> SCNMaterial {

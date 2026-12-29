@@ -38,7 +38,7 @@ struct PlayScreen: View {
         ZStack(alignment: .top) {
             Map3DCanvasView()
                 .ignoresSafeArea()
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 HUDBar()
                 if session.state.phase == .mapSelect {
                     MapSelectBar()
@@ -52,7 +52,7 @@ struct PlayScreen: View {
                     PlacementBar()
                     PlacementConfirmBar(confirmTitle: "Buduj")
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
                     UnitCommandBar(unit: unit)
                 }
@@ -61,8 +61,9 @@ struct PlayScreen: View {
                 }
                 BottomBar()
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
             }
@@ -80,46 +81,43 @@ struct HUDBar: View {
 
     var body: some View {
         let state = session.state
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("SiegeWars Online")
-                    .font(.headline)
-                    .foregroundStyle(MedievalTheme.gold)
-                Spacer()
-                if state.phase != .mapSelect {
-                    Button(session.layoutEditMode ? "Gotowe" : "Układ") {
-                        session.toggleLayoutEdit()
-                    }
-                    .font(.caption.bold())
-                    .foregroundStyle(session.layoutEditMode ? MedievalTheme.void : MedievalTheme.gold)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(session.layoutEditMode ? MedievalTheme.gold : MedievalTheme.woodDark.opacity(0.55))
-                    )
-                    .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edytuj układ wioski")
-                }
-                RankingEmblemView(ranking: state.progress.ranking)
-            }
-            HStack(spacing: 8) {
-                chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
-                chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
-                chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
-                chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
-                chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
-            }
-            HStack {
-                Text("Ludzie \(state.people.count)/\(max(state.civilianCap, state.people.count))")
-                Text("Wojsko \(state.soldiers.count)/\(state.militaryCap)")
-                Text("Sakiewka \(state.treasury)")
-                Spacer()
-                Text("Poz. \(state.progress.level)  SP \(state.progress.sp)")
+        HStack(alignment: .center, spacing: 10) {
+            Text("SiegeWars")
+                .font(.subheadline.bold())
+                .foregroundStyle(MedievalTheme.gold)
+                .lineLimit(1)
+            chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
+            chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
+            chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
+            chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
+            chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ludzie \(state.people.count)/\(max(state.civilianCap, state.people.count))  Wojsko \(state.soldiers.count)/\(state.militaryCap)")
+                Text("Sakiewka \(state.treasury)  Poz. \(state.progress.level)  SP \(state.progress.sp)")
             }
             .font(.caption2)
             .clashText()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            Spacer(minLength: 4)
+            if state.phase != .mapSelect {
+                Button(session.layoutEditMode ? "Gotowe" : "Układ") {
+                    session.toggleLayoutEdit()
+                }
+                .font(.caption.bold())
+                .foregroundStyle(session.layoutEditMode ? MedievalTheme.void : MedievalTheme.gold)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(session.layoutEditMode ? MedievalTheme.gold : MedievalTheme.woodDark.opacity(0.55))
+                )
+                .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edytuj układ wioski")
+            }
+            RankingEmblemView(ranking: state.progress.ranking)
         }
-        .padding(10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .medievalPanel()
     }
 
@@ -134,7 +132,7 @@ struct HUDBar: View {
                 Text("\(value)").font(.caption.bold()).foregroundStyle(.white)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -274,7 +272,7 @@ struct BottomBar: View {
             barButton("Atakuj", tint: MedievalTheme.crimson) { session.showAttack = true }
             barButton("Opcje", tint: MedievalTheme.wood) { session.showSettings = true }
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, 4)
         .disabled(session.state.phase == .mapSelect)
     }
 
@@ -319,7 +317,7 @@ struct TutorialOverlay: View {
             }
             .padding()
             .medievalPanel(corner: 14)
-            .padding(.bottom, 78)
+            .padding(.bottom, 52)
             .padding(.horizontal, 12)
         }
         .allowsHitTesting(true)

@@ -20,6 +20,8 @@ final class Battle3DScene: Scene3DWorld {
     private var unitClips: [Int: String] = [:]
     private var dragStart: CGPoint?
     private var dragStartWorld: SCNVector3?
+    private var pendingFocus: (x: Double, z: Double)?
+    private var didCenter = false
 
     var locksOneFingerPan: Bool { true }
 
@@ -44,6 +46,10 @@ final class Battle3DScene: Scene3DWorld {
             mapSeed = nil
         }
         rebuildIfNeeded(battle)
+        if !didCenter {
+            didCenter = true
+            pendingFocus = preferredFocus()
+        }
         refreshBuildings(battle)
         refreshUnits(battle)
         _ = time
@@ -52,6 +58,27 @@ final class Battle3DScene: Scene3DWorld {
 
     func syncCamera(_ pose: Camera3DMath.Pose) {
         lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)))
+    }
+
+    func preferredFocus() -> (x: Double, z: Double) {
+        guard let battle = sessionProvider?()?.engine.battle else {
+            let mid = Heightfield3D.worldSize(mapSize: Catalog.mapSize) * 0.5
+            return (mid, mid)
+        }
+        if let castle = battle.buildings.first(where: { $0.kind == .castle }) {
+            return (
+                Heightfield3D.worldX(gridX: Double(castle.origin.x) + 3),
+                Heightfield3D.worldZ(gridY: Double(castle.origin.y) + 3)
+            )
+        }
+        let mid = Heightfield3D.worldSize(mapSize: battle.map.size) * 0.5
+        return (mid, mid)
+    }
+
+    func takePendingFocus() -> (x: Double, z: Double)? {
+        let focus = pendingFocus
+        pendingFocus = nil
+        return focus
     }
 
     func handleTap(at viewPoint: CGPoint, in view: SCNView) {

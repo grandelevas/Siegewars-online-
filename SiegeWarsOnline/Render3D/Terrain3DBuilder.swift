@@ -3,6 +3,8 @@ import SiegeWarsCore
 import UIKit
 
 enum Terrain3DBuilder {
+    static let chunkTextureSize = 512
+
     static func build(map: GameMap, buildings: [Building]) -> SCNNode {
         let root = SCNNode()
         root.name = "terrain3D"
@@ -48,11 +50,12 @@ enum Terrain3DBuilder {
         var positions: [SCNVector3] = []
         var normals: [SCNVector3] = []
         var uvs: [CGPoint] = []
-        var colors: [SIMD4<Float>] = []
         positions.reserveCapacity(vertsX * vertsY)
         normals.reserveCapacity(vertsX * vertsY)
         uvs.reserveCapacity(vertsX * vertsY)
-        colors.reserveCapacity(vertsX * vertsY)
+
+        let spanX = max(1, endX - startX)
+        let spanY = max(1, endY - startY)
 
         for iy in 0..<vertsY {
             for ix in 0..<vertsX {
@@ -68,8 +71,12 @@ enum Terrain3DBuilder {
                 let wx = Float(gx) * Float(Heightfield3D.metersPerTile)
                 let wz = Float(gy) * Float(Heightfield3D.metersPerTile)
                 positions.append(SCNVector3(wx, Float(sample.height), wz))
-                uvs.append(CGPoint(x: CGFloat(gx) * 0.18, y: CGFloat(gy) * 0.18))
-                colors.append(splatColor(sample))
+                uvs.append(
+                    CGPoint(
+                        x: CGFloat(ix) / CGFloat(spanX),
+                        y: CGFloat(iy) / CGFloat(spanY)
+                    )
+                )
                 normals.append(SCNVector3(0, 1, 0))
             }
         }
@@ -105,29 +112,28 @@ enum Terrain3DBuilder {
             positions: &positions,
             normals: &normals,
             uvs: &uvs,
-            colors: &colors,
             indices: &indices,
             vertsX: vertsX,
             vertsY: vertsY
         )
 
-        let positionSource = SCNGeometrySource(vertices: positions)
-        let normalSource = SCNGeometrySource(normals: normals)
-        let uvSource = SCNGeometrySource(textureCoordinates: uvs)
-        let colorData = colors.withUnsafeBytes { Data($0) }
-        let colorSource = SCNGeometrySource(
-            data: colorData,
-            semantic: .color,
-            vectorCount: colors.count,
-            usesFloatComponents: true,
-            componentsPerVector: 4,
-            bytesPerComponent: MemoryLayout<Float>.size,
-            dataOffset: 0,
-            dataStride: MemoryLayout<SIMD4<Float>>.stride
+        let geometry = SCNGeometry(
+            sources: [
+                SCNGeometrySource(vertices: positions),
+                SCNGeometrySource(normals: normals),
+                SCNGeometrySource(textureCoordinates: uvs)
+            ],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
-        let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
-        let geometry = SCNGeometry(sources: [positionSource, normalSource, uvSource, colorSource], elements: [element])
-        geometry.materials = [terrainMaterial()]
+        let baked = bakeChunkTexture(
+            map: map,
+            startX: startX,
+            startY: startY,
+            endX: endX,
+            endY: endY,
+            dirtTiles: dirtTiles
+        )
+        geometry.materials = [terrainMaterial(diffuse: baked)]
 
         let node = SCNNode(geometry: geometry)
         node.name = "terrainChunk-\(chunkX)-\(chunkY)"
@@ -139,7 +145,6 @@ enum Terrain3DBuilder {
         positions: inout [SCNVector3],
         normals: inout [SCNVector3],
         uvs: inout [CGPoint],
-        colors: inout [SIMD4<Float>],
         indices: inout [UInt32],
         vertsX: Int,
         vertsY: Int
@@ -149,8 +154,6 @@ enum Terrain3DBuilder {
             let ia = UInt32(positions.count)
             var pa = positions[a]
             var pb = positions[b]
-            let ca = colors[a]
-            let cb = colors[b]
             positions.append(pa)
             positions.append(pb)
             pa.y -= drop
@@ -159,7 +162,6 @@ enum Terrain3DBuilder {
             positions.append(pb)
             normals.append(contentsOf: [SCNVector3(0, 0, 1), SCNVector3(0, 0, 1), SCNVector3(0, 0, 1), SCNVector3(0, 0, 1)])
             uvs.append(contentsOf: [uvs[a], uvs[b], uvs[a], uvs[b]])
-            colors.append(contentsOf: [ca, cb, ca, cb])
             indices.append(contentsOf: [ia, ia + 2, ia + 1, ia + 1, ia + 2, ia + 3])
         }
         for ix in 0..<(vertsX - 1) {
@@ -172,55 +174,96 @@ enum Terrain3DBuilder {
         }
     }
 
-    private static func splatColor(_ sample: Heightfield3D.Sample) -> SIMD4<Float> {
-        var grass = Float(sample.grass)
-        var dirt = Float(max(sample.dirt, sample.sand))
-        var rock = Float(sample.rock)
-        var snow = Float(sample.snow)
-        let sum = max(0.0001, grass + dirt + rock + snow)
-        grass /= sum
-        dirt /= sum
-        rock /= sum
-        snow /= sum
-        return SIMD4(grass, dirt, rock, snow)
-    }
-
-    private static func terrainMaterial() -> SCNMaterial {
+    private static func terrainMaterial(diffuse: UIImage) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
-        material.diffuse.contents = World3D.loadMedievalTexture("terrain_meadow")
-            ?? UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1)
-        material.diffuse.wrapS = .repeat
-        material.diffuse.wrapT = .repeat
+        material.diffuse.contents = diffuse
+        material.diffuse.wrapS = .clamp
+        material.diffuse.wrapT = .clamp
+        material.diffuse.magnificationFilter = .linear
+        material.diffuse.minificationFilter = .linear
         material.roughness.contents = 0.86
         material.metalness.contents = 0.02
         material.locksAmbientWithDiffuse = true
-        material.shaderModifiers = [
-            .surface: """
-            #pragma arguments
-            texture2d<float> dirtTex;
-            #pragma body
-            float4 splat = _surface.diffuse;
-            float grassW = _geometry.color.r;
-            float dirtW = _geometry.color.g;
-            float rockW = _geometry.color.b;
-            float snowW = _geometry.color.a;
-            constexpr sampler samp(coord::normalized, address::repeat, filter::linear);
-            float2 uv = _surface.diffuseTexcoord * 1.0;
-            float3 meadow = _surface.diffuse.rgb;
-            float3 dirt = dirtTex.sample(samp, uv).rgb;
-            float3 rock = float3(0.42, 0.43, 0.40);
-            float3 snow = float3(0.90, 0.93, 0.96);
-            float3 blended = meadow * grassW + dirt * dirtW + rock * rockW + snow * snowW;
-            _surface.diffuse = float4(blended, 1.0);
-            """
-        ]
-        if let dirt = World3D.loadMedievalTexture("terrain_dirt_sand") {
-            material.setValue(dirt, forKey: "dirtTex")
-        } else {
-            material.shaderModifiers = nil
-        }
         return material
+    }
+
+    private static func bakeChunkTexture(
+        map: GameMap,
+        startX: Int,
+        startY: Int,
+        endX: Int,
+        endY: Int,
+        dirtTiles: Set<GridPoint>
+    ) -> UIImage {
+        let size = chunkTextureSize
+        var pixels = [UInt8](repeating: 255, count: size * size * 4)
+        let meadow = TextureRaster.cached("terrain_meadow")
+        let dirt = TextureRaster.cached("terrain_dirt_sand")
+        let spanX = Double(max(1, endX - startX))
+        let spanY = Double(max(1, endY - startY))
+
+        for py in 0..<size {
+            let v = (Double(py) + 0.5) / Double(size)
+            let gy = Double(startY) + v * spanY
+            for px in 0..<size {
+                let u = (Double(px) + 0.5) / Double(size)
+                let gx = Double(startX) + u * spanX
+                var sample = Heightfield3D.sample(map: map, gridX: gx, gridY: gy)
+                let tile = GridPoint(
+                    min(max(Int(floor(gx)), 0), max(map.size - 1, 0)),
+                    min(max(Int(floor(gy)), 0), max(map.size - 1, 0))
+                )
+                if dirtTiles.contains(tile) {
+                    sample.dirt = max(sample.dirt, 0.82)
+                    sample.grass *= 0.18
+                    sample.sand *= 0.35
+                }
+
+                let meadowRGB = meadow?.sample(u: gx * 0.22, v: gy * 0.22) ?? SIMD3(0.38, 0.58, 0.24)
+                let dirtRGB = dirt?.sample(u: gx * 0.28, v: gy * 0.28) ?? SIMD3(0.62, 0.48, 0.28)
+                let sandRGB = dirtRGB * SIMD3(1.08, 1.02, 0.82) + SIMD3(0.08, 0.06, 0.02)
+                let rockNoise = Float(Heightfield3D.sample(map: map, gridX: gx * 1.7, gridY: gy * 1.7).rock)
+                let granite = SIMD3<Float>(0.40, 0.41, 0.38) + SIMD3(repeating: rockNoise * 0.08)
+                let moss = meadowRGB * SIMD3(0.55, 0.62, 0.42)
+                let rockRGB = mix(granite, moss, 0.28)
+                let snowRGB = SIMD3<Float>(0.90, 0.93, 0.96)
+
+                var grassW = Float(sample.grass)
+                var dirtW = Float(sample.dirt)
+                var sandW = Float(sample.sand)
+                var rockW = Float(sample.rock)
+                var snowW = Float(sample.snow)
+                let sum = max(0.0001, grassW + dirtW + sandW + rockW + snowW)
+                grassW /= sum
+                dirtW /= sum
+                sandW /= sum
+                rockW /= sum
+                snowW /= sum
+
+                var color = meadowRGB * grassW
+                color += dirtRGB * dirtW
+                color += sandRGB * sandW
+                color += rockRGB * rockW
+                color += snowRGB * snowW
+
+                let i = (py * size + px) * 4
+                pixels[i] = byte(color.x)
+                pixels[i + 1] = byte(color.y)
+                pixels[i + 2] = byte(color.z)
+                pixels[i + 3] = 255
+            }
+        }
+        return TextureRaster.image(pixels: pixels, size: size)
+            ?? UIImage.solid(UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1), size: size)
+    }
+
+    private static func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
+        a + (b - a) * t
+    }
+
+    private static func byte(_ value: Float) -> UInt8 {
+        UInt8(max(0, min(255, Int((value * 255).rounded()))))
     }
 
     private static func pathTiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
@@ -255,5 +298,105 @@ enum Terrain3DBuilder {
             a.z * b.x - a.x * b.z,
             a.x * b.y - a.y * b.x
         )
+    }
+}
+
+struct TextureRaster {
+    var width: Int
+    var height: Int
+    var pixels: [UInt8]
+
+    private static var cache: [String: TextureRaster] = [:]
+
+    static func cached(_ name: String) -> TextureRaster? {
+        if let hit = cache[name] { return hit }
+        guard let image = World3D.loadMedievalTexture(name), let raster = TextureRaster(image: image) else {
+            return nil
+        }
+        cache[name] = raster
+        return raster
+    }
+
+    init?(image: UIImage) {
+        guard let cg = image.cgImage else { return nil }
+        width = cg.width
+        height = cg.height
+        pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(
+                data: raw.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        if !drawn { return nil }
+    }
+
+    func sample(u: Double, v: Double) -> SIMD3<Float> {
+        let fu = u - floor(u)
+        let fv = v - floor(v)
+        let x = fu * Double(max(width - 1, 1))
+        let y = fv * Double(max(height - 1, 1))
+        let x0 = Int(floor(x))
+        let y0 = Int(floor(y))
+        let x1 = min(x0 + 1, width - 1)
+        let y1 = min(y0 + 1, height - 1)
+        let tx = Float(x - Double(x0))
+        let ty = Float(y - Double(y0))
+        let c00 = texel(x0, y0)
+        let c10 = texel(x1, y0)
+        let c01 = texel(x0, y1)
+        let c11 = texel(x1, y1)
+        let a = c00 + (c10 - c00) * tx
+        let b = c01 + (c11 - c01) * tx
+        return a + (b - a) * ty
+    }
+
+    private func texel(_ x: Int, _ y: Int) -> SIMD3<Float> {
+        let i = (y * width + x) * 4
+        return SIMD3(
+            Float(pixels[i]) / 255,
+            Float(pixels[i + 1]) / 255,
+            Float(pixels[i + 2]) / 255
+        )
+    }
+
+    static func image(pixels: [UInt8], size: Int) -> UIImage? {
+        image(pixels: pixels, width: size, height: size)
+    }
+
+    static func image(pixels: [UInt8], width: Int, height: Int) -> UIImage? {
+        let data = Data(pixels)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        guard let cg = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        ) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}
+
+private extension UIImage {
+    static func solid(_ color: UIColor, size: Int) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        return renderer.image { ctx in
+            color.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        }
     }
 }

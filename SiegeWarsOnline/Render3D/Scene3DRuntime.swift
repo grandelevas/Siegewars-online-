@@ -11,6 +11,8 @@ protocol Scene3DWorld: AnyObject {
     func handleTap(at viewPoint: CGPoint, in view: SCNView)
     func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool)
     func syncCamera(_ pose: Camera3DMath.Pose)
+    func preferredFocus() -> (x: Double, z: Double)
+    func takePendingFocus() -> (x: Double, z: Double)?
 }
 
 @MainActor
@@ -29,14 +31,8 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     init(world: Scene3DWorld, view: SCNView) {
         self.world = world
         self.view = view
-        let mid = Heightfield3D.worldSize(mapSize: Catalog.mapSize) * 0.5
-        self.pose = Camera3DMath.Pose(
-            focusX: mid,
-            focusZ: mid,
-            distance: Camera3DMath.defaultDistance,
-            yaw: 0.55,
-            pitchDegrees: Camera3DMath.defaultPitchDegrees
-        )
+        let focus = world.preferredFocus()
+        self.pose = Camera3DMath.startingPose(focusX: focus.x, focusZ: focus.z)
         super.init()
         configureView()
         installGestures()
@@ -68,7 +64,13 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         lastTime = time
         tickInertia(dt: dt)
         world.tick(time: time, viewSize: view.bounds.size)
+        if let focus = world.takePendingFocus() {
+            pose.focusX = focus.x
+            pose.focusZ = focus.z
+            clampPose()
+        }
         world.syncCamera(pose)
+        Water3DBuilder.animate(in: world.scnScene, time: time)
         applyCamera()
     }
 
