@@ -11,8 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface GLTFModelLoader : NSObject
-+ (void)loadURL:(NSURL *)url
-     completion:(void (^)(GLTFLoadedModel * _Nullable model, NSError * _Nullable error))completion;
++ (void)loadModelAtURL:(NSURL *)url
+           completion:(void (^)(GLTFLoadedModel * _Nullable model, NSError * _Nullable error))completion;
 @end
 
 NS_ASSUME_NONNULL_END

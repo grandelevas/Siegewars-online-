@@ -40,7 +40,9 @@ final class Model3DLibrary: @unchecked Sendable {
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             await self?.loadAll()
         }
-        loadingTask = task
+        loadingTask = Task {
+            await task.value
+        }
         await task.value
     }
 
@@ -202,7 +204,7 @@ final class Model3DLibrary: @unchecked Sendable {
     private func loadScene(url: URL) async -> LoadedScene? {
         await withCheckedContinuation { continuation in
             let resumeOnce = ResumeOnce<LoadedScene?>(continuation)
-            GLTFModelLoader.loadURL(url) { model, _ in
+            GLTFModelLoader.loadModel(at: url) { model, _ in
                 guard let model else {
                     resumeOnce.finish(nil)
                     return

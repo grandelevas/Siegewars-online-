@@ -148,7 +148,7 @@ final class Battle3DScene: Scene3DWorld {
             let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
             let size = GridSize(width, height)
             model.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
-            model.eulerAngles.y = Float(building.rotation % 4) * (.pi / 2)
+            model.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             let damage = 1 - Float(building.hp) / Float(max(1, building.maxHP))
             if damage > 0.2 {
                 Material3D.prepareLoadedMaterials(

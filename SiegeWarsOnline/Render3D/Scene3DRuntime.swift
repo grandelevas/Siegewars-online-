@@ -262,7 +262,7 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
 enum Scene3DHit {
     static func tile(at viewPoint: CGPoint, in view: SCNView, map: GameMap) -> GridPoint? {
         let hits = view.hitTest(viewPoint, options: [
-            .searchMode: SCNHitTestSearchMode.closest.rawValue,
+            .searchMode: SCNHitTestSearchMode.closest,
             .ignoreHiddenNodes: true,
             .boundingBoxOnly: false
         ])

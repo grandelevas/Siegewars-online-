@@ -84,7 +84,7 @@ enum Terrain3DBuilder {
                 let dx = SCNVector3(r.x - l.x, r.y - l.y, r.z - l.z)
                 let dz = SCNVector3(u.x - d.x, u.y - d.y, u.z - d.z)
                 var nx = dy_cross(dz, dx)
-                let len = max(0.0001, sqrt(nx.x * nx.x + nx.y * nx.y + nx.z * nx.z))
+                let len = max(Float(0.0001), sqrt(nx.x * nx.x + nx.y * nx.y + nx.z * nx.z))
                 nx = SCNVector3(nx.x / len, nx.y / len, nx.z / len)
                 normals[i] = nx
             }

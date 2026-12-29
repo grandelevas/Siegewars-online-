@@ -181,7 +181,7 @@ final class Castle3DScene: Scene3DWorld {
         case .stump: scale = 1
         }
         node.scale = SCNVector3(scale, scale, scale)
-        node.eulerAngles.y = Float(tree.id % 12) * 0.5
+        node.eulerAngles.y = Float(tree.id % 12) * Float(0.5)
         node.castsShadow = tree.stage != .sapling
         return node
     }
@@ -219,7 +219,7 @@ final class Castle3DScene: Scene3DWorld {
                     let ox = 0.2 + Double(rng.int(in: 0..<60)) / 100
                     let oy = 0.2 + Double(rng.int(in: 0..<60)) / 100
                     node.position = World3D.position(map: map, gridX: Double(x) + ox, gridY: Double(y) + oy)
-                    node.eulerAngles.y = Float(rng.int(in: 0..<12)) * 0.5
+                    node.eulerAngles.y = Float(rng.int(in: 0..<12)) * Float(0.5)
                     let tiny = key.contains("flower") || key.contains("grass") || key.contains("clover") || key.contains("pebble")
                     node.castsShadow = !tiny
                     chunk.addChildNode(node)
@@ -253,7 +253,7 @@ final class Castle3DScene: Scene3DWorld {
             node.name = "building-\(building.id)"
             let size = building.footprint
             node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
-            node.eulerAngles.y = Float(building.rotation % 4) * (.pi / 2)
+            node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
 
             if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
                 if let scaffold = library.instantiateStatic("buildings/construction") {
@@ -341,7 +341,7 @@ final class Castle3DScene: Scene3DWorld {
         for (index, key) in keys.enumerated() {
             guard let prop = library.instantiateStatic(key) else { continue }
             let angle = Float(seed + index) * 1.7
-            prop.position = SCNVector3(cos(angle) * 3.4, 0, sin(angle) * 3.4)
+            prop.position = SCNVector3(cos(angle) * Float(3.4), 0, sin(angle) * Float(3.4))
             prop.eulerAngles.y = angle
             prop.castsShadow = true
             node.addChildNode(prop)
@@ -583,7 +583,7 @@ final class Castle3DScene: Scene3DWorld {
         fit(ghost, footprint: size)
         Material3D.applyGhost(ghost, valid: valid)
         ghost.position = World3D.footprintCenter(map: session.state.map, origin: origin, size: size)
-        ghost.eulerAngles.y = Float(rotation % 4) * (.pi / 2)
+        ghost.eulerAngles.y = Float(rotation % 4) * (Float.pi / 2)
         ghost.name = "ghost"
         overlayRoot.addChildNode(ghost)
         for tile in Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation) where session.state.map.inBounds(tile) {
