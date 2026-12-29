@@ -69,4 +69,72 @@ final class RendererSafetyAndPanTests: XCTestCase {
         XCTAssertTrue(moved.focusX.isFinite)
         XCTAssertTrue(moved.focusZ.isFinite)
     }
+
+    func testPanAndClampStayFiniteForNaNAndHugeLandscapeDrags() {
+        let pose = Camera3DMath.Pose(
+            focusX: .nan,
+            focusZ: .infinity,
+            distance: .nan,
+            yaw: .nan,
+            pitchDegrees: .infinity
+        )
+        let panned = Camera3DMath.panFocus(
+            pose: pose,
+            viewDX: .nan,
+            viewDY: .infinity,
+            viewHeight: 0
+        )
+        XCTAssertTrue(panned.focusX.isFinite)
+        XCTAssertTrue(panned.focusZ.isFinite)
+
+        var walked = Camera3DMath.startingPose(focusX: 150, focusZ: 150)
+        for step in 0..<240 {
+            walked = Camera3DMath.panFocus(
+                pose: walked,
+                viewDX: Double((step % 7) - 3) * 18,
+                viewDY: Double((step % 5) - 2) * 14,
+                viewHeight: 393
+            )
+            walked = Camera3DMath.clamp(walked, mapSize: 100)
+            XCTAssertTrue(Camera3DMath.poseIsFinite(walked))
+            let lookY = Camera3DMath.safeLookAtY(step % 2 == 0 ? -12 : 48)
+            XCTAssertTrue(lookY.isFinite)
+            let position = Camera3DMath.cameraWorldPosition(pose: walked, focusY: lookY)
+            XCTAssertTrue(position.x.isFinite && position.y.isFinite && position.z.isFinite)
+            let euler = Camera3DMath.cameraEuler(pose: walked)
+            XCTAssertTrue(euler.pitch.isFinite && euler.yaw.isFinite)
+            XCTAssertLessThan(euler.pitch, 0, "camera must keep looking down while panning")
+        }
+
+        let inertia = Camera3DMath.clampInertia(x: .nan, y: 80_000)
+        XCTAssertTrue(inertia.x.isFinite && inertia.y.isFinite)
+        XCTAssertLessThanOrEqual(hypot(inertia.x, inertia.y), Camera3DMath.maxInertiaSpeed + 1e-6)
+    }
+
+    func testRuntimeAppliesCameraWithoutLookAt() throws {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let runtime = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Scene3DRuntime.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(runtime.contains("cameraEuler"))
+        XCTAssertTrue(runtime.contains("SCNTransaction"))
+        XCTAssertFalse(runtime.contains("look(at:"))
+        let lighting = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Lighting3DRig.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(lighting.contains("look(at:"))
+        let fog = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Fog3DOverlay.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(fog.contains("shaderModifiers"))
+        XCTAssertFalse(fog.contains("SCNShaderModifier"))
+    }
 }

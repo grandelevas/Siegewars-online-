@@ -6,14 +6,19 @@ import UIKit
 protocol Scene3DWorld: AnyObject {
     var scnScene: SCNScene { get }
     var locksOneFingerPan: Bool { get }
+    var followsFocus: Bool { get }
     func attach(sessionProvider: @escaping () -> GameSession?)
     func tick(time: TimeInterval, viewSize: CGSize)
     func handleTap(at viewPoint: CGPoint, in view: SCNView)
     func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool)
-    func syncCamera(_ pose: Camera3DMath.Pose)
+    func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool)
     func preferredFocus() -> (x: Double, z: Double)
     func takePendingFocus() -> (x: Double, z: Double)?
     func cameraLookAtY(focusX: Double, focusZ: Double) -> Double
+}
+
+extension Scene3DWorld {
+    var followsFocus: Bool { false }
 }
 
 @MainActor
@@ -27,8 +32,12 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     private var gestureCount = 0
     private var dragMoved = false
     private var lastDrag: CGPoint?
+    private var smoothedLookY: Double?
     private weak var oneFingerPan: UIPanGestureRecognizer?
     nonisolated private let renderGate = RenderStepGate()
+
+    var isGesturing: Bool { gesturing }
+    var cameraYaw: Double { pose.yaw }
 
     init(world: Scene3DWorld, view: SCNView) {
         self.world = world
@@ -55,8 +64,11 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     }
 
     func pinCamera() {
-        view.pointOfView = world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true)
+        let camera = world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true)
             ?? findCamera(in: world.scnScene.rootNode)
+        if view.pointOfView !== camera {
+            view.pointOfView = camera
+        }
     }
 
     nonisolated func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -73,18 +85,29 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         tickInertia(dt: dt)
         world.tick(time: time, viewSize: view.bounds.size)
         if let focus = world.takePendingFocus() {
-            pose.focusX = focus.x
-            pose.focusZ = focus.z
+            if world.followsFocus {
+                let followed = Camera3DMath.followFocus(
+                    currentX: pose.focusX,
+                    currentZ: pose.focusZ,
+                    targetX: focus.x,
+                    targetZ: focus.z
+                )
+                pose.focusX = followed.x
+                pose.focusZ = followed.z
+            } else {
+                pose.focusX = focus.x
+                pose.focusZ = focus.z
+            }
             clampPose()
         }
-        world.syncCamera(pose)
+        world.syncCamera(pose, gesturing: gesturing)
         Water3DBuilder.animate(in: world.scnScene, time: time)
         pinCamera()
         applyCamera()
     }
 
     private func tickInertia(dt: TimeInterval) {
-        guard !gesturing else { return }
+        guard !gesturing, !world.followsFocus else { return }
         let speed = hypot(inertia.x, inertia.y)
         guard speed > 8 else {
             inertia = .zero
@@ -104,14 +127,33 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
 
     func applyCamera() {
         clampPose()
+        if !Camera3DMath.poseIsFinite(pose) {
+            let focus = world.preferredFocus()
+            pose = Camera3DMath.startingPose(focusX: focus.x, focusZ: focus.z)
+        }
         pinCamera()
-        guard let cameraNode = view.pointOfView else { return }
-        let focusY = world.cameraLookAtY(focusX: pose.focusX, focusZ: pose.focusZ)
+        guard let cameraNode = view.pointOfView ?? world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true) else { return }
+        let sampledY = world.cameraLookAtY(focusX: pose.focusX, focusZ: pose.focusZ)
+        let targetY = Camera3DMath.safeLookAtY(sampledY)
+        let focusY: Double
+        if let current = smoothedLookY {
+            focusY = Camera3DMath.lerpLookAtY(current: current, target: targetY)
+        } else {
+            focusY = targetY
+        }
+        smoothedLookY = focusY
         let position = Camera3DMath.cameraWorldPosition(pose: pose, focusY: focusY)
+        let euler = Camera3DMath.cameraEuler(pose: pose)
+        guard position.x.isFinite, position.y.isFinite, position.z.isFinite,
+              euler.pitch.isFinite, euler.yaw.isFinite else { return }
+
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         cameraNode.position = SCNVector3(Float(position.x), Float(position.y), Float(position.z))
-        cameraNode.look(at: SCNVector3(Float(pose.focusX), Float(focusY), Float(pose.focusZ)))
+        cameraNode.eulerAngles = SCNVector3(Float(euler.pitch), Float(euler.yaw), Float(euler.roll))
         cameraNode.camera?.zNear = CGFloat(Camera3DMath.cameraZNear)
         cameraNode.camera?.zFar = CGFloat(Camera3DMath.cameraZFar)
+        SCNTransaction.commit()
     }
 
     func clampPose(mapSize: Int = Catalog.mapSize) {
@@ -151,16 +193,24 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.delegate = self
+        tap.require(toFail: oneFinger)
         view.addGestureRecognizer(tap)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        true
+        if gestureRecognizer is UITapGestureRecognizer || otherGestureRecognizer is UITapGestureRecognizer {
+            return false
+        }
+        return true
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === oneFingerPan {
+            if world.followsFocus { return false }
             return !world.locksOneFingerPan
+        }
+        if world.followsFocus, gestureRecognizer is UIPanGestureRecognizer {
+            return false
         }
         return true
     }
@@ -234,7 +284,10 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         case .began:
             beginGesture()
         case .changed:
-            pose.yaw += Double(gesture.rotation)
+            let delta = Double(gesture.rotation)
+            if delta.isFinite {
+                pose.yaw += delta
+            }
             gesture.rotation = 0
             applyCamera()
         case .ended, .cancelled, .failed:
@@ -259,8 +312,10 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         gestureCount = max(0, gestureCount - 1)
         guard gestureCount == 0 else { return }
         gesturing = false
-        inertia = hypot(velocity.x, velocity.y) < 40 ? .zero : velocity
+        let clamped = Camera3DMath.clampInertia(x: Double(velocity.x), y: Double(velocity.y))
+        inertia = hypot(clamped.x, clamped.y) < 40 ? .zero : CGPoint(x: clamped.x, y: clamped.y)
         applyCamera()
+        world.syncCamera(pose, gesturing: false)
     }
 }
 

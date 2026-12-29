@@ -453,6 +453,30 @@ public final class GameEngine: @unchecked Sendable {
         state.phase = .scouting
     }
 
+    public func steerScout(stickX: Double, stickY: Double, yaw: Double, dt: Double) {
+        guard var scout else { return }
+        ScoutEngine.steer(state: &scout, stickX: stickX, stickY: stickY, yaw: yaw, dt: dt)
+        self.scout = scout
+    }
+
+    public func toggleScoutStealth() {
+        guard var scout else { return }
+        ScoutEngine.toggleStealth(state: &scout)
+        self.scout = scout
+    }
+
+    public func dashScout() {
+        guard var scout else { return }
+        ScoutEngine.dash(state: &scout)
+        self.scout = scout
+    }
+
+    public func reconScout() {
+        guard var scout else { return }
+        ScoutEngine.recon(state: &scout)
+        self.scout = scout
+    }
+
     public func finishScout() {
         if let scout {
             state.lastScoutReport = ScoutEngine.report(state: scout)

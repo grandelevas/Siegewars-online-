@@ -33,8 +33,10 @@ final class CameraVisibilityTests: XCTestCase {
         )
         XCTAssertGreaterThan(Camera3DMath.fogEndDistance, Camera3DMath.fogStartDistance)
         XCTAssertGreaterThan(Camera3DMath.cameraZFar, Camera3DMath.fogEndDistance)
-        XCTAssertEqual(Camera3DMath.cameraZNear, 0.5, accuracy: 1e-9)
-        XCTAssertEqual(Camera3DMath.cameraZFar, 1200, accuracy: 1e-9)
+        XCTAssertEqual(Camera3DMath.cameraZNear, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(Camera3DMath.cameraZFar, 2200, accuracy: 1e-9)
+        XCTAssertGreaterThan(Camera3DMath.defaultDistance, 70)
+        XCTAssertGreaterThan(Camera3DMath.maxDistance, 300)
     }
 
     func testTerrainTextureMemoryStaysUnderBudget() {
@@ -88,6 +90,9 @@ final class CameraVisibilityTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(runtime.contains("camera3D"))
-        XCTAssertTrue(runtime.contains("look(at:"))
+        XCTAssertTrue(runtime.contains("cameraEuler"))
+        XCTAssertTrue(runtime.contains("SCNTransaction"))
+        XCTAssertFalse(runtime.contains("look(at:"))
+        XCTAssertFalse(lighting.contains("look(at:"))
     }
 }

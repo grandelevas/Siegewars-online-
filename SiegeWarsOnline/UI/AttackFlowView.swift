@@ -76,61 +76,104 @@ struct ScoutScreen: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text("Zwiad")
-                .font(.title.bold())
-                .foregroundStyle(MedievalTheme.gold)
-            Text("Przesuwaj zwiadowcę. Po powrocie otrzymasz częściowy raport.")
-                .font(.subheadline)
-                .clashText()
-            HStack {
-                Button("←") { move(-2, 0) }
-                Button("↑") { move(0, 2) }
-                Button("↓") { move(0, -2) }
-                Button("→") { move(2, 0) }
-            }
-            .buttonStyle(.bordered)
-            .tint(MedievalTheme.gold)
-            Button(session.engine.scout?.stealth == true ? "Wstań" : "Skradanie") {
-                guard var scout = session.engine.scout else { return }
-                ScoutEngine.toggleStealth(state: &scout)
-                session.engine.scout = scout
-                session.bump()
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MedievalTheme.royal)
-            if let scout = session.engine.scout {
-                Text("Pozycja \(Int(scout.x)), \(Int(scout.y))  •  Widziane budynki: \(scout.revealed.count)")
-                    .foregroundStyle(MedievalTheme.parchment)
-                if scout.hiddenInForest {
-                    Text("Ukrycie w lesie — wróg zobaczy zwiadowcę tylko z bliska.")
-                        .font(.caption)
-                        .foregroundStyle(MedievalTheme.parchmentDim)
+        ZStack {
+            Scout3DCanvasView()
+                .ignoresSafeArea()
+            VStack {
+                scoutHUD
+                Spacer()
+                HStack(alignment: .bottom) {
+                    VirtualThumbstick { stick in
+                        session.scoutStickX = Double(stick.width)
+                        session.scoutStickY = Double(stick.height)
+                    }
+                    .padding(.leading, 18)
+                    .padding(.bottom, 16)
+                    Spacer()
+                    actionCluster
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 16)
                 }
             }
-            Button("Wróć z raportem") {
-                session.engine.finishScout()
-                session.bump()
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MedievalTheme.goldSoft)
-            if let report = session.state.lastScoutReport {
-                ForEach(report.notes, id: \.self) { note in
-                    Text(note).font(.caption).foregroundStyle(MedievalTheme.parchmentDim)
-                }
-            }
-            Spacer()
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MedievalTheme.void)
+        .onDisappear {
+            session.scoutStickX = 0
+            session.scoutStickY = 0
+        }
     }
 
-    private func move(_ dx: Double, _ dy: Double) {
-        guard var scout = session.engine.scout else { return }
-        ScoutEngine.move(state: &scout, dx: dx, dy: dy)
-        session.engine.scout = scout
-        session.bump()
+    private var scoutHUD: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Zwiad")
+                    .font(.headline)
+                    .foregroundStyle(MedievalTheme.gold)
+                if let scout = session.engine.scout {
+                    Text("Widziane budynki: \(scout.revealed.count)  •  Mgła: \(scout.fog.exploredCount)/\(max(scout.fog.cells.count, 1))")
+                        .font(.caption)
+                        .foregroundStyle(MedievalTheme.parchment)
+                    if scout.hiddenInForest {
+                        Text("Ukrycie w lesie")
+                            .font(.caption2)
+                            .foregroundStyle(MedievalTheme.parchmentDim)
+                    }
+                    if scout.caught {
+                        Text("Zwiadowca schwytany")
+                            .font(.caption.bold())
+                            .foregroundStyle(MedievalTheme.crimson)
+                    }
+                }
+            }
+            .padding(10)
+            .medievalPanel(corner: 10)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    private var actionCluster: some View {
+        let scout = session.engine.scout
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                WildRiftActionButton(
+                    title: scout?.stealth == true ? "Wstań" : "Skradanie",
+                    systemImage: scout?.stealth == true ? "eye" : "eye.slash",
+                    tint: MedievalTheme.royal
+                ) {
+                    session.engine.toggleScoutStealth()
+                    session.bump()
+                }
+                WildRiftActionButton(
+                    title: "Zwiad",
+                    systemImage: "binoculars",
+                    tint: MedievalTheme.goldSoft,
+                    enabled: (scout?.reconCooldown ?? 1) <= 0 && scout?.caught != true
+                ) {
+                    session.engine.reconScout()
+                    session.bump()
+                }
+            }
+            HStack(spacing: 10) {
+                WildRiftActionButton(
+                    title: "Sprint",
+                    systemImage: "hare",
+                    tint: MedievalTheme.moss,
+                    enabled: (scout?.dashCooldown ?? 1) <= 0 && scout?.stealth != true && scout?.caught != true
+                ) {
+                    session.engine.dashScout()
+                    session.bump()
+                }
+                WildRiftActionButton(
+                    title: "Powrót",
+                    systemImage: "flag.checkered",
+                    tint: MedievalTheme.crimson
+                ) {
+                    session.engine.finishScout()
+                    session.bump()
+                }
+            }
+        }
     }
 }
 

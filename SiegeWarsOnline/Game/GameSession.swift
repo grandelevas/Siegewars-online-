@@ -18,6 +18,9 @@ final class GameSession: ObservableObject {
     @Published var designatingPlantingZone = false
     @Published var inspectedDeposit: GridPoint?
     @Published var cameraCenterTile = GridPoint(50, 50)
+    @Published var scoutStickX: Double = 0
+    @Published var scoutStickY: Double = 0
+    var scoutCameraYaw: Double = Camera3DMath.defaultYaw
     @Published var placementHint: String?
     @Published var showBuildMenu = false
     @Published var showWarehouse = false

@@ -417,11 +417,32 @@ public struct ScoutState: Codable, Equatable, Sendable {
     public var stealth: Bool
     public var hiddenInForest: Bool
     public var facing: Double
+    public var fog: FogOfWar
+    public var dashRemaining: Double
+    public var dashCooldown: Double
+    public var reconCooldown: Double
+    public var markedBuildingIDs: Set<Int>
+}
+
+public struct ScoutPatrol: Equatable, Sendable {
+    public var id: Int
+    public var kind: UnitKind
+    public var x: Double
+    public var y: Double
+    public var facing: Double
+
+    public init(id: Int, kind: UnitKind, x: Double, y: Double, facing: Double) {
+        self.id = id
+        self.kind = kind
+        self.x = x
+        self.y = y
+        self.facing = facing
+    }
 }
 
 public enum ScoutEngine {
     public static func start(opponent: OpponentCastle) -> ScoutState {
-        ScoutState(
+        var state = ScoutState(
             x: 50,
             y: Double(opponent.map.size - 3),
             revealed: [],
@@ -431,26 +452,82 @@ public enum ScoutEngine {
             opponent: opponent,
             stealth: false,
             hiddenInForest: false,
-            facing: -.pi / 2
+            facing: -.pi / 2,
+            fog: FogOfWar(width: opponent.map.size, height: opponent.map.size),
+            dashRemaining: 0,
+            dashCooldown: 0,
+            reconCooldown: 0,
+            markedBuildingIDs: []
         )
+        state.hiddenInForest = Tactics.isHiddenInForest(map: opponent.map, x: state.x, y: state.y)
+        reveal(&state)
+        return state
     }
 
     public static func move(state: inout ScoutState, dx: Double, dy: Double) {
         guard !state.caught else { return }
         let scale = state.stealth ? 0.55 : 1.0
-        state.facing = atan2(dy, dx)
-        state.x = min(Double(state.opponent.map.size - 1), max(0, state.x + dx * scale))
-        state.y = min(Double(state.opponent.map.size - 1), max(0, state.y + dy * scale))
-        state.hiddenInForest = Tactics.isHiddenInForest(map: state.opponent.map, x: state.x, y: state.y)
+        if hypot(dx, dy) > 1e-9 {
+            state.facing = atan2(dy, dx)
+        }
+        applyPosition(&state, x: state.x + dx * scale, y: state.y + dy * scale)
+        reveal(&state)
+    }
+
+    /// Continuous Wild Rift-style stick movement. `stickY` positive is up the screen.
+    public static func steer(
+        state: inout ScoutState,
+        stickX: Double,
+        stickY: Double,
+        yaw: Double,
+        dt: Double
+    ) {
+        guard !state.caught else { return }
+        let delta = Camera3DMath.stickWorldDelta(
+            stickX: stickX,
+            stickY: stickY,
+            yaw: yaw,
+            speed: currentSpeed(state),
+            dt: dt
+        )
+        let tilesX = delta.x / Heightfield3D.metersPerTile
+        let tilesY = delta.z / Heightfield3D.metersPerTile
+        if hypot(tilesX, tilesY) > 1e-9 {
+            state.facing = atan2(tilesY, tilesX)
+            applyPosition(&state, x: state.x + tilesX, y: state.y + tilesY)
+        }
         reveal(&state)
     }
 
     public static func toggleStealth(state: inout ScoutState) {
         state.stealth.toggle()
+        if state.stealth {
+            state.dashRemaining = 0
+        }
+    }
+
+    public static func dash(state: inout ScoutState) {
+        guard !state.caught, state.dashCooldown <= 0, !state.stealth else { return }
+        state.dashRemaining = Catalog.scoutDashSeconds
+        state.dashCooldown = Catalog.scoutDashCooldown
+    }
+
+    public static func recon(state: inout ScoutState) {
+        guard !state.caught, state.reconCooldown <= 0 else { return }
+        state.reconCooldown = Catalog.scoutReconCooldown
+        state.fog.reveal(x: state.x, y: state.y, radius: Catalog.scoutReconRadius)
+        reveal(&state, radius: Catalog.scoutReconRadius)
+        for building in state.opponent.buildings where state.fog.isVisible(x: Double(building.center.x) + 0.5, y: Double(building.center.y) + 0.5) {
+            state.markedBuildingIDs.insert(building.id)
+        }
     }
 
     public static func tick(state: inout ScoutState, dt: Double) {
-        state.elapsed += dt
+        let step = max(0, dt.isFinite ? dt : 0)
+        state.elapsed += step
+        state.dashRemaining = max(0, state.dashRemaining - step)
+        state.dashCooldown = max(0, state.dashCooldown - step)
+        state.reconCooldown = max(0, state.reconCooldown - step)
         state.hiddenInForest = Tactics.isHiddenInForest(map: state.opponent.map, x: state.x, y: state.y)
         reveal(&state)
         let observers = state.opponent.buildings.filter { $0.kind == .castle || $0.kind == .defenseTower }
@@ -468,6 +545,17 @@ public enum ScoutEngine {
                 state.caught = true
             }
         }
+        for patrol in patrols(state: state) {
+            let detected = Tactics.canDetectScout(
+                observer: (patrol.x, patrol.y),
+                scout: (state.x, state.y),
+                stealth: state.stealth,
+                hiddenInForest: state.hiddenInForest
+            )
+            if detected && hypot(patrol.x - state.x, patrol.y - state.y) < 1.4 && !state.stealth {
+                state.caught = true
+            }
+        }
         if state.returning && state.y >= Double(state.opponent.map.size - 4) {
             // report ready
         }
@@ -479,18 +567,55 @@ public enum ScoutEngine {
         }
         let seen = state.opponent.buildings.filter { state.revealed.contains($0.id) }
         let notes = seen.map { "\($0.kind.polishName) na (\($0.origin.x), \($0.origin.y))" }
+        let visiblePatrols = patrols(state: state).filter { state.fog.isVisible(x: $0.x, y: $0.y) }.count
         return ScoutReport(
             seenBuildingIDs: seen.map(\.id),
-            seenUnitCount: seen.isEmpty ? 0 : max(1, state.opponent.defenders.count / 2),
+            seenUnitCount: max(visiblePatrols, seen.isEmpty ? 0 : max(1, state.opponent.defenders.count / 2)),
             partial: true,
             notes: notes.isEmpty ? ["Brak potwierdzonych budynków."] : notes
         )
     }
 
-    private static func reveal(_ state: inout ScoutState) {
+    public static func visionRadius(_ state: ScoutState) -> Double {
+        if state.hiddenInForest { return Catalog.scoutForestVisionRadius }
+        if state.stealth { return Catalog.scoutStealthVisionRadius }
+        return Catalog.scoutVisionRadius
+    }
+
+    public static func currentSpeed(_ state: ScoutState) -> Double {
+        if state.dashRemaining > 0 { return Catalog.scoutDashSpeed }
+        if state.stealth { return Catalog.scoutStealthSpeed }
+        return Catalog.scoutWalkSpeed
+    }
+
+    public static func patrols(state: ScoutState) -> [ScoutPatrol] {
+        let castle = state.opponent.buildings.first(where: { $0.kind == .castle })
+        let originX = Double(castle?.center.x ?? state.opponent.map.size / 2)
+        let originY = Double(castle?.center.y ?? state.opponent.map.size / 2)
+        return state.opponent.defenders.enumerated().map { index, soldier in
+            let ring = 7.0 + Double(index % 3) * 2.4
+            let angle = state.elapsed * (0.18 + Double(index % 4) * 0.03) + Double(index) * 0.9
+            let x = min(Double(state.opponent.map.size - 1), max(0, originX + cos(angle) * ring))
+            let y = min(Double(state.opponent.map.size - 1), max(0, originY + sin(angle) * ring))
+            return ScoutPatrol(id: soldier.id, kind: soldier.kind, x: x, y: y, facing: angle + .pi / 2)
+        }
+    }
+
+    private static func applyPosition(_ state: inout ScoutState, x: Double, y: Double) {
+        let maxV = Double(max(state.opponent.map.size - 1, 0))
+        state.x = min(maxV, max(0, x.isFinite ? x : state.x))
+        state.y = min(maxV, max(0, y.isFinite ? y : state.y))
+        state.hiddenInForest = Tactics.isHiddenInForest(map: state.opponent.map, x: state.x, y: state.y)
+    }
+
+    private static func reveal(_ state: inout ScoutState, radius: Double? = nil) {
+        state.fog.beginFrame()
+        let vision = radius ?? visionRadius(state)
+        state.fog.reveal(x: state.x, y: state.y, radius: vision)
         let origin = GridPoint(Int(state.x.rounded()), Int(state.y.rounded()))
         for building in state.opponent.buildings {
-            if building.center.manhattan(to: origin) <= 8 {
+            let visible = state.fog.isExplored(x: Double(building.center.x) + 0.5, y: Double(building.center.y) + 0.5)
+            if visible || building.center.manhattan(to: origin) <= Int(vision.rounded()) {
                 state.revealed.insert(building.id)
             }
         }
