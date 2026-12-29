@@ -1,5 +1,4 @@
 import Foundation
-import GLTFKit2
 import SceneKit
 import SiegeWarsCore
 
@@ -203,25 +202,18 @@ final class Model3DLibrary: @unchecked Sendable {
     private func loadScene(url: URL) async -> LoadedScene? {
         await withCheckedContinuation { continuation in
             let resumeOnce = ResumeOnce<LoadedScene?>(continuation)
-            GLTFAsset.load(with: url, options: [:]) { _, status, asset, error, _ in
-                if status == .error || (error != nil && status != .complete) {
+            GLTFModelLoader.loadURL(url) { model, _ in
+                guard let model else {
                     resumeOnce.finish(nil)
                     return
                 }
-                guard status == .complete, let asset else {
-                    if status == .complete {
-                        resumeOnce.finish(nil)
-                    }
-                    return
-                }
-                let source = GLTFSCNSceneSource(asset: asset)
-                guard let scene = source.defaultScene else {
-                    resumeOnce.finish(nil)
-                    return
+                let scene = SCNScene()
+                for child in model.rootNode.childNodes {
+                    scene.rootNode.addChildNode(child)
                 }
                 var animations: [String: SCNAnimation] = [:]
-                for animation in source.animations {
-                    animations[animation.name] = animation.animationPlayer.animation
+                for (name, animation) in model.animations {
+                    animations[name] = animation
                 }
                 resumeOnce.finish(LoadedScene(scene: scene, animations: animations))
             }

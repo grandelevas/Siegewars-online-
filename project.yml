@@ -58,6 +58,8 @@ targets:
         SWIFT_VERSION: "5.9"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         ENABLE_PREVIEWS: YES
+        SWIFT_OBJC_BRIDGING_HEADER: SiegeWarsOnline/Render3D/SiegeWarsOnline-Bridging-Header.h
+        CLANG_ENABLE_MODULES: YES
     info:
       path: SiegeWarsOnline/Resources/Info.plist
       properties:
