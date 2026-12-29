@@ -82,6 +82,103 @@ public enum Heightfield3D {
         return mix(mix(s00, s10, tx), mix(s01, s11, tx), ty)
     }
 
+    /// Precomputed tile samples so terrain baking interpolates in microseconds
+    /// instead of re-running shoreline scans for every pixel.
+    public struct Field: Sendable {
+        public let mapSize: Int
+        public let seed: UInt64
+        private let tiles: [Sample]
+
+        public init(map: GameMap) {
+            mapSize = max(map.size, 0)
+            seed = map.seed
+            var built: [Sample] = []
+            built.reserveCapacity(mapSize * mapSize)
+            if mapSize > 0 {
+                for y in 0..<mapSize {
+                    for x in 0..<mapSize {
+                        built.append(Heightfield3D.tileSample(map: map, point: GridPoint(x, y)))
+                    }
+                }
+            }
+            tiles = built
+        }
+
+        public func tileSample(x: Int, y: Int) -> Sample {
+            guard mapSize > 0, !tiles.isEmpty else {
+                return Sample(
+                    height: 0.48,
+                    grass: 0.9,
+                    dirt: 0.1,
+                    rock: 0,
+                    snow: 0,
+                    sand: 0,
+                    waterDepth: 0
+                )
+            }
+            let cx = min(max(x, 0), mapSize - 1)
+            let cy = min(max(y, 0), mapSize - 1)
+            return tiles[cy * mapSize + cx]
+        }
+
+        public func cornerSample(x: Int, y: Int) -> Sample {
+            var height = 0.0
+            var grass = 0.0
+            var dirt = 0.0
+            var rock = 0.0
+            var snow = 0.0
+            var sand = 0.0
+            var weight = 0.0
+            for oy in -1...0 {
+                for ox in -1...0 {
+                    let tile = tileSample(x: x + ox, y: y + oy)
+                    height += tile.height
+                    grass += tile.grass
+                    dirt += tile.dirt
+                    rock += tile.rock
+                    snow += tile.snow
+                    sand += tile.sand
+                    weight += 1
+                }
+            }
+            let inv = 1 / max(weight, 1)
+            height *= inv
+            grass *= inv
+            dirt *= inv
+            rock *= inv
+            snow *= inv
+            sand *= inv
+            let depth = max(0, waterLevel - height)
+            return Sample(
+                height: height,
+                grass: grass,
+                dirt: dirt,
+                rock: rock,
+                snow: snow,
+                sand: sand,
+                waterDepth: depth
+            )
+        }
+
+        public func sample(gridX: Double, gridY: Double) -> Sample {
+            let x = finite(gridX)
+            let y = finite(gridY)
+            let x0 = Int(floor(x))
+            let y0 = Int(floor(y))
+            let tx = x - Double(x0)
+            let ty = y - Double(y0)
+            let s00 = cornerSample(x: x0, y: y0)
+            let s10 = cornerSample(x: x0 + 1, y: y0)
+            let s01 = cornerSample(x: x0, y: y0 + 1)
+            let s11 = cornerSample(x: x0 + 1, y: y0 + 1)
+            return mix(mix(s00, s10, tx), mix(s01, s11, tx), ty)
+        }
+
+        public func height(gridX: Double, gridY: Double) -> Double {
+            sample(gridX: gridX, gridY: gridY).height
+        }
+    }
+
     public static func height(map: GameMap, gridX: Double, gridY: Double) -> Double {
         sample(map: map, gridX: gridX, gridY: gridY).height
     }

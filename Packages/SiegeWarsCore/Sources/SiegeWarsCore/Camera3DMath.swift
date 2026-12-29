@@ -11,6 +11,19 @@ public enum Camera3DMath {
     public static let minPitchDegrees: Double = 38
     public static let maxPitchDegrees: Double = 68
     public static let defaultYaw: Double = 0.55
+    public static let cameraZNear: Double = 0.5
+    public static let cameraZFar: Double = 1200
+    /// Fog must start beyond the farthest orbit so it can never paint the
+    /// whole viewport as sky-colored haze.
+    public static let fogStartDistance: Double = 260
+    public static let fogEndDistance: Double = 720
+    public static let terrainTextureSize: Int = 2048
+    public static let terrainTextureBudgetBytes: Int = 24 * 1024 * 1024
+    public static let lookAtLift: Double = 1.2
+
+    public static var terrainTextureBytes: Int {
+        terrainTextureSize * terrainTextureSize * 4
+    }
 
     public struct Pose: Equatable, Sendable {
         public var focusX: Double
@@ -34,6 +47,18 @@ public enum Camera3DMath {
 
         public init(x: Double, z: Double) {
             self.x = x
+            self.z = z
+        }
+    }
+
+    public struct WorldPoint: Equatable, Sendable {
+        public var x: Double
+        public var y: Double
+        public var z: Double
+
+        public init(x: Double, y: Double, z: Double) {
+            self.x = x
+            self.y = y
             self.z = z
         }
     }
@@ -149,5 +174,49 @@ public enum Camera3DMath {
         next.focusX = finite(pose.focusX) + delta.x
         next.focusZ = finite(pose.focusZ) + delta.z
         return next
+    }
+
+    /// World-space camera position for an orbit pose. Matches SceneKit
+    /// `applyCamera`: yaw 0 sits on +Z and the camera looks toward −Z.
+    public static func cameraWorldPosition(pose: Pose, focusY: Double) -> WorldPoint {
+        let pitch = clampPitch(pose.pitchDegrees) * .pi / 180
+        let yaw = finite(pose.yaw)
+        let distance = clampDistance(pose.distance)
+        let horiz = distance * cos(pitch)
+        let y = finite(focusY, fallback: lookAtLift)
+        return WorldPoint(
+            x: finite(pose.focusX) + sin(yaw) * horiz,
+            y: y + distance * sin(pitch),
+            z: finite(pose.focusZ) + cos(yaw) * horiz
+        )
+    }
+
+    /// Unit look vector from the camera toward the orbit focus.
+    public static func cameraForward(pose: Pose, focusY: Double) -> WorldPoint {
+        let position = cameraWorldPosition(pose: pose, focusY: focusY)
+        let dx = finite(pose.focusX) - position.x
+        let dy = finite(focusY, fallback: lookAtLift) - position.y
+        let dz = finite(pose.focusZ) - position.z
+        let length = max(1e-12, sqrt(dx * dx + dy * dy + dz * dz))
+        return WorldPoint(x: dx / length, y: dy / length, z: dz / length)
+    }
+
+    /// Intersection of the camera ray with the horizontal plane `y = groundY`.
+    public static func groundHit(
+        position: WorldPoint,
+        forward: WorldPoint,
+        groundY: Double
+    ) -> WorldPoint? {
+        let fy = finite(forward.y)
+        guard fy < -1e-9 else { return nil }
+        let originY = finite(position.y)
+        let plane = finite(groundY)
+        let t = (plane - originY) / fy
+        guard t.isFinite, t > 0 else { return nil }
+        return WorldPoint(
+            x: finite(position.x) + finite(forward.x) * t,
+            y: plane,
+            z: finite(position.z) + finite(forward.z) * t
+        )
     }
 }

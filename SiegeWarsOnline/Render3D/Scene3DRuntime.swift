@@ -13,6 +13,7 @@ protocol Scene3DWorld: AnyObject {
     func syncCamera(_ pose: Camera3DMath.Pose)
     func preferredFocus() -> (x: Double, z: Double)
     func takePendingFocus() -> (x: Double, z: Double)?
+    func cameraLookAtY(focusX: Double, focusZ: Double) -> Double
 }
 
 @MainActor
@@ -27,6 +28,7 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     private var dragMoved = false
     private var lastDrag: CGPoint?
     private weak var oneFingerPan: UIPanGestureRecognizer?
+    nonisolated private let renderGate = RenderStepGate()
 
     init(world: Scene3DWorld, view: SCNView) {
         self.world = world
@@ -49,13 +51,19 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         view.isPlaying = true
         view.rendersContinuously = true
         view.backgroundColor = UIColor(red: 0.62, green: 0.78, blue: 0.92, alpha: 1)
+        pinCamera()
+    }
+
+    func pinCamera() {
         view.pointOfView = world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true)
             ?? findCamera(in: world.scnScene.rootNode)
     }
 
     nonisolated func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        guard renderGate.tryEnter() else { return }
         Task { @MainActor in
             self.step(time: time)
+            self.renderGate.leave()
         }
     }
 
@@ -71,6 +79,7 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         }
         world.syncCamera(pose)
         Water3DBuilder.animate(in: world.scnScene, time: time)
+        pinCamera()
         applyCamera()
     }
 
@@ -95,20 +104,14 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
 
     func applyCamera() {
         clampPose()
+        pinCamera()
         guard let cameraNode = view.pointOfView else { return }
-        let pitch = Float(pose.pitchDegrees * .pi / 180)
-        let yaw = Float(pose.yaw)
-        let distance = Float(pose.distance)
-        let focusY = Float(Heightfield3D.waterLevel) + 1.2
-        let cx = Float(pose.focusX)
-        let cz = Float(pose.focusZ)
-        let horiz = distance * cos(pitch)
-        cameraNode.position = SCNVector3(
-            cx + sin(yaw) * horiz,
-            focusY + distance * sin(pitch),
-            cz + cos(yaw) * horiz
-        )
-        cameraNode.look(at: SCNVector3(cx, focusY, cz))
+        let focusY = world.cameraLookAtY(focusX: pose.focusX, focusZ: pose.focusZ)
+        let position = Camera3DMath.cameraWorldPosition(pose: pose, focusY: focusY)
+        cameraNode.position = SCNVector3(Float(position.x), Float(position.y), Float(position.z))
+        cameraNode.look(at: SCNVector3(Float(pose.focusX), Float(focusY), Float(pose.focusZ)))
+        cameraNode.camera?.zNear = CGFloat(Camera3DMath.cameraZNear)
+        cameraNode.camera?.zFar = CGFloat(Camera3DMath.cameraZFar)
     }
 
     func clampPose(mapSize: Int = Catalog.mapSize) {
@@ -258,6 +261,25 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         gesturing = false
         inertia = hypot(velocity.x, velocity.y) < 40 ? .zero : velocity
         applyCamera()
+    }
+}
+
+private final class RenderStepGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy = false
+
+    func tryEnter() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if busy { return false }
+        busy = true
+        return true
+    }
+
+    func leave() {
+        lock.lock()
+        busy = false
+        lock.unlock()
     }
 }
 

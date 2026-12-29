@@ -97,6 +97,17 @@ final class Castle3DScene: Scene3DWorld {
         return focus
     }
 
+    func cameraLookAtY(focusX: Double, focusZ: Double) -> Double {
+        guard let session = sessionProvider?() else {
+            return Heightfield3D.waterLevel + Camera3DMath.lookAtLift
+        }
+        return Heightfield3D.height(
+            map: session.state.map,
+            gridX: Heightfield3D.gridX(worldX: focusX),
+            gridY: Heightfield3D.gridY(worldZ: focusZ)
+        )
+    }
+
     private func recenterOnVillageIfNeeded(_ session: GameSession) {
         guard let castle = session.state.buildings.first(where: { $0.kind == .castle }) else {
             centeredOnCastle = false
@@ -281,11 +292,10 @@ final class Castle3DScene: Scene3DWorld {
     private func refreshBuildings(_ session: GameSession, time: TimeInterval) {
         let signature = session.state.buildings.map {
             "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\(Int($0.progress * 20)):\($0.origin.x),\($0.origin.y)"
-        }.joined(separator: "|") + " reloc:\(session.relocatingBuildingID ?? -1) ready:\(library.isReady)"
+        }.joined(separator: "|") + " reloc:\(session.relocatingBuildingID ?? -1) ready:\(library.isReady) rev:\(library.revision)"
         guard signature != buildingSignature else { return }
         buildingSignature = signature
         buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
-        guard library.isReady else { return }
 
         for building in session.state.buildings {
             if session.layoutEditMode, session.relocatingBuildingID == building.id { continue }
@@ -299,6 +309,9 @@ final class Castle3DScene: Scene3DWorld {
                 if let scaffold = library.instantiateStatic("buildings/construction") {
                     fit(scaffold, footprint: size)
                     node.addChildNode(scaffold)
+                } else {
+                    library.requestLoad("buildings/construction")
+                    node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
                 }
             } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
                 fit(model, footprint: size)
@@ -308,10 +321,36 @@ final class Castle3DScene: Scene3DWorld {
                     scatterProps(around: node, kind: building.kind, seed: building.id)
                     addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
                 }
+            } else {
+                library.requestLoad("buildings/\(building.kind.rawValue)")
+                node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
             }
             buildingRoot.addChildNode(node)
         }
         _ = time
+    }
+
+    private func placeholderBuilding(footprint: GridSize, kind: BuildingKind) -> SCNNode {
+        let width = CGFloat(max(footprint.width, 1)) * CGFloat(Heightfield3D.metersPerTile) * 0.72
+        let length = CGFloat(max(footprint.height, 1)) * CGFloat(Heightfield3D.metersPerTile) * 0.72
+        let height: CGFloat = kind == .castle ? 6.4 : 3.2
+        let box = SCNBox(width: width, height: height, length: length, chamferRadius: 0.12)
+        let color: UIColor
+        switch kind {
+        case .castle:
+            color = UIColor(red: 0.62, green: 0.58, blue: 0.50, alpha: 1)
+        case .wall, .gate, .defenseTower:
+            color = UIColor(red: 0.55, green: 0.52, blue: 0.46, alpha: 1)
+        default:
+            color = UIColor(red: 0.58, green: 0.42, blue: 0.26, alpha: 1)
+        }
+        box.firstMaterial?.diffuse.contents = color
+        box.firstMaterial?.lightingModel = .physicallyBased
+        let node = SCNNode(geometry: box)
+        node.position.y = Float(height) * 0.5
+        node.castsShadow = true
+        node.name = "placeholder-\(kind.rawValue)"
+        return node
     }
 
     private func fit(_ node: SCNNode, footprint: GridSize) {

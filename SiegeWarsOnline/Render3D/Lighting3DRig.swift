@@ -11,10 +11,10 @@ final class Lighting3DRig {
 
     func install(in scene: SCNScene) {
         scene.background.contents = UIColor(red: 0.62, green: 0.78, blue: 0.92, alpha: 1)
-        scene.fogStartDistance = 90
-        scene.fogEndDistance = 280
+        scene.fogStartDistance = CGFloat(Camera3DMath.fogStartDistance)
+        scene.fogEndDistance = CGFloat(Camera3DMath.fogEndDistance)
         scene.fogDensityExponent = 1.1
-        scene.fogColor = UIColor(red: 0.86, green: 0.78, blue: 0.62, alpha: 1)
+        scene.fogColor = UIColor(red: 0.62, green: 0.78, blue: 0.92, alpha: 1)
         scene.lightingEnvironment.contents = UIColor(red: 0.72, green: 0.82, blue: 0.95, alpha: 1)
         scene.lightingEnvironment.intensity = 1.15
 
@@ -61,8 +61,8 @@ final class Lighting3DRig {
         camera.bloomBlurRadius = 6
         camera.vignettingIntensity = 0.18
         camera.vignettingPower = 0.7
-        camera.zNear = 0.2
-        camera.zFar = 520
+        camera.zNear = CGFloat(Camera3DMath.cameraZNear)
+        camera.zFar = CGFloat(Camera3DMath.cameraZFar)
         camera.screenSpaceAmbientOcclusionIntensity = 0
         cameraNode.camera = camera
         cameraNode.name = "camera3D"
