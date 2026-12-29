@@ -1,0 +1,217 @@
+import SceneKit
+import SiegeWarsCore
+import UIKit
+
+@MainActor
+final class Battle3DScene: Scene3DWorld {
+    let scnScene = SCNScene()
+    var sessionProvider: (() -> GameSession?)?
+    private let lighting = Lighting3DRig()
+    private let library = Model3DLibrary.shared
+    private let terrainRoot = SCNNode()
+    private let waterRoot = SCNNode()
+    private let natureRoot = SCNNode()
+    private let buildingRoot = SCNNode()
+    private let unitRoot = SCNNode()
+    private let overlayRoot = SCNNode()
+    private var mapSeed: UInt64?
+    private var buildingSignature = ""
+    private var unitNodes: [Int: SCNNode] = [:]
+    private var unitClips: [Int: String] = [:]
+    private var dragStart: CGPoint?
+    private var dragStartWorld: SCNVector3?
+
+    var locksOneFingerPan: Bool { true }
+
+    init() {
+        lighting.install(in: scnScene)
+        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot].forEach {
+            scnScene.rootNode.addChildNode($0)
+        }
+        terrainRoot.name = "terrain3D"
+        Task.detached(priority: .userInitiated) {
+            await Model3DLibrary.shared.loadIfNeeded()
+        }
+    }
+
+    func attach(sessionProvider: @escaping () -> GameSession?) {
+        self.sessionProvider = sessionProvider
+    }
+
+    func tick(time: TimeInterval, viewSize: CGSize) {
+        guard let battle = sessionProvider?()?.engine.battle else { return }
+        if library.isReady, natureRoot.childNodes.isEmpty {
+            mapSeed = nil
+        }
+        rebuildIfNeeded(battle)
+        refreshBuildings(battle)
+        refreshUnits(battle)
+        _ = time
+        _ = viewSize
+    }
+
+    func syncCamera(_ pose: Camera3DMath.Pose) {
+        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)))
+    }
+
+    func handleTap(at viewPoint: CGPoint, in view: SCNView) {
+        guard let session = sessionProvider?(), let battle = session.engine.battle else { return }
+        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) else { return }
+        if let unit = battle.units.first(where: { $0.isAttacker && $0.hp > 0 && Int($0.x.rounded()) == tile.x && Int($0.y.rounded()) == tile.y }) {
+            session.engine.selectBattleUnits([unit.id])
+            session.bump()
+        } else if !battle.selectedIDs.isEmpty {
+            session.engine.commandBattle(target: tile)
+            session.bump()
+        }
+    }
+
+    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool) {
+        guard let session = sessionProvider?(), let battle = session.engine.battle else { return }
+        if began {
+            dragStart = viewPoint
+            if let tile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) {
+                dragStartWorld = World3D.tileCenter(map: battle.map, tile)
+            }
+            return
+        }
+        if ended, let start = dragStart {
+            let dx = viewPoint.x - start.x
+            let dy = viewPoint.y - start.y
+            if hypot(dx, dy) > 18, let startWorld = dragStartWorld,
+               let endTile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) {
+                let endWorld = World3D.tileCenter(map: battle.map, endTile)
+                let minX = min(startWorld.x, endWorld.x)
+                let maxX = max(startWorld.x, endWorld.x)
+                let minZ = min(startWorld.z, endWorld.z)
+                let maxZ = max(startWorld.z, endWorld.z)
+                let ids = battle.units.filter { unit in
+                    guard unit.isAttacker, unit.hp > 0 else { return false }
+                    let pos = World3D.position(map: battle.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5)
+                    return pos.x >= minX && pos.x <= maxX && pos.z >= minZ && pos.z <= maxZ
+                }.map(\.id)
+                session.engine.selectBattleUnits(ids)
+                session.bump()
+            } else {
+                handleTap(at: viewPoint, in: view)
+            }
+            dragStart = nil
+            dragStartWorld = nil
+        }
+    }
+
+    private func rebuildIfNeeded(_ battle: BattleState) {
+        guard mapSeed != battle.map.seed || terrainRoot.childNodes.isEmpty else { return }
+        mapSeed = battle.map.seed
+        terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
+        waterRoot.childNodes.forEach { $0.removeFromParentNode() }
+        natureRoot.childNodes.forEach { $0.removeFromParentNode() }
+        let terrain = Terrain3DBuilder.build(map: battle.map, buildings: [])
+        terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
+        waterRoot.addChildNode(Water3DBuilder.build(map: battle.map))
+        guard library.isReady else { return }
+        for tree in battle.map.treeEntities {
+            let key: String
+            if tree.stage == .stump {
+                key = "nature/stump"
+            } else if tree.species == .oak {
+                key = "nature/oak_\(1 + tree.id % 5)"
+            } else if tree.species == .spruce {
+                key = "nature/spruce_\(1 + tree.id % 2)"
+            } else {
+                key = "nature/pine_\(1 + tree.id % 4)"
+            }
+            guard let node = library.instantiateStatic(key) else { continue }
+            node.position = World3D.position(map: battle.map, gridX: tree.x, gridY: tree.y)
+            natureRoot.addChildNode(node)
+        }
+        for y in battle.deployZoneMinY..<battle.map.size {
+            for x in 0..<battle.map.size where battle.map.terrain(at: GridPoint(x, y)) != .water {
+                let marker = SCNCylinder(radius: 1.2, height: 0.03)
+                marker.firstMaterial?.diffuse.contents = UIColor(red: 0.25, green: 0.45, blue: 0.9, alpha: 0.28)
+                let node = SCNNode(geometry: marker)
+                node.position = World3D.tileCenter(map: battle.map, GridPoint(x, y), lift: 0.05)
+                overlayRoot.addChildNode(node)
+            }
+        }
+    }
+
+    private func refreshBuildings(_ battle: BattleState) {
+        let signature = battle.buildings.map { "\($0.id):\($0.hp)" }.joined(separator: "|") + " ready:\(library.isReady)"
+        guard signature != buildingSignature else { return }
+        buildingSignature = signature
+        buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
+        guard library.isReady else { return }
+        for building in battle.buildings where building.hp > 0 {
+            guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else { continue }
+            let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
+            let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
+            let size = GridSize(width, height)
+            model.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+            model.eulerAngles.y = Float(building.rotation % 4) * (.pi / 2)
+            let damage = 1 - Float(building.hp) / Float(max(1, building.maxHP))
+            if damage > 0.2 {
+                Material3D.prepareLoadedMaterials(
+                    on: model,
+                    wind: false,
+                    tint: UIColor(red: 0.55, green: 0.22, blue: 0.16, alpha: 1)
+                )
+            }
+            buildingRoot.addChildNode(model)
+        }
+    }
+
+    private func refreshUnits(_ battle: BattleState) {
+        var seen = Set<Int>()
+        for unit in battle.units where unit.hp > 0 {
+            seen.insert(unit.id)
+            let node = unitNodes[unit.id] ?? makeUnit(unit)
+            unitNodes[unit.id] = node
+            node.position = World3D.position(map: battle.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5)
+            node.eulerAngles.y = World3D.yawFacing(dx: cos(unit.facing), dy: sin(unit.facing))
+            let moving = unit.destX != nil || unit.destY != nil
+            let clip: String
+            if unit.attackCooldown > 0.55 {
+                switch unit.kind {
+                case .swordsman: clip = "SwordAttack"
+                case .spearman: clip = "SpearThrust"
+                case .archer: clip = "BowShoot"
+                }
+            } else if moving {
+                clip = "Run"
+            } else {
+                clip = unit.kind == .swordsman ? "ShieldIdle" : "CombatIdle"
+            }
+            if unitClips[unit.id] != clip {
+                library.playCharacterClip(clip, on: node, female: false)
+                unitClips[unit.id] = clip
+            }
+            if unit.selected {
+                if node.childNode(withName: "selectRing", recursively: false) == nil {
+                    let ring = SCNTorus(ringRadius: 0.55, pipeRadius: 0.045)
+                    ring.firstMaterial?.emission.contents = UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 1)
+                    let torus = SCNNode(geometry: ring)
+                    torus.name = "selectRing"
+                    node.addChildNode(torus)
+                }
+            } else {
+                node.childNode(withName: "selectRing", recursively: false)?.removeFromParentNode()
+            }
+            if !unit.isAttacker {
+                Material3D.prepareLoadedMaterials(on: node, wind: false, tint: UIColor(red: 0.85, green: 0.28, blue: 0.22, alpha: 1))
+            }
+        }
+        for (id, node) in unitNodes where !seen.contains(id) {
+            node.removeFromParentNode()
+            unitNodes.removeValue(forKey: id)
+            unitClips.removeValue(forKey: id)
+        }
+    }
+
+    private func makeUnit(_ unit: BattleUnit) -> SCNNode {
+        let node = library.instantiateSkinned("characters/\(unit.kind.rawValue)") ?? SCNNode(geometry: SCNCapsule(capRadius: 0.22, height: 1.5))
+        node.name = "battle-unit-\(unit.id)"
+        unitRoot.addChildNode(node)
+        return node
+    }
+}

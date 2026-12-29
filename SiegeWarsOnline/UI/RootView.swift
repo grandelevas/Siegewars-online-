@@ -36,7 +36,7 @@ struct PlayScreen: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            MapCanvasView()
+            Map3DCanvasView()
                 .ignoresSafeArea()
             VStack(spacing: 8) {
                 HUDBar()

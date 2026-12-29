@@ -1,0 +1,1899 @@
+{
+ "units": "meters",
+ "up": "+Y",
+ "forward": "+Z",
+ "oneShotClips": [
+  "Interact",
+  "PickUp",
+  "SwordAttack",
+  "SwordCombo",
+  "Block",
+  "Throw",
+  "Hit",
+  "Death",
+  "SpearThrust",
+  "BowShoot"
+ ],
+ "assets": {
+  "nature/oak_1": {
+   "file": "nature/oak_1.gltf",
+   "triangles": 6265,
+   "boundsMin": [
+    -2.19,
+    -0.24,
+    -2.22
+   ],
+   "boundsMax": [
+    2.12,
+    7.02,
+    2.35
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_1",
+   "role": "TreeSpecies.oak"
+  },
+  "nature/oak_2": {
+   "file": "nature/oak_2.gltf",
+   "triangles": 5648,
+   "boundsMin": [
+    -2.22,
+    -0.24,
+    -1.85
+   ],
+   "boundsMax": [
+    2.24,
+    7.4,
+    2.42
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_2",
+   "role": "TreeSpecies.oak"
+  },
+  "nature/oak_3": {
+   "file": "nature/oak_3.gltf",
+   "triangles": 3505,
+   "boundsMin": [
+    -1.99,
+    -0.24,
+    -2.06
+   ],
+   "boundsMax": [
+    2.08,
+    9.18,
+    2.18
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_3",
+   "role": "TreeSpecies.oak"
+  },
+  "nature/oak_4": {
+   "file": "nature/oak_4.gltf",
+   "triangles": 4066,
+   "boundsMin": [
+    -1.8,
+    -0.24,
+    -2.08
+   ],
+   "boundsMax": [
+    2.03,
+    9.2,
+    1.68
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_4",
+   "role": "TreeSpecies.oak"
+  },
+  "nature/oak_5": {
+   "file": "nature/oak_5.gltf",
+   "triangles": 3182,
+   "boundsMin": [
+    -1.91,
+    -0.24,
+    -2.16
+   ],
+   "boundsMax": [
+    1.76,
+    6.76,
+    2.06
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_5",
+   "role": "TreeSpecies.oak"
+  },
+  "nature/pine_1": {
+   "file": "nature/pine_1.gltf",
+   "triangles": 3947,
+   "boundsMin": [
+    -2.45,
+    -0.24,
+    -2.48
+   ],
+   "boundsMax": [
+    2.5,
+    7.08,
+    2.06
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_1",
+   "role": "TreeSpecies.pine"
+  },
+  "nature/pine_2": {
+   "file": "nature/pine_2.gltf",
+   "triangles": 3648,
+   "boundsMin": [
+    -2.89,
+    -0.24,
+    -2.69
+   ],
+   "boundsMax": [
+    2.84,
+    7.14,
+    2.53
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_2",
+   "role": "TreeSpecies.pine"
+  },
+  "nature/pine_3": {
+   "file": "nature/pine_3.gltf",
+   "triangles": 3370,
+   "boundsMin": [
+    -2.87,
+    -0.24,
+    -2.95
+   ],
+   "boundsMax": [
+    2.93,
+    10,
+    2.42
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_4",
+   "role": "TreeSpecies.pine"
+  },
+  "nature/pine_4": {
+   "file": "nature/pine_4.gltf",
+   "triangles": 1646,
+   "boundsMin": [
+    -2.99,
+    -0.24,
+    -3.78
+   ],
+   "boundsMax": [
+    3.43,
+    8.49,
+    2.44
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_5",
+   "role": "TreeSpecies.pine"
+  },
+  "nature/spruce_1": {
+   "file": "nature/spruce_1.gltf",
+   "triangles": 4964,
+   "boundsMin": [
+    -1.9,
+    -0.29,
+    -2.06
+   ],
+   "boundsMax": [
+    1.35,
+    8.95,
+    1.53
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_3",
+   "role": "TreeSpecies.spruce"
+  },
+  "nature/spruce_2": {
+   "file": "nature/spruce_2.gltf",
+   "triangles": 3947,
+   "boundsMin": [
+    -1.84,
+    -0.31,
+    -1.86
+   ],
+   "boundsMax": [
+    1.87,
+    9.21,
+    1.55
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pine_1",
+   "role": "TreeSpecies.spruce"
+  },
+  "nature/tree_hero": {
+   "file": "nature/tree_hero.gltf",
+   "triangles": 9134,
+   "boundsMin": [
+    -3.97,
+    -0.12,
+    -3.32
+   ],
+   "boundsMax": [
+    2.37,
+    11.25,
+    2.2
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "TwistedTree_2",
+   "role": "landmark broadleaf"
+  },
+  "nature/bush": {
+   "file": "nature/bush.gltf",
+   "triangles": 900,
+   "boundsMin": [
+    -0.92,
+    -0.23,
+    -0.97
+   ],
+   "boundsMax": [
+    0.99,
+    1.35,
+    0.99
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Bush_Common"
+  },
+  "nature/bush_flowering": {
+   "file": "nature/bush_flowering.gltf",
+   "triangles": 1368,
+   "boundsMin": [
+    -0.92,
+    -0.23,
+    -0.97
+   ],
+   "boundsMax": [
+    0.99,
+    1.35,
+    0.99
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Bush_Common_Flowers"
+  },
+  "nature/fern": {
+   "file": "nature/fern.gltf",
+   "triangles": 288,
+   "boundsMin": [
+    -0.22,
+    -0.01,
+    -0.2
+   ],
+   "boundsMax": [
+    0.23,
+    0.12,
+    0.22
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Fern_1"
+  },
+  "nature/flowers_a": {
+   "file": "nature/flowers_a.gltf",
+   "triangles": 755,
+   "boundsMin": [
+    -0.21,
+    -0.01,
+    -0.28
+   ],
+   "boundsMax": [
+    0.31,
+    0.71,
+    0.28
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Flower_3_Group"
+  },
+  "nature/flowers_b": {
+   "file": "nature/flowers_b.gltf",
+   "triangles": 1690,
+   "boundsMin": [
+    -0.28,
+    -0.02,
+    -0.19
+   ],
+   "boundsMax": [
+    0.25,
+    0.73,
+    0.22
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Flower_4_Group"
+  },
+  "nature/flower_single_a": {
+   "file": "nature/flower_single_a.gltf",
+   "triangles": 285,
+   "boundsMin": [
+    -0.17,
+    -0.01,
+    -0.18
+   ],
+   "boundsMax": [
+    0.15,
+    0.72,
+    0.12
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Flower_3_Single"
+  },
+  "nature/flower_single_b": {
+   "file": "nature/flower_single_b.gltf",
+   "triangles": 642,
+   "boundsMin": [
+    -0.15,
+    -0.01,
+    -0.12
+   ],
+   "boundsMax": [
+    0.17,
+    0.72,
+    0.11
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Flower_4_Single"
+  },
+  "nature/clover": {
+   "file": "nature/clover.gltf",
+   "triangles": 379,
+   "boundsMin": [
+    -0.2,
+    -0.01,
+    -0.16
+   ],
+   "boundsMax": [
+    0.12,
+    0.45,
+    0.15
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Clover_1"
+  },
+  "nature/plant": {
+   "file": "nature/plant.gltf",
+   "triangles": 120,
+   "boundsMin": [
+    -0.43,
+    -0.02,
+    -0.46
+   ],
+   "boundsMax": [
+    0.34,
+    0.59,
+    0.37
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Plant_1"
+  },
+  "nature/plant_ground": {
+   "file": "nature/plant_ground.gltf",
+   "triangles": 112,
+   "boundsMin": [
+    -0.56,
+    0.04,
+    -0.68
+   ],
+   "boundsMax": [
+    0.49,
+    0.24,
+    0.41
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Plant_7_Big"
+  },
+  "nature/grass_short": {
+   "file": "nature/grass_short.gltf",
+   "triangles": 155,
+   "boundsMin": [
+    -0.14,
+    -0.01,
+    -0.19
+   ],
+   "boundsMax": [
+    0.11,
+    0.52,
+    0.1
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Grass_Common_Short"
+  },
+  "nature/grass_tall": {
+   "file": "nature/grass_tall.gltf",
+   "triangles": 326,
+   "boundsMin": [
+    -0.18,
+    -0.01,
+    -0.22
+   ],
+   "boundsMax": [
+    0.22,
+    0.83,
+    0.23
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Grass_Common_Tall"
+  },
+  "nature/grass_wispy": {
+   "file": "nature/grass_wispy.gltf",
+   "triangles": 494,
+   "boundsMin": [
+    -0.44,
+    -0.05,
+    -0.35
+   ],
+   "boundsMax": [
+    0.36,
+    0.59,
+    0.38
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Grass_Wispy_Short"
+  },
+  "nature/rock_1": {
+   "file": "nature/rock_1.gltf",
+   "triangles": 342,
+   "boundsMin": [
+    -1.04,
+    -0.16,
+    -0.69
+   ],
+   "boundsMax": [
+    0.9,
+    1.19,
+    1.1
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_1"
+  },
+  "nature/pebble_1": {
+   "file": "nature/pebble_1.gltf",
+   "triangles": 136,
+   "boundsMin": [
+    -0.22,
+    -0.01,
+    -0.16
+   ],
+   "boundsMax": [
+    0.28,
+    0.09,
+    0.21
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pebble_Round_1"
+  },
+  "nature/rock_2": {
+   "file": "nature/rock_2.gltf",
+   "triangles": 244,
+   "boundsMin": [
+    -1.03,
+    -0.03,
+    -0.7
+   ],
+   "boundsMax": [
+    0.8,
+    1.11,
+    0.79
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_2"
+  },
+  "nature/pebble_2": {
+   "file": "nature/pebble_2.gltf",
+   "triangles": 114,
+   "boundsMin": [
+    -0.22,
+    0,
+    -0.22
+   ],
+   "boundsMax": [
+    0.23,
+    0.09,
+    0.19
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pebble_Round_2"
+  },
+  "nature/rock_3": {
+   "file": "nature/rock_3.gltf",
+   "triangles": 522,
+   "boundsMin": [
+    -1.09,
+    -0.19,
+    -0.53
+   ],
+   "boundsMax": [
+    0.96,
+    1.2,
+    1.55
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_3"
+  },
+  "nature/pebble_3": {
+   "file": "nature/pebble_3.gltf",
+   "triangles": 128,
+   "boundsMin": [
+    -0.23,
+    0,
+    -0.22
+   ],
+   "boundsMax": [
+    0.22,
+    0.1,
+    0.26
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Pebble_Round_3"
+  },
+  "nature/path_stones": {
+   "file": "nature/path_stones.gltf",
+   "triangles": 998,
+   "boundsMin": [
+    -0.54,
+    -0.01,
+    -0.7
+   ],
+   "boundsMax": [
+    0.52,
+    0.1,
+    0.77
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "RockPath_Round_Small_1"
+  },
+  "nature/mushroom": {
+   "file": "nature/mushroom.gltf",
+   "triangles": 880,
+   "boundsMin": [
+    -0.33,
+    -0.02,
+    -0.45
+   ],
+   "boundsMax": [
+    0.23,
+    0.45,
+    0.33
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Mushroom_Common"
+  },
+  "nature/stump": {
+   "file": "nature/stump.gltf",
+   "triangles": 392,
+   "boundsMin": [
+    -0.71,
+    -0.24,
+    -0.74
+   ],
+   "boundsMax": [
+    0.71,
+    0.63,
+    0.61
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "CommonTree_1 (cut)",
+   "role": "TreeStage.stump"
+  },
+  "nature/reeds_1": {
+   "file": "nature/reeds_1.gltf",
+   "triangles": 272,
+   "boundsMin": [
+    -0.5,
+    -0.1,
+    -0.55
+   ],
+   "boundsMax": [
+    0.67,
+    1.6,
+    0.55
+   ],
+   "source": "procedural-original"
+  },
+  "nature/reeds_2": {
+   "file": "nature/reeds_2.gltf",
+   "triangles": 176,
+   "boundsMin": [
+    -0.31,
+    -0.1,
+    -0.43
+   ],
+   "boundsMax": [
+    0.33,
+    1.66,
+    0.38
+   ],
+   "source": "procedural-original"
+  },
+  "nature/deposit_coal": {
+   "file": "nature/deposit_coal.gltf",
+   "triangles": 1468,
+   "boundsMin": [
+    -1.48,
+    -0.15,
+    -0.98
+   ],
+   "boundsMax": [
+    1.41,
+    1.12,
+    0.99
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_* + procedural crystals"
+  },
+  "nature/deposit_iron": {
+   "file": "nature/deposit_iron.gltf",
+   "triangles": 1468,
+   "boundsMin": [
+    -1.48,
+    -0.15,
+    -0.98
+   ],
+   "boundsMax": [
+    1.41,
+    1.12,
+    0.99
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_* + procedural crystals"
+  },
+  "nature/deposit_gold": {
+   "file": "nature/deposit_gold.gltf",
+   "triangles": 1468,
+   "boundsMin": [
+    -1.48,
+    -0.15,
+    -0.98
+   ],
+   "boundsMax": [
+    1.41,
+    1.12,
+    0.99
+   ],
+   "source": "quaternius-stylized-nature-megakit",
+   "original": "Rock_Medium_* + procedural crystals"
+  },
+  "buildings/smallHouse": {
+   "file": "buildings/smallHouse.gltf",
+   "triangles": 5467,
+   "boundsMin": [
+    -2.8,
+    -0.4,
+    -2.81
+   ],
+   "boundsMax": [
+    2.8,
+    6.73,
+    2.81
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.smallHouse",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/mediumHouse": {
+   "file": "buildings/mediumHouse.gltf",
+   "triangles": 9109,
+   "boundsMin": [
+    -4.12,
+    -0.4,
+    -4.02
+   ],
+   "boundsMax": [
+    4.12,
+    10.89,
+    4.02
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.mediumHouse",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/largeHouse": {
+   "file": "buildings/largeHouse.gltf",
+   "triangles": 16804,
+   "boundsMin": [
+    -5.97,
+    -0.4,
+    -4.84
+   ],
+   "boundsMax": [
+    5.97,
+    10.89,
+    4.84
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.largeHouse",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/castle": {
+   "file": "buildings/castle.gltf",
+   "triangles": 33831,
+   "boundsMin": [
+    -8.83,
+    -0.4,
+    -8.71
+   ],
+   "boundsMax": [
+    8.83,
+    18.79,
+    8.71
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.castle",
+   "footprintTiles": [
+    6,
+    6
+   ]
+  },
+  "buildings/wall": {
+   "file": "buildings/wall.gltf",
+   "triangles": 72,
+   "boundsMin": [
+    -1.5,
+    -0.3,
+    -1.15
+   ],
+   "boundsMax": [
+    1.5,
+    5,
+    1.15
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.wall",
+   "footprintTiles": [
+    1,
+    1
+   ]
+  },
+  "buildings/gate": {
+   "file": "buildings/gate.gltf",
+   "triangles": 396,
+   "boundsMin": [
+    -4.85,
+    -0.3,
+    -1.73
+   ],
+   "boundsMax": [
+    4.85,
+    8,
+    1.73
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.gate",
+   "footprintTiles": [
+    3,
+    1
+   ]
+  },
+  "buildings/defenseTower": {
+   "file": "buildings/defenseTower.gltf",
+   "triangles": 7517,
+   "boundsMin": [
+    -2.83,
+    -0.4,
+    -2.71
+   ],
+   "boundsMax": [
+    2.83,
+    15.79,
+    2.71
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.defenseTower",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/barracks": {
+   "file": "buildings/barracks.gltf",
+   "triangles": 17117,
+   "boundsMin": [
+    -5.93,
+    -0.4,
+    -5.46
+   ],
+   "boundsMax": [
+    5.93,
+    10.89,
+    5.46
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.barracks",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/granary": {
+   "file": "buildings/granary.gltf",
+   "triangles": 15871,
+   "boundsMin": [
+    -5.93,
+    -0.4,
+    -5.8
+   ],
+   "boundsMax": [
+    5.93,
+    12,
+    5.8
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.granary",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/forester": {
+   "file": "buildings/forester.gltf",
+   "triangles": 4285,
+   "boundsMin": [
+    -2.76,
+    -0.4,
+    -3.1
+   ],
+   "boundsMax": [
+    2.76,
+    6.73,
+    3.1
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.forester",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/woodcutter": {
+   "file": "buildings/woodcutter.gltf",
+   "triangles": 4079,
+   "boundsMin": [
+    -2.76,
+    -0.4,
+    -3.49
+   ],
+   "boundsMax": [
+    2.76,
+    6.73,
+    3.49
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.woodcutter",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/sawmill": {
+   "file": "buildings/sawmill.gltf",
+   "triangles": 6519,
+   "boundsMin": [
+    -5.16,
+    -0.4,
+    -4.64
+   ],
+   "boundsMax": [
+    5.16,
+    6.72,
+    4.64
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.sawmill",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/hunter": {
+   "file": "buildings/hunter.gltf",
+   "triangles": 4717,
+   "boundsMin": [
+    -2.76,
+    -0.4,
+    -3.12
+   ],
+   "boundsMax": [
+    2.76,
+    6.73,
+    3.12
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.hunter",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/quarry": {
+   "file": "buildings/quarry.gltf",
+   "triangles": 2513,
+   "boundsMin": [
+    -4.31,
+    -0.43,
+    -4.43
+   ],
+   "boundsMax": [
+    4.31,
+    6.33,
+    4.43
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.quarry",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/coalMine": {
+   "file": "buildings/coalMine.gltf",
+   "triangles": 2388,
+   "boundsMin": [
+    -4.47,
+    -0.85,
+    -3.81
+   ],
+   "boundsMax": [
+    4.47,
+    4.57,
+    3.81
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.coalMine",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/ironMine": {
+   "file": "buildings/ironMine.gltf",
+   "triangles": 2388,
+   "boundsMin": [
+    -4.47,
+    -0.85,
+    -3.81
+   ],
+   "boundsMax": [
+    4.47,
+    4.57,
+    3.81
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.ironMine",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/goldMine": {
+   "file": "buildings/goldMine.gltf",
+   "triangles": 2388,
+   "boundsMin": [
+    -4.47,
+    -0.85,
+    -3.81
+   ],
+   "boundsMax": [
+    4.47,
+    4.57,
+    3.81
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.goldMine",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/wheatFarm": {
+   "file": "buildings/wheatFarm.gltf",
+   "triangles": 7272,
+   "boundsMin": [
+    -5.88,
+    -0.4,
+    -5.85
+   ],
+   "boundsMax": [
+    5.88,
+    6.72,
+    5.85
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.wheatFarm",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/mill": {
+   "file": "buildings/mill.gltf",
+   "triangles": 9105,
+   "boundsMin": [
+    -4.73,
+    -0.4,
+    -3.47
+   ],
+   "boundsMax": [
+    4.54,
+    15.79,
+    3.47
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.mill",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/bakery": {
+   "file": "buildings/bakery.gltf",
+   "triangles": 5908,
+   "boundsMin": [
+    -4.12,
+    -0.4,
+    -4.72
+   ],
+   "boundsMax": [
+    4.12,
+    7.89,
+    4.72
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.bakery",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/waterworks": {
+   "file": "buildings/waterworks.gltf",
+   "triangles": 5845,
+   "boundsMin": [
+    -3.8,
+    -0.4,
+    -4.42
+   ],
+   "boundsMax": [
+    3.8,
+    6.72,
+    4.42
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.waterworks",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/pigFarm": {
+   "file": "buildings/pigFarm.gltf",
+   "triangles": 7899,
+   "boundsMin": [
+    -6.24,
+    -0.4,
+    -6
+   ],
+   "boundsMax": [
+    6.24,
+    7.89,
+    6
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.pigFarm",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/butcher": {
+   "file": "buildings/butcher.gltf",
+   "triangles": 6654,
+   "boundsMin": [
+    -4.12,
+    -0.4,
+    -4.48
+   ],
+   "boundsMax": [
+    4.12,
+    7.89,
+    4.48
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.butcher",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/fisher": {
+   "file": "buildings/fisher.gltf",
+   "triangles": 5289,
+   "boundsMin": [
+    -2.76,
+    -2,
+    -3.5
+   ],
+   "boundsMax": [
+    2.76,
+    7.78,
+    3.5
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.fisher",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/ironSmelter": {
+   "file": "buildings/ironSmelter.gltf",
+   "triangles": 7487,
+   "boundsMin": [
+    -5.99,
+    -0.4,
+    -5.78
+   ],
+   "boundsMax": [
+    5.99,
+    9.16,
+    5.78
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.ironSmelter",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/goldSmelter": {
+   "file": "buildings/goldSmelter.gltf",
+   "triangles": 7487,
+   "boundsMin": [
+    -5.99,
+    -0.4,
+    -5.78
+   ],
+   "boundsMax": [
+    5.99,
+    9.16,
+    5.78
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.goldSmelter",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/mint": {
+   "file": "buildings/mint.gltf",
+   "triangles": 8237,
+   "boundsMin": [
+    -4.12,
+    -0.4,
+    -4.02
+   ],
+   "boundsMax": [
+    4.12,
+    10.89,
+    4.02
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.mint",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/weaponsmith": {
+   "file": "buildings/weaponsmith.gltf",
+   "triangles": 6917,
+   "boundsMin": [
+    -5.16,
+    -0.4,
+    -4.11
+   ],
+   "boundsMax": [
+    5.16,
+    6.72,
+    4.11
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.weaponsmith",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/armorer": {
+   "file": "buildings/armorer.gltf",
+   "triangles": 8199,
+   "boundsMin": [
+    -4.12,
+    -0.4,
+    -4.51
+   ],
+   "boundsMax": [
+    4.12,
+    7.89,
+    4.51
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.armorer",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/bowyer": {
+   "file": "buildings/bowyer.gltf",
+   "triangles": 6209,
+   "boundsMin": [
+    -4.03,
+    -0.4,
+    -4.32
+   ],
+   "boundsMax": [
+    4.03,
+    6.72,
+    4.32
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.bowyer",
+   "footprintTiles": [
+    3,
+    3
+   ]
+  },
+  "buildings/donkeyFarm": {
+   "file": "buildings/donkeyFarm.gltf",
+   "triangles": 7070,
+   "boundsMin": [
+    -5.93,
+    -0.4,
+    -6.29
+   ],
+   "boundsMax": [
+    5.93,
+    7.89,
+    6.29
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingKind.donkeyFarm",
+   "footprintTiles": [
+    4,
+    4
+   ]
+  },
+  "buildings/construction": {
+   "file": "buildings/construction.gltf",
+   "triangles": 324,
+   "boundsMin": [
+    -2.5,
+    -0.2,
+    -2.5
+   ],
+   "boundsMax": [
+    2.5,
+    4.8,
+    2.5
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "BuildingPhase.constructing",
+   "footprintTiles": [
+    2,
+    2
+   ]
+  },
+  "buildings/prop_barrel": {
+   "file": "buildings/prop_barrel.gltf",
+   "triangles": 686,
+   "boundsMin": [
+    -0.35,
+    0,
+    -0.35
+   ],
+   "boundsMax": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_crate": {
+   "file": "buildings/prop_crate.gltf",
+   "triangles": 230,
+   "boundsMin": [
+    -0.54,
+    0,
+    -0.54
+   ],
+   "boundsMax": [
+    0.54,
+    1.06,
+    0.54
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_sack": {
+   "file": "buildings/prop_sack.gltf",
+   "triangles": 402,
+   "boundsMin": [
+    -0.33,
+    0,
+    -0.24
+   ],
+   "boundsMax": [
+    0.33,
+    0.8,
+    0.3
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_wagon": {
+   "file": "buildings/prop_wagon.gltf",
+   "triangles": 890,
+   "boundsMin": [
+    -0.93,
+    0,
+    -3.15
+   ],
+   "boundsMax": [
+    0.92,
+    1.53,
+    0.87
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_fence": {
+   "file": "buildings/prop_fence.gltf",
+   "triangles": 40,
+   "boundsMin": [
+    -1.03,
+    -0.03,
+    -0.06
+   ],
+   "boundsMax": [
+    1.03,
+    0.81,
+    0.06
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_market_stall": {
+   "file": "buildings/prop_market_stall.gltf",
+   "triangles": 805,
+   "boundsMin": [
+    -0.92,
+    0,
+    -0.46
+   ],
+   "boundsMax": [
+    0.92,
+    2.62,
+    0.47
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_bench": {
+   "file": "buildings/prop_bench.gltf",
+   "triangles": 264,
+   "boundsMin": [
+    -1.39,
+    -0.01,
+    -0.26
+   ],
+   "boundsMax": [
+    1.39,
+    0.53,
+    0.27
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_training_dummy": {
+   "file": "buildings/prop_training_dummy.gltf",
+   "triangles": 1381,
+   "boundsMin": [
+    -0.4,
+    0,
+    -0.29
+   ],
+   "boundsMax": [
+    0.4,
+    1.86,
+    0.29
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_weapon_stand": {
+   "file": "buildings/prop_weapon_stand.gltf",
+   "triangles": 936,
+   "boundsMin": [
+    -0.69,
+    0,
+    -0.49
+   ],
+   "boundsMax": [
+    0.69,
+    1.11,
+    0.49
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_anvil": {
+   "file": "buildings/prop_anvil.gltf",
+   "triangles": 363,
+   "boundsMin": [
+    -0.48,
+    0,
+    -0.2
+   ],
+   "boundsMax": [
+    0.6,
+    0.56,
+    0.2
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_workbench": {
+   "file": "buildings/prop_workbench.gltf",
+   "triangles": 705,
+   "boundsMin": [
+    -1.01,
+    0,
+    -0.51
+   ],
+   "boundsMax": [
+    1.01,
+    0.89,
+    0.51
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_banner": {
+   "file": "buildings/prop_banner.gltf",
+   "triangles": 448,
+   "boundsMin": [
+    0,
+    -1.55,
+    -0.09
+   ],
+   "boundsMax": [
+    1.61,
+    0.84,
+    0.1
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_well_bucket": {
+   "file": "buildings/prop_well_bucket.gltf",
+   "triangles": 514,
+   "boundsMin": [
+    -0.22,
+    0,
+    -0.2
+   ],
+   "boundsMax": [
+    0.22,
+    0.29,
+    0.18
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_log_pile": {
+   "file": "buildings/prop_log_pile.gltf",
+   "triangles": 432,
+   "boundsMin": [
+    -1.2,
+    0,
+    -0.89
+   ],
+   "boundsMax": [
+    1.2,
+    1.2,
+    0.89
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "buildings/prop_plank_pile": {
+   "file": "buildings/prop_plank_pile.gltf",
+   "triangles": 60,
+   "boundsMin": [
+    -1.2,
+    0,
+    -0.55
+   ],
+   "boundsMax": [
+    1.2,
+    0.78,
+    0.6
+   ],
+   "source": "quaternius-medieval-village-megakit + quaternius-fantasy-props-megakit (assembled, with procedural additions)",
+   "role": "prop",
+   "footprintTiles": null
+  },
+  "characters/anims_male": {
+   "file": "characters/anims_male.glb",
+   "source": "quaternius-universal-animation-library 1+2 (retargeted); SpearThrust & BowShoot are procedural IK clips",
+   "animations": {
+    "Idle": 2.5,
+    "Walk": 1.33,
+    "Run": 0.93,
+    "Sprint": 0.67,
+    "CrouchIdle": 2.93,
+    "CrouchWalk": 2,
+    "Talk": 2.93,
+    "Interact": 2,
+    "PickUp": 0.83,
+    "Build": 5.2,
+    "Push": 2.67,
+    "Carry": 2,
+    "Chop": 0.97,
+    "Harvest": 2.5,
+    "Plant": 2.77,
+    "Water": 3.8,
+    "CombatIdle": 1.67,
+    "ShieldIdle": 2.5,
+    "SwordAttack": 1.53,
+    "SwordCombo": 3,
+    "Block": 1.23,
+    "Throw": 1.33,
+    "Hit": 0.33,
+    "Death": 2.4,
+    "SpearThrust": 0.9,
+    "BowShoot": 1.2
+   }
+  },
+  "characters/anims_female": {
+   "file": "characters/anims_female.glb",
+   "source": "quaternius-universal-animation-library 1+2 (retargeted); SpearThrust & BowShoot are procedural IK clips",
+   "animations": {
+    "Idle": 2.5,
+    "Walk": 1.33,
+    "Run": 0.93,
+    "Sprint": 0.67,
+    "CrouchIdle": 2.93,
+    "CrouchWalk": 2,
+    "Talk": 2.93,
+    "Interact": 2,
+    "PickUp": 0.83,
+    "Build": 5.2,
+    "Push": 2.67,
+    "Carry": 2,
+    "Chop": 0.97,
+    "Harvest": 2.5,
+    "Plant": 2.77,
+    "Water": 3.8,
+    "CombatIdle": 1.67,
+    "ShieldIdle": 2.5,
+    "SwordAttack": 1.53,
+    "SwordCombo": 3,
+    "Block": 1.23,
+    "Throw": 1.33,
+    "Hit": 0.33,
+    "Death": 2.4,
+    "SpearThrust": 0.9,
+    "BowShoot": 1.2
+   }
+  },
+  "characters/villager_male": {
+   "file": "characters/villager_male.gltf",
+   "triangles": 5626,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.18
+   ],
+   "boundsMax": [
+    0.9,
+    1.84,
+    0.17
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "Profession.* (generic)",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters"
+  },
+  "characters/villager_male_b": {
+   "file": "characters/villager_male_b.gltf",
+   "triangles": 5795,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.18
+   ],
+   "boundsMax": [
+    0.9,
+    1.81,
+    0.17
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "Profession.* (variant)",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters"
+  },
+  "characters/villager_female": {
+   "file": "characters/villager_female.gltf",
+   "triangles": 6613,
+   "boundsMin": [
+    -0.83,
+    -0.01,
+    -0.17
+   ],
+   "boundsMax": [
+    0.83,
+    1.78,
+    0.17
+   ],
+   "animationLibrary": "characters/anims_female.glb",
+   "role": "Profession.* (generic)",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters"
+  },
+  "characters/woodcutter": {
+   "file": "characters/woodcutter.gltf",
+   "triangles": 5972,
+   "boundsMin": [
+    -0.94,
+    0,
+    -0.26
+   ],
+   "boundsMax": [
+    0.9,
+    1.84,
+    0.55
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "Profession.woodcutter",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "characters/miner": {
+   "file": "characters/miner.gltf",
+   "triangles": 5521,
+   "boundsMin": [
+    -1.04,
+    0,
+    -0.26
+   ],
+   "boundsMax": [
+    0.9,
+    1.81,
+    0.55
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "Profession.*Miner / stonemason",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "characters/builder": {
+   "file": "characters/builder.gltf",
+   "triangles": 5662,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.18
+   ],
+   "boundsMax": [
+    0.9,
+    1.84,
+    0.28
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "Profession.builder / smiths",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "characters/scout": {
+   "file": "characters/scout.gltf",
+   "triangles": 9500,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.21
+   ],
+   "boundsMax": [
+    0.9,
+    1.86,
+    0.17
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "FieldUnitKind.scout",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters"
+  },
+  "characters/swordsman": {
+   "file": "characters/swordsman.gltf",
+   "triangles": 9885,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.6
+   ],
+   "boundsMax": [
+    0.9,
+    1.9,
+    0.86
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "FieldUnitKind.swordsman",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "characters/spearman": {
+   "file": "characters/spearman.gltf",
+   "triangles": 9721,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.76
+   ],
+   "boundsMax": [
+    0.9,
+    1.9,
+    1.49
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "FieldUnitKind.spearman",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "characters/archer": {
+   "file": "characters/archer.gltf",
+   "triangles": 10004,
+   "boundsMin": [
+    -0.9,
+    0,
+    -0.72
+   ],
+   "boundsMax": [
+    0.9,
+    1.86,
+    0.6
+   ],
+   "animationLibrary": "characters/anims_male.glb",
+   "role": "FieldUnitKind.archer / Profession.hunter",
+   "source": "quaternius-modular-character-outfits-fantasy + quaternius-universal-base-characters + procedural gear"
+  },
+  "animals/rabbit": {
+   "file": "animals/rabbit.gltf",
+   "triangles": 1700,
+   "boundsMin": [
+    -0.08,
+    0,
+    -0.1
+   ],
+   "boundsMax": [
+    0.08,
+    0.35,
+    0.35
+   ],
+   "animations": {
+    "Death": 0.83,
+    "Alert": 8.33,
+    "Walk": 1,
+    "Run": 0.67,
+    "Idle": 10
+   },
+   "source": "cdmir-rabbit",
+   "role": "WildlifeKind.rabbit"
+  },
+  "animals/doe": {
+   "file": "animals/doe.gltf",
+   "triangles": 4784,
+   "boundsMin": [
+    -0.2,
+    -0.01,
+    -0.57
+   ],
+   "boundsMax": [
+    0.2,
+    1.49,
+    1.06
+   ],
+   "animations": {
+    "Death": 0.67,
+    "Eat": 4.92,
+    "Idle": 6.67,
+    "LookAround": 6.25,
+    "Run": 0.54
+   },
+   "source": "cdmir-deer-female",
+   "role": "WildlifeKind.deer (textured; no Walk clip, use slowed Run)"
+  },
+  "animals/deer": {
+   "file": "animals/deer.gltf",
+   "triangles": 2098,
+   "boundsMin": [
+    -0.26,
+    0,
+    -0.58
+   ],
+   "boundsMax": [
+    0.26,
+    1.5,
+    0.97
+   ],
+   "animations": {
+    "Death": 0.83,
+    "Eat": 6,
+    "Run": 0.53,
+    "Idle": 3.33,
+    "LookAround": 3.33,
+    "Hit": 0.47,
+    "Walk": 1.17
+   },
+   "source": "quaternius-ultimate-animated-animals",
+   "role": "WildlifeKind.deer (low-poly alternative with Walk)"
+  },
+  "animals/donkey": {
+   "file": "animals/donkey.gltf",
+   "triangles": 2000,
+   "boundsMin": [
+    -0.22,
+    0,
+    -0.65
+   ],
+   "boundsMax": [
+    0.22,
+    1.5,
+    1.14
+   ],
+   "animations": {
+    "Death": 1,
+    "Eat": 6,
+    "Run": 0.53,
+    "Idle": 3.33,
+    "LookAround": 3.33,
+    "Hit": 0.47,
+    "Walk": 1.17
+   },
+   "source": "quaternius-ultimate-animated-animals",
+   "role": "donkeyFarm animal"
+  },
+  "animals/pig": {
+   "file": "animals/pig.gltf",
+   "triangles": 562,
+   "boundsMin": [
+    -0.29,
+    0,
+    -0.8
+   ],
+   "boundsMax": [
+    0.29,
+    0.8,
+    0.91
+   ],
+   "animations": {
+    "Idle": 6.25,
+    "Walk": 1.5
+   },
+   "source": "quaternius-farm-animals",
+   "role": "pigFarm animal"
+  }
+ }
+}
