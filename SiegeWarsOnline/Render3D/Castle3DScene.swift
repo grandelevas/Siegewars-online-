@@ -1,0 +1,643 @@
+import SceneKit
+import SiegeWarsCore
+import UIKit
+
+@MainActor
+final class Castle3DScene: Scene3DWorld {
+    let scnScene = SCNScene()
+    var sessionProvider: (() -> GameSession?)?
+    private let lighting = Lighting3DRig()
+    private let library = Model3DLibrary.shared
+    private let terrainRoot = SCNNode()
+    private let waterRoot = SCNNode()
+    private let natureRoot = SCNNode()
+    private let buildingRoot = SCNNode()
+    private let unitRoot = SCNNode()
+    private let overlayRoot = SCNNode()
+    private var mapSeed: UInt64?
+    private var treeSignature = ""
+    private var buildingSignature = ""
+    private var overlaySignature = ""
+    private var pathSignature = ""
+    private var modelsReady = false
+    private var unitNodes: [Int: SCNNode] = [:]
+    private var unitClips: [Int: String] = [:]
+
+    var locksOneFingerPan: Bool {
+        guard let session = sessionProvider?() else { return false }
+        return ghostIsActive(session)
+    }
+
+    init() {
+        lighting.install(in: scnScene)
+        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot].forEach {
+            scnScene.rootNode.addChildNode($0)
+        }
+        terrainRoot.name = "terrain3D"
+        Task.detached(priority: .userInitiated) { [weak self] in
+            await Model3DLibrary.shared.loadIfNeeded()
+            await MainActor.run {
+                self?.modelsReady = Model3DLibrary.shared.isReady
+                self?.treeSignature = ""
+                self?.buildingSignature = ""
+            }
+        }
+    }
+
+    func attach(sessionProvider: @escaping () -> GameSession?) {
+        self.sessionProvider = sessionProvider
+    }
+
+    func tick(time: TimeInterval, viewSize: CGSize) {
+        guard let session = sessionProvider?() else { return }
+        if library.isReady { modelsReady = true }
+        rebuildWorldIfNeeded(session)
+        refreshBuildings(session, time: time)
+        refreshUnits(session, time: time)
+        refreshOverlay(session)
+        spinAnimatedParts(time: time)
+        cullAndPause(session)
+        if session.state.phase == .mapSelect && session.previewOrigin == nil {
+            session.beginCastlePreviewIfNeeded()
+        }
+        _ = viewSize
+    }
+
+    func cameraFocus(for session: GameSession) -> SCNVector3 {
+        World3D.position(
+            map: session.state.map,
+            gridX: Double(session.cameraCenterTile.x) + 0.5,
+            gridY: Double(session.cameraCenterTile.y) + 0.5
+        )
+    }
+
+    func updateCameraCenter(_ pose: Camera3DMath.Pose, session: GameSession) {
+        let tile = Heightfield3D.tile(containingWorldX: pose.focusX, z: pose.focusZ, mapSize: session.state.map.size)
+        if tile != session.cameraCenterTile {
+            session.cameraCenterTile = tile
+        }
+        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)))
+    }
+
+    func handleTap(at viewPoint: CGPoint, in view: SCNView) {
+        guard let session = sessionProvider?() else { return }
+        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: session.state.map) else { return }
+        if ghostIsActive(session) {
+            session.updatePreview(tile)
+            return
+        }
+        session.tapTile(tile)
+    }
+
+    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool) {
+        guard let session = sessionProvider?(), ghostIsActive(session) else { return }
+        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: session.state.map) else { return }
+        session.updatePreview(tile)
+        _ = began
+        _ = ended
+    }
+
+    func syncCamera(_ pose: Camera3DMath.Pose) {
+        guard let session = sessionProvider?() else { return }
+        updateCameraCenter(pose, session: session)
+    }
+
+    private func rebuildWorldIfNeeded(_ session: GameSession) {
+        let map = session.state.map
+        let signature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+        let pathSig = session.state.buildings.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
+        if mapSeed != map.seed || terrainRoot.childNodes.isEmpty {
+            mapSeed = map.seed
+            terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
+            waterRoot.childNodes.forEach { $0.removeFromParentNode() }
+            let terrain = Terrain3DBuilder.build(map: map, buildings: session.state.buildings)
+            terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
+            waterRoot.addChildNode(Water3DBuilder.build(map: map))
+            pathSignature = pathSig
+            treeSignature = ""
+        } else if pathSig != pathSignature {
+            pathSignature = pathSig
+            Terrain3DBuilder.refreshPaths(on: terrainRoot, map: map, buildings: session.state.buildings)
+        }
+        if modelsReady, signature != treeSignature || natureRoot.childNodes.isEmpty {
+            rebuildNature(session)
+        }
+    }
+
+    private func rebuildNature(_ session: GameSession) {
+        natureRoot.childNodes.forEach { $0.removeFromParentNode() }
+        let map = session.state.map
+        treeSignature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+        guard library.isReady else { return }
+
+        for tree in map.treeEntities {
+            if let node = makeTree(tree) {
+                node.position = World3D.position(map: map, gridX: tree.x, gridY: tree.y)
+                node.name = "tree-\(tree.id)"
+                natureRoot.addChildNode(node)
+            }
+        }
+
+        for y in 0..<map.size {
+            for x in 0..<map.size {
+                let point = GridPoint(x, y)
+                switch map.terrain(at: point) {
+                case .coal:
+                    placeNature("nature/deposit_coal", map: map, point: point, scale: 1.15, yaw: Float(x % 7))
+                case .iron:
+                    placeNature("nature/deposit_iron", map: map, point: point, scale: 1.15, yaw: Float(y % 5))
+                case .gold:
+                    placeNature("nature/deposit_gold", map: map, point: point, scale: 1.2, yaw: Float((x + y) % 6))
+                case .stone:
+                    placeNature("nature/rock_\(1 + (x + y) % 3)", map: map, point: point, scale: 1.35, yaw: Float(x % 8) * 0.4)
+                default:
+                    break
+                }
+            }
+        }
+
+        scatterGroundCover(map: map)
+    }
+
+    private func makeTree(_ tree: TreeEntity) -> SCNNode? {
+        if tree.stage == .stump {
+            return library.instantiateStatic("nature/stump")
+        }
+        let key: String
+        switch tree.species {
+        case .oak:
+            key = tree.id % 11 == 0 ? "nature/tree_hero" : "nature/oak_\(1 + tree.id % 5)"
+        case .pine:
+            key = "nature/pine_\(1 + tree.id % 4)"
+        case .spruce:
+            key = "nature/spruce_\(1 + tree.id % 2)"
+        }
+        guard let node = library.instantiateStatic(key) else { return nil }
+        let scale: Float
+        switch tree.stage {
+        case .sapling: scale = 0.28
+        case .growing: scale = 0.62
+        case .mature: scale = 0.92 + Float(tree.id % 5) * 0.05
+        case .stump: scale = 1
+        }
+        node.scale = SCNVector3(scale, scale, scale)
+        node.eulerAngles.y = Float(tree.id % 12) * Float(0.5)
+        node.castsShadow = tree.stage != .sapling
+        return node
+    }
+
+    private func scatterGroundCover(map: GameMap) {
+        var rng = SeededRNG(seed: map.seed &+ 91)
+        let chunks = Heightfield3D.chunkCount(mapSize: map.size)
+        for cy in 0..<chunks {
+            for cx in 0..<chunks {
+                let chunk = SCNNode()
+                chunk.name = "foliage-\(cx)-\(cy)"
+                let startX = cx * Heightfield3D.chunkTiles
+                let startY = cy * Heightfield3D.chunkTiles
+                for _ in 0..<18 {
+                    let x = startX + rng.int(in: 0..<Heightfield3D.chunkTiles)
+                    let y = startY + rng.int(in: 0..<Heightfield3D.chunkTiles)
+                    let point = GridPoint(x, y)
+                    guard map.inBounds(point) else { continue }
+                    let terrain = map.terrain(at: point)
+                    if terrain == .water || terrain == .mountains { continue }
+                    let key: String
+                    if Heightfield3D.isBeach(map: map, point: point) {
+                        let beach = ["nature/reeds_1", "nature/reeds_2", "nature/pebble_1", "nature/pebble_2", "nature/pebble_3", "nature/rock_1"]
+                        key = beach[rng.int(in: 0..<beach.count)]
+                    } else if terrain == .forest {
+                        let forest = ["nature/fern", "nature/bush", "nature/mushroom", "nature/plant", "nature/grass_tall", "nature/clover"]
+                        key = forest[rng.int(in: 0..<forest.count)]
+                    } else if terrain == .mountainTrail {
+                        key = rng.bool() ? "nature/rock_2" : "nature/path_stones"
+                    } else {
+                        let meadow = ["nature/grass_short", "nature/grass_wispy", "nature/flowers_a", "nature/flowers_b", "nature/flower_single_a", "nature/flower_single_b", "nature/bush_flowering", "nature/plant_ground"]
+                        key = meadow[rng.int(in: 0..<meadow.count)]
+                    }
+                    guard let node = library.instantiateStatic(key) else { continue }
+                    let ox = 0.2 + Double(rng.int(in: 0..<60)) / 100
+                    let oy = 0.2 + Double(rng.int(in: 0..<60)) / 100
+                    node.position = World3D.position(map: map, gridX: Double(x) + ox, gridY: Double(y) + oy)
+                    node.eulerAngles.y = Float(rng.int(in: 0..<12)) * Float(0.5)
+                    let tiny = key.contains("flower") || key.contains("grass") || key.contains("clover") || key.contains("pebble")
+                    node.castsShadow = !tiny
+                    chunk.addChildNode(node)
+                }
+                natureRoot.addChildNode(chunk)
+            }
+        }
+    }
+
+    private func placeNature(_ key: String, map: GameMap, point: GridPoint, scale: Float, yaw: Float) {
+        guard let node = library.instantiateStatic(key) else { return }
+        node.position = World3D.tileCenter(map: map, point)
+        node.scale = SCNVector3(scale, scale, scale)
+        node.eulerAngles.y = yaw
+        node.castsShadow = true
+        natureRoot.addChildNode(node)
+    }
+
+    private func refreshBuildings(_ session: GameSession, time: TimeInterval) {
+        let signature = session.state.buildings.map {
+            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\(Int($0.progress * 20)):\($0.origin.x),\($0.origin.y)"
+        }.joined(separator: "|") + " reloc:\(session.relocatingBuildingID ?? -1) ready:\(library.isReady)"
+        guard signature != buildingSignature else { return }
+        buildingSignature = signature
+        buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
+        guard library.isReady else { return }
+
+        for building in session.state.buildings {
+            if session.layoutEditMode, session.relocatingBuildingID == building.id { continue }
+            let node = SCNNode()
+            node.name = "building-\(building.id)"
+            let size = building.footprint
+            node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
+            node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
+
+            if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
+                if let scaffold = library.instantiateStatic("buildings/construction") {
+                    fit(scaffold, footprint: size)
+                    node.addChildNode(scaffold)
+                }
+            } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
+                fit(model, footprint: size)
+                node.addChildNode(model)
+                if building.phase == .active {
+                    addBuildingLife(to: model, kind: building.kind)
+                    scatterProps(around: node, kind: building.kind, seed: building.id)
+                    addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
+                }
+            }
+            buildingRoot.addChildNode(node)
+        }
+        _ = time
+    }
+
+    private func fit(_ node: SCNNode, footprint: GridSize) {
+        let target = Float(max(footprint.width, footprint.height)) * Float(Heightfield3D.metersPerTile) * 0.92
+        let (minB, maxB) = node.boundingBox
+        let width = max(maxB.x - minB.x, maxB.z - minB.z)
+        if width > 0.1 {
+            let scale = target / width
+            node.scale = SCNVector3(scale, scale, scale)
+        }
+        node.castsShadow = true
+    }
+
+    private func addBuildingLife(to model: SCNNode, kind: BuildingKind) {
+        if kind == .mill, let sails = model.childNode(withName: "Sails", recursively: true) {
+            sails.removeAllActions()
+            sails.runAction(.repeatForever(.rotateBy(x: 0, y: 0, z: .pi * 2, duration: 5.5)))
+        }
+        if kind == .waterworks, let wheel = model.childNode(withName: "WaterWheel", recursively: true) {
+            wheel.removeAllActions()
+            wheel.runAction(.repeatForever(.rotateBy(x: .pi * 2, y: 0, z: 0, duration: 4.2)))
+        }
+        switch kind {
+        case .castle, .bakery, .ironSmelter, .goldSmelter, .weaponsmith, .armorer, .hunter, .woodcutter, .forester:
+            model.addChildNode(smokeNode())
+        default:
+            break
+        }
+    }
+
+    private func smokeNode() -> SCNNode {
+        let particles = SCNParticleSystem()
+        particles.birthRate = 6
+        particles.particleLifeSpan = 2.4
+        particles.particleSize = 0.28
+        particles.particleSizeVariation = 0.12
+        particles.particleVelocity = 0.55
+        particles.particleVelocityVariation = 0.15
+        particles.emittingDirection = SCNVector3(0, 1, 0)
+        particles.spreadingAngle = 12
+        particles.particleColor = UIColor(white: 0.86, alpha: 0.45)
+        particles.blendMode = .alpha
+        particles.isLightingEnabled = false
+        let node = SCNNode()
+        node.position = SCNVector3(0.4, 3.4, 0.2)
+        node.addParticleSystem(particles)
+        node.castsShadow = false
+        return node
+    }
+
+    private func scatterProps(around node: SCNNode, kind: BuildingKind, seed: Int) {
+        let keys: [String]
+        switch kind {
+        case .woodcutter, .sawmill:
+            keys = ["buildings/prop_log_pile", "buildings/prop_plank_pile", "buildings/prop_crate"]
+        case .weaponsmith, .armorer:
+            keys = ["buildings/prop_anvil", "buildings/prop_workbench", "buildings/prop_weapon_stand"]
+        case .barracks:
+            keys = ["buildings/prop_training_dummy", "buildings/prop_banner", "buildings/prop_weapon_stand"]
+        case .wheatFarm, .pigFarm, .donkeyFarm:
+            keys = ["buildings/prop_fence", "buildings/prop_barrel", "buildings/prop_sack"]
+        case .castle:
+            keys = ["buildings/prop_banner", "buildings/prop_wagon", "buildings/prop_crate"]
+        default:
+            keys = ["buildings/prop_barrel", "buildings/prop_crate", "buildings/prop_bench"]
+        }
+        for (index, key) in keys.enumerated() {
+            guard let prop = library.instantiateStatic(key) else { continue }
+            let angle = Float(seed + index) * 1.7
+            prop.position = SCNVector3(cos(angle) * Float(3.4), 0, sin(angle) * Float(3.4))
+            prop.eulerAngles.y = angle
+            prop.castsShadow = true
+            node.addChildNode(prop)
+        }
+    }
+
+    private func addFarmAnimals(around node: SCNNode, kind: BuildingKind, map: GameMap) {
+        let key: String?
+        switch kind {
+        case .pigFarm: key = "animals/pig"
+        case .donkeyFarm: key = "animals/donkey"
+        default: key = nil
+        }
+        guard let key, let animal = library.instantiateSkinned(key) else { return }
+        animal.position = SCNVector3(2.2, 0, -1.6)
+        library.playEmbeddedClip("Idle", asset: key, on: animal, loop: true)
+        node.addChildNode(animal)
+        _ = map
+    }
+
+    private func refreshUnits(_ session: GameSession, time: TimeInterval) {
+        var seen = Set<Int>()
+        for var agent in session.engine.visualAgents() {
+            seen.insert(agent.id)
+            if session.selectedFieldUnitID != nil, agent.id == 20_000 + (session.selectedFieldUnitID ?? -1) {
+                agent.selected = true
+            }
+            if session.selectedHunterID != nil, agent.id == session.selectedHunterID {
+                agent.selected = true
+            }
+            let node = unitNodes[agent.id] ?? makeUnitNode(agent: agent, session: session)
+            unitNodes[agent.id] = node
+            node.position = World3D.position(map: session.state.map, gridX: agent.x + 0.5, gridY: agent.y + 0.5)
+            if agent.moving {
+                node.eulerAngles.y = World3D.yawFacing(dx: cos(agent.facing), dy: sin(agent.facing))
+            }
+            node.opacity = agent.hidden ? 0.38 : 1
+            playClip(for: agent, on: node)
+            if agent.selected {
+                attachSelection(to: node)
+            } else {
+                node.childNode(withName: "selectRing", recursively: false)?.removeFromParentNode()
+            }
+            if agent.hasDonkey {
+                let donkeyID = agent.id + 100_000
+                seen.insert(donkeyID)
+                let donkey = unitNodes[donkeyID] ?? makeAnimalNode(key: "animals/donkey", id: donkeyID)
+                unitNodes[donkeyID] = donkey
+                donkey.position = World3D.position(map: session.state.map, gridX: agent.x + 0.28, gridY: agent.y + 0.42)
+                library.playEmbeddedClip(agent.moving ? "Walk" : "Idle", asset: "animals/donkey", on: donkey)
+            }
+        }
+
+        if let castle = session.state.buildings.first(where: { $0.kind == .castle && $0.phase == .active }) {
+            for (index, soldier) in session.state.soldiers.enumerated() {
+                let sid = 50_000 + soldier.id
+                seen.insert(sid)
+                var agent = VisualAgent(id: sid, x: 0, y: 0, kind: .soldier)
+                let node = unitNodes[sid] ?? makeSoldierNode(kind: soldier.kind, id: sid)
+                unitNodes[sid] = node
+                if let defenseID = soldier.assignedDefenseBuildingID, let defense = session.state.building(id: defenseID) {
+                    node.position = World3D.tileCenter(map: session.state.map, defense.origin, lift: 0.05)
+                    agent.x = Double(defense.origin.x)
+                    agent.y = Double(defense.origin.y)
+                } else {
+                    let col = index % 6
+                    let row = index / 6
+                    let gx = Double(castle.origin.x + 1 + col) + 0.5
+                    let gy = Double(castle.origin.y - 1 - row) + 0.5
+                    node.position = World3D.position(map: session.state.map, gridX: gx, gridY: gy)
+                }
+                library.playCharacterClip(idleClip(for: soldier.kind), on: node, female: false)
+            }
+        }
+
+        for (id, node) in unitNodes where !seen.contains(id) {
+            node.removeFromParentNode()
+            unitNodes.removeValue(forKey: id)
+            unitClips.removeValue(forKey: id)
+        }
+        _ = time
+    }
+
+    private func makeUnitNode(agent: VisualAgent, session: GameSession) -> SCNNode {
+        let key = characterKey(for: agent, session: session)
+        let node = library.instantiateSkinned(key) ?? fallbackPerson()
+        node.name = "unit-\(agent.id)"
+        node.castsShadow = true
+        unitRoot.addChildNode(node)
+        return node
+    }
+
+    private func makeSoldierNode(kind: UnitKind, id: Int) -> SCNNode {
+        let node = library.instantiateSkinned("characters/\(kind.rawValue)") ?? fallbackPerson()
+        node.name = "unit-\(id)"
+        unitRoot.addChildNode(node)
+        return node
+    }
+
+    private func makeAnimalNode(key: String, id: Int) -> SCNNode {
+        let node = library.instantiateSkinned(key) ?? fallbackPerson()
+        node.name = "unit-\(id)"
+        unitRoot.addChildNode(node)
+        return node
+    }
+
+    private func characterKey(for agent: VisualAgent, session: GameSession) -> String {
+        switch agent.kind {
+        case .scout: return "characters/scout"
+        case .soldier:
+            if let unit = session.state.fieldUnits.first(where: { 20_000 + $0.id == agent.id }) {
+                return "characters/\(unit.kind.rawValue)"
+            }
+            return "characters/swordsman"
+        case .hunter: return "characters/archer"
+        case .forester: return "characters/villager_female"
+        case .worker:
+            if let person = session.state.people.first(where: { $0.id == agent.id }) {
+                switch person.profession {
+                case .woodcutter: return "characters/woodcutter"
+                case .stonemason, .coalMiner, .ironMiner, .goldMiner: return "characters/miner"
+                case .builder, .weaponsmith, .armorer, .bowyer: return "characters/builder"
+                default: return person.id % 2 == 0 ? "characters/villager_male" : "characters/villager_female"
+                }
+            }
+            return "characters/villager_male"
+        case .carrier:
+            return agent.id % 3 == 0 ? "characters/villager_male_b" : "characters/villager_male"
+        case .donkey: return "animals/donkey"
+        case .deer: return agent.id % 2 == 0 ? "animals/deer" : "animals/doe"
+        case .rabbit: return "animals/rabbit"
+        }
+    }
+
+    private func playClip(for agent: VisualAgent, on node: SCNNode) {
+        let clip: String
+        switch agent.kind {
+        case .deer, .rabbit, .donkey:
+            guard let session = sessionProvider?() else { return }
+            let key = characterKey(for: agent, session: session)
+            if agent.kind == .deer, key.hasSuffix("doe") {
+                clip = agent.action == .graze ? "Eat" : (agent.moving ? "Run" : "Idle")
+                library.playEmbeddedClip(clip, asset: key, on: node, loop: true, speed: agent.moving ? 0.7 : 1)
+            } else {
+                let animalClip = agent.moving ? "Walk" : (agent.action == .graze ? "Eat" : "Idle")
+                clip = animalClip
+                library.playEmbeddedClip(animalClip, asset: key, on: node)
+            }
+            unitClips[agent.id] = clip
+            return
+        default:
+            break
+        }
+
+        switch agent.action {
+        case .stealth: clip = agent.moving ? "CrouchWalk" : "CrouchIdle"
+        case .chop: clip = "Chop"
+        case .plant: clip = "Plant"
+        case .hunt: clip = "BowShoot"
+        case .carryGame: clip = "Carry"
+        case .walk: clip = agent.cargo != nil ? "Carry" : "Walk"
+        case .idle, .graze, .hop: clip = agent.cargo != nil ? "Carry" : "Idle"
+        }
+        if unitClips[agent.id] != clip {
+            guard let session = sessionProvider?() else { return }
+            let female = characterKey(for: agent, session: session).contains("female")
+            library.playCharacterClip(clip, on: node, female: female)
+            unitClips[agent.id] = clip
+        }
+    }
+
+    private func idleClip(for kind: UnitKind) -> String {
+        switch kind {
+        case .swordsman: return "ShieldIdle"
+        case .spearman, .archer: return "CombatIdle"
+        }
+    }
+
+    private func fallbackPerson() -> SCNNode {
+        let capsule = SCNCapsule(capRadius: 0.22, height: 1.5)
+        capsule.firstMaterial?.diffuse.contents = UIColor(red: 0.45, green: 0.32, blue: 0.22, alpha: 1)
+        let node = SCNNode(geometry: capsule)
+        node.position.y = 0.75
+        return node
+    }
+
+    private func attachSelection(to node: SCNNode) {
+        if node.childNode(withName: "selectRing", recursively: false) != nil { return }
+        let ring = SCNTorus(ringRadius: 0.55, pipeRadius: 0.045)
+        ring.firstMaterial?.diffuse.contents = UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 1)
+        ring.firstMaterial?.emission.contents = UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 1)
+        let torus = SCNNode(geometry: ring)
+        torus.name = "selectRing"
+        torus.position.y = 0.05
+        node.addChildNode(torus)
+    }
+
+    private func refreshOverlay(_ session: GameSession) {
+        let signature = [
+            "\(session.placingKind?.rawValue ?? "-")",
+            "\(session.placingRotation)",
+            "\(session.previewOrigin?.x ?? -1),\(session.previewOrigin?.y ?? -1)",
+            "\(session.selectedBuildingID ?? -1)",
+            "\(session.relocatingBuildingID ?? -1)",
+            "\(session.relocatingRotation)",
+            "\(session.layoutEditMode)",
+            "\(session.waypoint?.x ?? -1),\(session.waypoint?.y ?? -1)",
+            "\(session.placementPreviewIsValid)",
+            "\(session.relocationPreviewIsValid)",
+            "ready:\(library.isReady)"
+        ].joined(separator: "|")
+        guard signature != overlaySignature else { return }
+        overlaySignature = signature
+        overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
+
+        if let kind = session.placingKind, DepositKind.matching(building: kind) != nil {
+            for tile in Deposits.highlightTiles(for: kind, on: session.state.map) {
+                overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: tile, color: UIColor(red: 0.95, green: 0.82, blue: 0.3, alpha: 0.45)))
+            }
+        }
+        if let zone = session.selectedBuildingID.flatMap({ session.state.plantingZone(for: $0) }) {
+            overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: zone.center, color: UIColor(red: 0.4, green: 0.7, blue: 0.3, alpha: 0.35), radius: Float(zone.radius) * 1.4))
+        }
+        if let waypoint = session.waypoint {
+            overlayRoot.addChildNode(targetRing(map: session.state.map, tile: waypoint))
+        }
+        if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
+            addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
+            return
+        }
+        if let origin = session.previewOrigin, let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
+            addGhost(session: session, kind: kind, origin: origin, rotation: kind == .castle ? 0 : session.placingRotation, valid: session.placementPreviewIsValid)
+        }
+    }
+
+    private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {
+        let size = Catalog.definition(for: kind).footprint.rotated(rotation)
+        let ghost = library.instantiateStatic("buildings/\(kind.rawValue)") ?? SCNNode(geometry: SCNBox(width: 2, height: 2, length: 2, chamferRadius: 0))
+        fit(ghost, footprint: size)
+        Material3D.applyGhost(ghost, valid: valid)
+        ghost.position = World3D.footprintCenter(map: session.state.map, origin: origin, size: size)
+        ghost.eulerAngles.y = Float(rotation % 4) * (Float.pi / 2)
+        ghost.name = "ghost"
+        overlayRoot.addChildNode(ghost)
+        for tile in Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation) where session.state.map.inBounds(tile) {
+            overlayRoot.addChildNode(
+                tileMarker(
+                    map: session.state.map,
+                    tile: tile,
+                    color: valid ? UIColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 0.4) : UIColor(red: 0.85, green: 0.2, blue: 0.18, alpha: 0.4)
+                )
+            )
+        }
+    }
+
+    private func tileMarker(map: GameMap, tile: GridPoint, color: UIColor, radius: Float = 1.35) -> SCNNode {
+        let plane = SCNCylinder(radius: CGFloat(radius), height: 0.04)
+        plane.firstMaterial?.diffuse.contents = color
+        plane.firstMaterial?.emission.contents = color
+        let node = SCNNode(geometry: plane)
+        node.position = World3D.tileCenter(map: map, tile, lift: 0.06)
+        return node
+    }
+
+    private func targetRing(map: GameMap, tile: GridPoint) -> SCNNode {
+        let ring = SCNTorus(ringRadius: 1.15, pipeRadius: 0.07)
+        ring.firstMaterial?.diffuse.contents = UIColor(red: 0.45, green: 0.95, blue: 0.55, alpha: 1)
+        ring.firstMaterial?.emission.contents = UIColor(red: 0.45, green: 0.95, blue: 0.55, alpha: 1)
+        let node = SCNNode(geometry: ring)
+        node.position = World3D.tileCenter(map: map, tile, lift: 0.08)
+        node.name = "targetRing"
+        return node
+    }
+
+    private func spinAnimatedParts(time: TimeInterval) {
+        _ = time
+    }
+
+    private func cullAndPause(_ session: GameSession) {
+        let focus = session.cameraCenterTile
+        natureRoot.enumerateChildNodes { node, _ in
+            guard node.name?.hasPrefix("foliage-") == true else { return }
+            let dx = abs(Int(node.position.x / Float(Heightfield3D.metersPerTile)) / Heightfield3D.chunkTiles - focus.x / Heightfield3D.chunkTiles)
+            node.isHidden = false
+            _ = dx
+        }
+        let maxDist: Float = 78
+        unitRoot.enumerateChildNodes { node, _ in
+            let dx = node.position.x - Float(Heightfield3D.worldX(gridX: Double(focus.x)))
+            let dz = node.position.z - Float(Heightfield3D.worldZ(gridY: Double(focus.y)))
+            let far = hypot(Double(dx), Double(dz)) > Double(maxDist)
+            library.pauseAnimations(on: node, paused: far)
+        }
+    }
+
+    private func ghostIsActive(_ session: GameSession) -> Bool {
+        session.placingKind != nil || session.state.phase == .mapSelect || session.relocatingBuildingID != nil
+    }
+}

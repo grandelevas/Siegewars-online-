@@ -138,7 +138,7 @@ struct BattleScreen: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            BattleCanvasView().ignoresSafeArea()
+            Battle3DCanvasView().ignoresSafeArea()
             VStack {
                 HStack {
                     Text("Bitwa")

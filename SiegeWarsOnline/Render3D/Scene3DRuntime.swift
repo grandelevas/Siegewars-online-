@@ -1,0 +1,295 @@
+import SceneKit
+import SiegeWarsCore
+import UIKit
+
+@MainActor
+protocol Scene3DWorld: AnyObject {
+    var scnScene: SCNScene { get }
+    var locksOneFingerPan: Bool { get }
+    func attach(sessionProvider: @escaping () -> GameSession?)
+    func tick(time: TimeInterval, viewSize: CGSize)
+    func handleTap(at viewPoint: CGPoint, in view: SCNView)
+    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool)
+    func syncCamera(_ pose: Camera3DMath.Pose)
+}
+
+@MainActor
+final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecognizerDelegate {
+    let view: SCNView
+    let world: Scene3DWorld
+    var pose: Camera3DMath.Pose
+    private var inertia = CGPoint.zero
+    private var lastTime: TimeInterval = 0
+    private var gesturing = false
+    private var gestureCount = 0
+    private var dragMoved = false
+    private var lastDrag: CGPoint?
+    private weak var oneFingerPan: UIPanGestureRecognizer?
+
+    init(world: Scene3DWorld, view: SCNView) {
+        self.world = world
+        self.view = view
+        let mid = Heightfield3D.worldSize(mapSize: Catalog.mapSize) * 0.5
+        self.pose = Camera3DMath.Pose(
+            focusX: mid,
+            focusZ: mid,
+            distance: Camera3DMath.defaultDistance,
+            yaw: 0.55,
+            pitchDegrees: Camera3DMath.defaultPitchDegrees
+        )
+        super.init()
+        configureView()
+        installGestures()
+        applyCamera()
+    }
+
+    func configureView() {
+        view.scene = world.scnScene
+        view.delegate = self
+        view.preferredFramesPerSecond = 60
+        view.antialiasingMode = .multisampling4X
+        view.autoenablesDefaultLighting = false
+        view.allowsCameraControl = false
+        view.isPlaying = true
+        view.rendersContinuously = true
+        view.backgroundColor = UIColor(red: 0.62, green: 0.78, blue: 0.92, alpha: 1)
+        view.pointOfView = world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true)
+            ?? findCamera(in: world.scnScene.rootNode)
+    }
+
+    nonisolated func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        Task { @MainActor in
+            self.step(time: time)
+        }
+    }
+
+    private func step(time: TimeInterval) {
+        let dt = lastTime > 0 ? min(1.0 / 20.0, time - lastTime) : 1.0 / 60.0
+        lastTime = time
+        tickInertia(dt: dt)
+        world.tick(time: time, viewSize: view.bounds.size)
+        world.syncCamera(pose)
+        applyCamera()
+    }
+
+    private func tickInertia(dt: TimeInterval) {
+        guard !gesturing else { return }
+        let speed = hypot(inertia.x, inertia.y)
+        guard speed > 8 else {
+            inertia = .zero
+            return
+        }
+        pose = Camera3DMath.panFocus(
+            pose: pose,
+            viewDX: Double(inertia.x) * dt,
+            viewDY: Double(inertia.y) * dt,
+            viewHeight: Double(max(view.bounds.height, 1))
+        )
+        let decay = CGFloat(pow(0.08, dt))
+        inertia.x *= decay
+        inertia.y *= decay
+        clampPose()
+    }
+
+    func applyCamera() {
+        clampPose()
+        guard let cameraNode = view.pointOfView else { return }
+        let pitch = Float(pose.pitchDegrees * .pi / 180)
+        let yaw = Float(pose.yaw)
+        let distance = Float(pose.distance)
+        let focusY = Float(Heightfield3D.waterLevel) + 1.2
+        let cx = Float(pose.focusX)
+        let cz = Float(pose.focusZ)
+        let horiz = distance * cos(pitch)
+        cameraNode.position = SCNVector3(
+            cx + sin(yaw) * horiz,
+            focusY + distance * sin(pitch),
+            cz + cos(yaw) * horiz
+        )
+        cameraNode.look(at: SCNVector3(cx, focusY, cz))
+    }
+
+    func clampPose(mapSize: Int = Catalog.mapSize) {
+        pose = Camera3DMath.clamp(pose, mapSize: mapSize)
+    }
+
+    private func findCamera(in node: SCNNode) -> SCNNode? {
+        if node.camera != nil { return node }
+        for child in node.childNodes {
+            if let found = findCamera(in: child) { return found }
+        }
+        return nil
+    }
+
+    private func installGestures() {
+        view.isMultipleTouchEnabled = true
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.delegate = self
+        view.addGestureRecognizer(pinch)
+
+        let twoFingerPan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        twoFingerPan.minimumNumberOfTouches = 2
+        twoFingerPan.maximumNumberOfTouches = 2
+        twoFingerPan.delegate = self
+        view.addGestureRecognizer(twoFingerPan)
+
+        let rotate = UIRotationGestureRecognizer(target: self, action: #selector(handleRotate(_:)))
+        rotate.delegate = self
+        view.addGestureRecognizer(rotate)
+
+        let oneFinger = UIPanGestureRecognizer(target: self, action: #selector(handleOneFingerPan(_:)))
+        oneFinger.minimumNumberOfTouches = 1
+        oneFinger.maximumNumberOfTouches = 1
+        oneFinger.delegate = self
+        view.addGestureRecognizer(oneFinger)
+        oneFingerPan = oneFinger
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === oneFingerPan {
+            return !world.locksOneFingerPan
+        }
+        return true
+    }
+
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            beginGesture()
+        case .changed:
+            pose.distance = Camera3DMath.zoomDistance(current: pose.distance, pinchScale: Double(gesture.scale))
+            gesture.scale = 1
+            applyCamera()
+        case .ended, .cancelled, .failed:
+            endGesture(velocity: .zero)
+        default:
+            break
+        }
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        handlePan(gesture, allowInertia: true)
+    }
+
+    @objc private func handleOneFingerPan(_ gesture: UIPanGestureRecognizer) {
+        if world.locksOneFingerPan {
+            let point = gesture.location(in: view)
+            switch gesture.state {
+            case .began:
+                dragMoved = false
+                lastDrag = point
+                world.handleDrag(at: point, in: view, began: true, ended: false)
+            case .changed:
+                dragMoved = true
+                world.handleDrag(at: point, in: view, began: false, ended: false)
+            case .ended, .cancelled, .failed:
+                world.handleDrag(at: point, in: view, began: false, ended: true)
+                lastDrag = nil
+            default:
+                break
+            }
+            return
+        }
+        handlePan(gesture, allowInertia: true)
+    }
+
+    private func handlePan(_ gesture: UIPanGestureRecognizer, allowInertia: Bool) {
+        switch gesture.state {
+        case .began:
+            beginGesture()
+            gesture.setTranslation(.zero, in: view)
+        case .changed:
+            let translation = gesture.translation(in: view)
+            pose = Camera3DMath.panFocus(
+                pose: pose,
+                viewDX: Double(translation.x),
+                viewDY: Double(translation.y),
+                viewHeight: Double(max(view.bounds.height, 1))
+            )
+            gesture.setTranslation(.zero, in: view)
+            applyCamera()
+        case .ended, .cancelled, .failed:
+            let velocity = allowInertia ? gesture.velocity(in: view) : .zero
+            endGesture(velocity: velocity)
+        default:
+            break
+        }
+    }
+
+    @objc private func handleRotate(_ gesture: UIRotationGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            beginGesture()
+        case .changed:
+            pose.yaw += Double(gesture.rotation)
+            gesture.rotation = 0
+            applyCamera()
+        case .ended, .cancelled, .failed:
+            endGesture(velocity: .zero)
+        default:
+            break
+        }
+    }
+
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended, !gesturing else { return }
+        world.handleTap(at: gesture.location(in: view), in: view)
+    }
+
+    private func beginGesture() {
+        gestureCount += 1
+        gesturing = true
+        inertia = .zero
+    }
+
+    private func endGesture(velocity: CGPoint) {
+        gestureCount = max(0, gestureCount - 1)
+        guard gestureCount == 0 else { return }
+        gesturing = false
+        inertia = hypot(velocity.x, velocity.y) < 40 ? .zero : velocity
+        applyCamera()
+    }
+}
+
+enum Scene3DHit {
+    static func tile(at viewPoint: CGPoint, in view: SCNView, map: GameMap) -> GridPoint? {
+        let hits = view.hitTest(viewPoint, options: [
+            .searchMode: SCNHitTestSearchMode.closest,
+            .ignoreHiddenNodes: true,
+            .boundingBoxOnly: false
+        ])
+        let terrainHit = hits.first { hit in
+            var node: SCNNode? = hit.node
+            while let current = node {
+                if current.name?.hasPrefix("terrain") == true || current.name == "terrain3D" || current.name == "water3D" {
+                    return true
+                }
+                node = current.parent
+            }
+            return hit.node.geometry != nil
+        } ?? hits.first
+        guard let hit = terrainHit else { return nil }
+        return Heightfield3D.tile(
+            containingWorldX: Double(hit.worldCoordinates.x),
+            z: Double(hit.worldCoordinates.z),
+            mapSize: map.size
+        )
+    }
+
+    static func namedAncestor(_ node: SCNNode, prefix: String) -> SCNNode? {
+        var current: SCNNode? = node
+        while let item = current {
+            if item.name?.hasPrefix(prefix) == true { return item }
+            current = item.parent
+        }
+        return nil
+    }
+}
