@@ -122,6 +122,7 @@ struct ScoutScreen: View {
             Spacer()
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MedievalTheme.void)
     }
 
@@ -139,7 +140,7 @@ struct BattleScreen: View {
     var body: some View {
         ZStack(alignment: .top) {
             Battle3DCanvasView().ignoresSafeArea()
-            VStack {
+            VStack(spacing: 6) {
                 HStack {
                     Text("Bitwa")
                         .font(.headline)
@@ -150,11 +151,15 @@ struct BattleScreen: View {
                             .foregroundStyle(MedievalTheme.parchment)
                     }
                 }
-                .padding()
-                .medievalPanel(corner: 0)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .medievalPanel(corner: 10)
                 Spacer()
                 deployBar
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 2)
         }
     }
 
@@ -174,8 +179,9 @@ struct BattleScreen: View {
                 .buttonStyle(MedievalBarButtonStyle())
             }
         }
-        .padding()
-        .medievalPanel(corner: 0)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .medievalPanel(corner: 10)
     }
 
     private func deployButton(_ kind: UnitKind) -> some View {

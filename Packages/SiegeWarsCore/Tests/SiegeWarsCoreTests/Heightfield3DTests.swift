@@ -86,14 +86,16 @@ final class Heightfield3DTests: XCTestCase {
         XCTAssertEqual(clamped.pitchDegrees, Camera3DMath.maxPitchDegrees, accuracy: 1e-9)
         XCTAssertEqual(Camera3DMath.zoomDistance(current: 40, pinchScale: 0), 40, accuracy: 1e-9)
         XCTAssertEqual(Camera3DMath.zoomDistance(current: 40, pinchScale: 100), Camera3DMath.minDistance, accuracy: 1e-9)
-        XCTAssertEqual(Camera3DMath.fieldOfViewDegrees, 34, accuracy: 1e-9)
+        XCTAssertEqual(Camera3DMath.fieldOfViewDegrees, 35, accuracy: 1e-9)
+        XCTAssertEqual(Camera3DMath.defaultPitchDegrees, 45, accuracy: 1e-9)
+        XCTAssertEqual(Camera3DMath.defaultDistance, 28, accuracy: 1e-9)
 
         let far = Camera3DMath.clampFocus(x: 9_000, z: -400, mapSize: 100)
         XCTAssertLessThanOrEqual(far.x, 308)
         XCTAssertGreaterThanOrEqual(far.z, -8)
 
         let panned = Camera3DMath.panFocus(
-            pose: Camera3DMath.Pose(focusX: 150, focusZ: 150, distance: 40, yaw: 0, pitchDegrees: 52),
+            pose: Camera3DMath.Pose(focusX: 150, focusZ: 150, distance: 40, yaw: 0, pitchDegrees: 45),
             viewDX: 20,
             viewDY: -10,
             viewHeight: 800

@@ -3,13 +3,14 @@ import Foundation
 /// Orbit-camera helpers for the SceneKit map. Outputs stay finite so a bad
 /// pinch or pan cannot NaN the 3D view.
 public enum Camera3DMath {
-    public static let fieldOfViewDegrees: Double = 34
-    public static let defaultDistance: Double = 42
-    public static let minDistance: Double = 11
+    public static let fieldOfViewDegrees: Double = 35
+    public static let defaultDistance: Double = 28
+    public static let minDistance: Double = 8
     public static let maxDistance: Double = 210
-    public static let defaultPitchDegrees: Double = 52
+    public static let defaultPitchDegrees: Double = 45
     public static let minPitchDegrees: Double = 38
     public static let maxPitchDegrees: Double = 68
+    public static let defaultYaw: Double = 0.55
 
     public struct Pose: Equatable, Sendable {
         public var focusX: Double
@@ -24,6 +25,16 @@ public enum Camera3DMath {
             self.distance = distance
             self.yaw = yaw
             self.pitchDegrees = pitchDegrees
+        }
+    }
+
+    public struct GroundVector: Equatable, Sendable {
+        public var x: Double
+        public var z: Double
+
+        public init(x: Double, z: Double) {
+            self.x = x
+            self.z = z
         }
     }
 
@@ -76,22 +87,67 @@ public enum Camera3DMath {
         )
     }
 
+    public static func startingPose(focusX: Double, focusZ: Double) -> Pose {
+        Pose(
+            focusX: finite(focusX),
+            focusZ: finite(focusZ),
+            distance: defaultDistance,
+            yaw: defaultYaw,
+            pitchDegrees: defaultPitchDegrees
+        )
+    }
+
+    /// Screen-right direction on the ground plane for the current camera yaw.
+    /// Matches `Scene3DRuntime.applyCamera`: yaw 0 looks toward −Z, so right is +X.
+    public static func groundRight(yaw: Double) -> GroundVector {
+        let y = finite(yaw)
+        return GroundVector(x: cos(y), z: -sin(y))
+    }
+
+    /// Ground direction into the screen (camera look, flattened onto XZ).
+    public static func groundForward(yaw: Double) -> GroundVector {
+        let y = finite(yaw)
+        return GroundVector(x: -sin(y), z: -cos(y))
+    }
+
+    /// World-space camera focus delta for a finger drag.
+    /// Dragging right pulls the world right (camera moves left). Dragging down
+    /// pulls the world down (camera moves forward along the ground plane).
+    public static func panDelta(
+        viewDX: Double,
+        viewDY: Double,
+        yaw: Double,
+        distance: Double,
+        viewHeight: Double
+    ) -> GroundVector {
+        let height = max(1, finite(viewHeight, fallback: 1))
+        let metersPerPoint = clampDistance(distance) * 0.92 / height
+        let dx = finite(viewDX)
+        let dy = finite(viewDY)
+        let right = groundRight(yaw: yaw)
+        let forward = groundForward(yaw: yaw)
+        return GroundVector(
+            x: (-dx * right.x + dy * forward.x) * metersPerPoint,
+            z: (-dx * right.z + dy * forward.z) * metersPerPoint
+        )
+    }
+
     public static func panFocus(
         pose: Pose,
         viewDX: Double,
         viewDY: Double,
         viewHeight: Double
     ) -> Pose {
-        let height = max(1, finite(viewHeight, fallback: 1))
-        let metersPerPoint = pose.distance * 0.92 / height
-        let yaw = finite(pose.yaw)
-        let dx = finite(viewDX)
-        let dy = finite(viewDY)
-        let worldDX = (-dx * cos(yaw) + dy * sin(yaw)) * metersPerPoint
-        let worldDZ = (-dx * sin(yaw) - dy * cos(yaw)) * metersPerPoint
+        let delta = panDelta(
+            viewDX: viewDX,
+            viewDY: viewDY,
+            yaw: pose.yaw,
+            distance: pose.distance,
+            viewHeight: viewHeight
+        )
         var next = pose
-        next.focusX = finite(pose.focusX) + worldDX
-        next.focusZ = finite(pose.focusZ) + worldDZ
+        next.focusX = finite(pose.focusX) + delta.x
+        next.focusZ = finite(pose.focusZ) + delta.z
         return next
     }
 }

@@ -22,6 +22,8 @@ final class Castle3DScene: Scene3DWorld {
     private var modelsReady = false
     private var unitNodes: [Int: SCNNode] = [:]
     private var unitClips: [Int: String] = [:]
+    private var pendingFocus: (x: Double, z: Double)?
+    private var centeredOnCastle = false
 
     var locksOneFingerPan: Bool {
         guard let session = sessionProvider?() else { return false }
@@ -52,6 +54,7 @@ final class Castle3DScene: Scene3DWorld {
         guard let session = sessionProvider?() else { return }
         if library.isReady { modelsReady = true }
         rebuildWorldIfNeeded(session)
+        recenterOnVillageIfNeeded(session)
         refreshBuildings(session, time: time)
         refreshUnits(session, time: time)
         refreshOverlay(session)
@@ -69,6 +72,43 @@ final class Castle3DScene: Scene3DWorld {
             gridX: Double(session.cameraCenterTile.x) + 0.5,
             gridY: Double(session.cameraCenterTile.y) + 0.5
         )
+    }
+
+    func preferredFocus() -> (x: Double, z: Double) {
+        guard let session = sessionProvider?() else {
+            let mid = Heightfield3D.worldSize(mapSize: Catalog.mapSize) * 0.5
+            return (mid, mid)
+        }
+        if let castle = session.state.buildings.first(where: { $0.kind == .castle }) {
+            return (
+                Heightfield3D.worldX(gridX: Double(castle.center.x) + 0.5),
+                Heightfield3D.worldZ(gridY: Double(castle.center.y) + 0.5)
+            )
+        }
+        return (
+            Heightfield3D.worldX(gridX: Double(session.cameraCenterTile.x) + 0.5),
+            Heightfield3D.worldZ(gridY: Double(session.cameraCenterTile.y) + 0.5)
+        )
+    }
+
+    func takePendingFocus() -> (x: Double, z: Double)? {
+        let focus = pendingFocus
+        pendingFocus = nil
+        return focus
+    }
+
+    private func recenterOnVillageIfNeeded(_ session: GameSession) {
+        guard let castle = session.state.buildings.first(where: { $0.kind == .castle }) else {
+            centeredOnCastle = false
+            return
+        }
+        guard !centeredOnCastle else { return }
+        centeredOnCastle = true
+        pendingFocus = (
+            Heightfield3D.worldX(gridX: Double(castle.center.x) + 0.5),
+            Heightfield3D.worldZ(gridY: Double(castle.center.y) + 0.5)
+        )
+        session.cameraCenterTile = castle.center
     }
 
     func updateCameraCenter(_ pose: Camera3DMath.Pose, session: GameSession) {

@@ -72,7 +72,7 @@ struct MedievalBarButtonStyle: ButtonStyle {
         configuration.label
             .font(.caption.weight(.heavy))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 9)
+            .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
