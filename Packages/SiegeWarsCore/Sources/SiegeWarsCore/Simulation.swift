@@ -390,7 +390,7 @@ enum Simulation {
                 assignHunterPath(&state, outingIndex: index, to: GridPoint(Int(prey.x.rounded()), Int(prey.y.rounded())))
             }
         case .leavingLodge, .stalking:
-            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: 1.8)
+            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: Catalog.hunterWalkSpeed)
             if let preyID = state.hunterOutings[index].targetWildlifeID,
                let prey = state.wildlife.first(where: { $0.id == preyID }) {
                 let dist = hypot(state.people[personIndex].x - prey.x, state.people[personIndex].y - prey.y)
@@ -416,7 +416,7 @@ enum Simulation {
                 assignHunterPath(&state, outingIndex: index, to: building.center)
             }
         case .returning:
-            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: 1.7)
+            followHunterPath(&state, outingIndex: index, personIndex: personIndex, dt: dt, speed: Catalog.hunterWalkSpeed)
             if hunterArrived(state.hunterOutings[index]) || building.center.manhattan(to: GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))) <= 1 {
                 state.people[personIndex].x = Double(building.center.x)
                 state.people[personIndex].y = Double(building.center.y)
@@ -462,7 +462,7 @@ enum Simulation {
         if state.hunterOutings[outingIndex].path.last != destination {
             assignHunterPath(&state, outingIndex: outingIndex, to: destination)
         }
-        followHunterPath(&state, outingIndex: outingIndex, personIndex: personIndex, dt: dt, speed: 1.9)
+        followHunterPath(&state, outingIndex: outingIndex, personIndex: personIndex, dt: dt, speed: Catalog.hunterWalkSpeed)
         if hunterArrived(state.hunterOutings[outingIndex]) {
             state.people[personIndex].x = Double(destination.x)
             state.people[personIndex].y = Double(destination.y)
@@ -577,8 +577,8 @@ enum Simulation {
     }
 
     static func enqueueHauls(_ state: inout GameState) {
-        // Construction deliveries
-        for building in state.buildings where building.phase == .constructing || building.phase == .upgrading {
+        // Construction deliveries follow player queue priority.
+        for building in BuildQueue.queuedBuildings(state) {
             if building.deliveredPlanks < building.neededPlanks {
                 enqueueIfNeeded(&state, good: .planks, amount: 1, from: nil, to: building.id, purpose: .construction)
             }
@@ -654,6 +654,10 @@ enum Simulation {
         var idle = state.people.filter { $0.isIdleCivilian && !busy.contains($0.id) }
         let mask = state.carrierBlockedMask()
         var deferred: [HaulRequest] = []
+        let snapshot = state
+        var orderedHauls = snapshot.haulQueue
+        orderedHauls.sort { BuildQueue.haulRanksHigher($0, $1, state: snapshot) }
+        state.haulQueue = orderedHauls
         while !idle.isEmpty && !state.haulQueue.isEmpty {
             let request = state.haulQueue.removeFirst()
             let person = idle.removeFirst()
@@ -858,27 +862,27 @@ enum Simulation {
     }
 
     static func runConstruction(_ state: inout GameState, dt: Double) {
-        let builders = max(1, state.idleCivilians.count)
-        for i in state.buildings.indices {
-            switch state.buildings[i].phase {
-            case .constructing, .upgrading:
-                guard state.buildings[i].materialsReady else { continue }
-                let duration = max(1, constructionDuration(state.buildings[i]))
-                let builderFactor = min(3.0, 0.5 + Double(builders) * 0.15)
-                let efficiency = state.people.map(\.efficiency).min() ?? 1
-                state.buildings[i].progress += (dt * builderFactor * efficiency) / duration
-                if state.buildings[i].progress >= 1 {
-                    finishConstruction(&state, index: i)
-                }
-            case .demolishing:
-                let duration = max(1, constructionDuration(state.buildings[i]) * 0.5)
-                state.buildings[i].progress += dt / duration
-                if state.buildings[i].progress >= 1 {
-                    finishDemolition(&state, index: i)
-                    return
-                }
-            case .active:
-                break
+        var builderPool = max(1, state.idleCivilians.count)
+        let efficiency = state.people.map(\.efficiency).min() ?? 1
+        for site in BuildQueue.queuedBuildings(state) {
+            guard let i = state.buildingIndex(id: site.id) else { continue }
+            guard state.buildings[i].materialsReady else { continue }
+            let assigned = min(3, builderPool)
+            guard assigned > 0 else { continue }
+            builderPool -= assigned
+            let duration = max(1, constructionDuration(state.buildings[i]))
+            let builderFactor = min(3.0, 0.5 + Double(assigned) * 0.15)
+            state.buildings[i].progress += (dt * builderFactor * efficiency) / duration
+            if state.buildings[i].progress >= 1 {
+                finishConstruction(&state, index: i)
+            }
+        }
+        for i in state.buildings.indices where state.buildings[i].phase == .demolishing {
+            let duration = max(1, constructionDuration(state.buildings[i]) * 0.5)
+            state.buildings[i].progress += dt / duration
+            if state.buildings[i].progress >= 1 {
+                finishDemolition(&state, index: i)
+                return
             }
         }
     }

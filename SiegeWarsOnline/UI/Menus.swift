@@ -5,50 +5,119 @@ import UIKit
 struct BuildMenuView: View {
     @EnvironmentObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab = 0
 
-    private let groups: [(String, [BuildingKind])] = [
-        ("Gospodarka", [.granary, .smallHouse, .mediumHouse, .largeHouse, .barracks, .forester, .woodcutter, .sawmill, .hunter, .quarry]),
-        ("Kopalnie i żywność", [.coalMine, .ironMine, .goldMine, .wheatFarm, .mill, .bakery, .waterworks, .pigFarm, .butcher, .fisher]),
-        ("Rzemiosło", [.ironSmelter, .goldSmelter, .mint, .weaponsmith, .armorer, .bowyer, .donkeyFarm]),
-        ("Obrona", [.wall, .gate, .defenseTower])
+    private let tabs: [(String, [BuildingKind])] = [
+        ("Surowce", [.woodcutter, .forester, .hunter, .fisher, .quarry, .coalMine, .ironMine, .goldMine, .wheatFarm, .waterworks, .pigFarm, .donkeyFarm]),
+        ("Przetwórstwo", [.sawmill, .mill, .bakery, .butcher, .ironSmelter, .goldSmelter, .mint, .weaponsmith, .armorer, .bowyer]),
+        ("Wioska", [.granary, .smallHouse, .mediumHouse, .largeHouse]),
+        ("Obrona", [.wall, .gate, .defenseTower]),
+        ("Wojsko", [.barracks])
     ]
 
     var body: some View {
-        NavigationStack {
-            List {
-                ForEach(groups, id: \.0) { group in
-                    Section(group.0) {
-                        ForEach(group.1, id: \.self) { kind in
-                            let def = Catalog.definition(for: kind)
-                            Button {
-                                session.beginPlace(kind)
-                                dismiss()
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: kind)))
-                                        .resizable()
-                                        .scaledToFit()
-                                        .frame(width: 42, height: 42)
-                                    VStack(alignment: .leading) {
-                                        Text(def.polishName).foregroundStyle(MedievalTheme.woodDark)
-                                        Text("\(def.footprint.width)×\(def.footprint.height)  •  \(def.planksCost) desek, \(def.stoneCost) kamienia")
-                                            .font(.caption)
-                                            .foregroundStyle(MedievalTheme.wood)
-                                    }
-                                    Spacer()
-                                }
-                            }
-                        }
+        VStack(spacing: 0) {
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(tabs.indices, id: \.self) { index in
+                    Button {
+                        selectedTab = index
+                    } label: {
+                        Text(tabs[index].0)
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(selectedTab == index ? MedievalTheme.woodDark : MedievalTheme.parchment)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, selectedTab == index ? 9 : 7)
+                            .background(
+                                UnevenRoundedRectangle(
+                                    topLeadingRadius: 10,
+                                    bottomLeadingRadius: 0,
+                                    bottomTrailingRadius: 0,
+                                    topTrailingRadius: 10,
+                                    style: .continuous
+                                )
+                                .fill(selectedTab == index ? Color(red: 0.93, green: 0.84, blue: 0.62) : MedievalTheme.woodDark.opacity(0.82))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+                Button("Zamknij") { dismiss() }
+                    .font(.caption.bold())
+                    .foregroundStyle(MedievalTheme.gold)
+                    .padding(.bottom, 6)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .background(MedievalTheme.woodDark)
+
+            ScrollView {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6),
+                    spacing: 6
+                ) {
+                    ForEach(tabs[selectedTab].1, id: \.self) { kind in
+                        buildingCard(kind)
                     }
                 }
+                .padding(10)
             }
-            .scrollContentBackground(.hidden)
-            .background(MedievalSheetBackground())
-            .navigationTitle("Budowa")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+            .background(Color(red: 0.93, green: 0.84, blue: 0.62))
         }
+        .background(MedievalSheetBackground())
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+    }
+
+    private func buildingCard(_ kind: BuildingKind) -> some View {
+        let def = Catalog.definition(for: kind)
+        let counts = BuildQueue.builtCount(of: kind, in: session.state)
+        return Button {
+            session.beginPlace(kind)
+            dismiss()
+        } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .topTrailing) {
+                    Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: kind)))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 36)
+                    Text(countLabel(counts))
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(MedievalTheme.void)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(MedievalTheme.gold))
+                }
+                Text(def.polishName)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(MedievalTheme.woodDark)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text("\(def.planksCost)/\(def.stoneCost)")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(MedievalTheme.wood)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(0.35))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(MedievalTheme.goldSoft.opacity(0.7), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(def.polishName), wybudowane \(counts.built), w budowie \(counts.constructing)")
+    }
+
+    private func countLabel(_ counts: (built: Int, constructing: Int)) -> String {
+        if counts.constructing > 0 {
+            return "×\(counts.built)+\(counts.constructing)"
+        }
+        return "×\(counts.built)"
     }
 
     private func previewName(for kind: BuildingKind) -> String {
@@ -57,6 +126,73 @@ struct BuildMenuView: View {
         case .gate: return "bld_gate_h"
         default: return "bld_\(kind.rawValue)_r0"
         }
+    }
+}
+
+struct BuildQueueView: View {
+    @EnvironmentObject var session: GameSession
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let queue = session.engine.buildQueue()
+                if queue.isEmpty {
+                    Text("Kolejka budowy jest pusta.")
+                        .foregroundStyle(MedievalTheme.woodDark)
+                } else {
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, building in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("\(index + 1). \(building.kind.polishName)")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(MedievalTheme.woodDark)
+                                Spacer()
+                                Text(building.phase == .upgrading ? "Ulepszanie" : "Budowa")
+                                    .font(.caption)
+                                    .foregroundStyle(MedievalTheme.wood)
+                            }
+                            Text("Materiały: deski \(building.deliveredPlanks)/\(building.neededPlanks), kamień \(building.deliveredStone)/\(building.neededStone)  •  \(Int(building.progress * 100))%")
+                                .font(.caption2)
+                                .foregroundStyle(MedievalTheme.wood)
+                            HStack(spacing: 8) {
+                                Button("Góra") {
+                                    _ = session.engine.raiseBuildPriority(buildingID: building.id)
+                                    session.bump()
+                                }
+                                .disabled(index == 0)
+                                Button("Dół") {
+                                    _ = session.engine.lowerBuildPriority(buildingID: building.id)
+                                    session.bump()
+                                }
+                                .disabled(index == queue.count - 1)
+                                Button("Wysoki") {
+                                    _ = session.engine.setHighBuildPriority(buildingID: building.id)
+                                    session.bump()
+                                }
+                                Button("Na start") {
+                                    _ = session.engine.jumpBuildToFront(buildingID: building.id)
+                                    session.bump()
+                                }
+                                Button("Anuluj", role: .destructive) {
+                                    session.engine.cancelConstruction(buildingID: building.id)
+                                    session.bump()
+                                }
+                            }
+                            .font(.caption.bold())
+                            .foregroundStyle(MedievalTheme.gold)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(MedievalSheetBackground())
+            .navigationTitle("Kolejka budowy")
+            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+        }
+        .preferredColorScheme(.light)
+        .tint(MedievalTheme.gold)
     }
 }
 
@@ -353,8 +489,8 @@ struct BuildingPanel: View {
                         session.bump()
                     }
                 }
-                Button("Przesuń") {
-                    session.beginRelocate(building.id)
+                if building.phase == .constructing || building.phase == .upgrading {
+                    Button("Kolejka") { session.showBuildQueue = true }
                 }
                 if building.kind == .forester && building.phase == .active {
                     Button("Wyznacz obszar sadzenia") {

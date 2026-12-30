@@ -161,6 +161,10 @@ final class CastleMapScene: SKScene {
             let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
             if previewContains(session, point: point) || nearGhost(session, point: point) {
                 draggingGhost = true
+                session.beginBuildingDrag(fingerTile: point, hitBuildingID: session.state.building(at: point)?.id)
+            } else if session.layoutEditMode, let building = session.state.building(at: point) {
+                draggingGhost = true
+                session.beginBuildingDrag(fingerTile: point, hitBuildingID: building.id)
             }
         }
     }
@@ -176,7 +180,7 @@ final class CastleMapScene: SKScene {
                 let location = touch.location(in: terrainNode)
                 let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
                 Task { @MainActor in
-                    self.sessionProvider?()?.updatePreview(point)
+                    self.sessionProvider?()?.dragBuilding(to: point)
                 }
                 lastPan = current
             }
@@ -195,7 +199,8 @@ final class CastleMapScene: SKScene {
         let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
         if draggingGhost {
             Task { @MainActor in
-                session.updatePreview(point)
+                session.dragBuilding(to: point)
+                session.endBuildingDrag()
             }
             lastPan = nil
             draggingGhost = false
@@ -210,9 +215,6 @@ final class CastleMapScene: SKScene {
             return
         }
         if ghostIsActive(session) {
-            Task { @MainActor in
-                session.updatePreview(point)
-            }
             lastPan = nil
             didPan = false
             return

@@ -72,7 +72,7 @@ public final class GameEngine: @unchecked Sendable {
             blocked: { state.isUnitBlocked($0) }
         ) ?? GridPoint(origin.x, origin.y + 4)
         let id = state.allocateFieldUnitID()
-        state.fieldUnits.append(FieldUnit(id: id, kind: .scout, x: Double(spawn.x) + 0.5, y: Double(spawn.y) + 0.5))
+        state.fieldUnits.append(FieldUnit(id: id, kind: .scout, x: Double(spawn.x), y: Double(spawn.y)))
     }
 
     public func selectFieldUnit(id: Int?) {
@@ -204,6 +204,62 @@ public final class GameEngine: @unchecked Sendable {
         state.statusMessage = "Plac budowy: \(def.polishName)."
         TutorialLogic.refresh(&state)
         return nil
+    }
+
+    public func buildQueue() -> [Building] {
+        BuildQueue.queuedBuildings(state)
+    }
+
+    @discardableResult
+    public func setBuildPriority(buildingID: Int, priority: Int) -> Bool {
+        guard let index = state.buildingIndex(id: buildingID), state.buildings[index].isQueuedConstruction else {
+            return false
+        }
+        state.buildings[index].buildPriority = priority
+        state.statusMessage = "Priorytet: \(state.buildings[index].kind.polishName)."
+        return true
+    }
+
+    @discardableResult
+    public func raiseBuildPriority(buildingID: Int) -> Bool {
+        let queue = buildQueue()
+        guard let index = queue.firstIndex(where: { $0.id == buildingID }), index > 0 else { return false }
+        return swapBuildPriority(buildingID, with: queue[index - 1].id)
+    }
+
+    @discardableResult
+    public func lowerBuildPriority(buildingID: Int) -> Bool {
+        let queue = buildQueue()
+        guard let index = queue.firstIndex(where: { $0.id == buildingID }), index + 1 < queue.count else { return false }
+        return swapBuildPriority(buildingID, with: queue[index + 1].id)
+    }
+
+    @discardableResult
+    public func jumpBuildToFront(buildingID: Int) -> Bool {
+        guard let building = state.building(id: buildingID), building.isQueuedConstruction else { return false }
+        let top = (buildQueue().map(\.buildPriority).max() ?? 0) + 1
+        return setBuildPriority(buildingID: buildingID, priority: top)
+    }
+
+    @discardableResult
+    public func setHighBuildPriority(buildingID: Int) -> Bool {
+        jumpBuildToFront(buildingID: buildingID)
+    }
+
+    private func swapBuildPriority(_ firstID: Int, with secondID: Int) -> Bool {
+        guard let a = state.buildingIndex(id: firstID), let b = state.buildingIndex(id: secondID) else { return false }
+        let firstPriority = state.buildings[a].buildPriority
+        let secondPriority = state.buildings[b].buildPriority
+        if firstPriority == secondPriority {
+            let firstOrder = state.buildings[a].buildOrder
+            state.buildings[a].buildOrder = state.buildings[b].buildOrder
+            state.buildings[b].buildOrder = firstOrder
+        } else {
+            state.buildings[a].buildPriority = secondPriority
+            state.buildings[b].buildPriority = firstPriority
+        }
+        state.statusMessage = "Zmieniono kolejność budowy."
+        return true
     }
 
     public func cancelConstruction(buildingID: Int) {
@@ -388,8 +444,8 @@ public final class GameEngine: @unchecked Sendable {
             } else if person.profession == .forester {
                 action = .plant
             } else {
-                action = .walk
-                moving = true
+                action = .idle
+                moving = false
             }
             agents.append(
                 VisualAgent(

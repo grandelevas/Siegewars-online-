@@ -43,7 +43,7 @@ final class MilitaryAndBattleTests: XCTestCase {
         }
         XCTAssertNotNil(barracksOrigin)
         XCTAssertNil(engine.placeBuilding(kind: .barracks, origin: barracksOrigin!, rotation: 0))
-        engine.skipOffline(hours: 4)
+        engine.skipOffline(hours: 8)
         let barracks = engine.state.buildings.first { $0.kind == .barracks && $0.isOperational }
         XCTAssertNotNil(barracks)
         guard let barracks else { return }

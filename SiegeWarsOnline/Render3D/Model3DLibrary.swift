@@ -95,13 +95,26 @@ final class Model3DLibrary: @unchecked Sendable {
         return clone
     }
 
-    func playCharacterClip(_ name: String, on node: SCNNode, female: Bool, loop: Bool? = nil) {
+    func playCharacterClip(_ name: String, on node: SCNNode, female: Bool, loop: Bool? = nil, speed: CGFloat = 1) {
         lock.lock()
-        let clip = (female ? femaleClips : maleClips)[name] ?? maleClips[name]
+        let clip = (female ? femaleClips : maleClips)[name] ?? maleClips[name] ?? (female ? femaleClips : maleClips)["Idle"] ?? maleClips["Idle"]
         let oneshot = oneShot.contains(name)
         lock.unlock()
         guard let clip else { return }
-        attach(clip: clip, named: name, on: node, loop: loop ?? !oneshot)
+        let target = animationRoot(on: node)
+        attach(clip: clip, named: name, on: target, loop: loop ?? !oneshot, speed: speed)
+        if target !== node {
+            for key in node.animationKeys where key != name {
+                node.removeAnimation(forKey: key, blendOutDuration: 0.08)
+            }
+        }
+    }
+
+    func animationRoot(on node: SCNNode) -> SCNNode {
+        if let armature = node.childNode(withName: "Armature", recursively: true) {
+            return armature
+        }
+        return node
     }
 
     func playEmbeddedClip(_ name: String, asset key: String, on node: SCNNode, loop: Bool = true, speed: CGFloat = 1) {
@@ -109,7 +122,7 @@ final class Model3DLibrary: @unchecked Sendable {
         let clip = embeddedAnimations[key]?[name]
         lock.unlock()
         guard let clip else { return }
-        attach(clip: clip, named: name, on: node, loop: loop, speed: speed)
+        attach(clip: clip, named: name, on: animationRoot(on: node), loop: loop, speed: speed)
     }
 
     func pauseAnimations(on node: SCNNode, paused: Bool) {
@@ -130,8 +143,9 @@ final class Model3DLibrary: @unchecked Sendable {
     }
 
     private func attach(clip: SCNAnimation, named: String, on node: SCNNode, loop: Bool, speed: CGFloat = 1) {
-        if node.animationPlayer(forKey: named) != nil {
-            node.animationPlayer(forKey: named)?.play()
+        if let existing = node.animationPlayer(forKey: named) {
+            existing.speed = speed
+            existing.play()
             return
         }
         for key in node.animationKeys where key != named {
@@ -142,6 +156,7 @@ final class Model3DLibrary: @unchecked Sendable {
         animation.repeatCount = loop ? .greatestFiniteMagnitude : 1
         animation.blendInDuration = 0.12
         animation.blendOutDuration = 0.12
+        animation.isRemovedOnCompletion = false
         let player = SCNAnimationPlayer(animation: animation)
         player.speed = speed
         node.addAnimationPlayer(player, forKey: named)

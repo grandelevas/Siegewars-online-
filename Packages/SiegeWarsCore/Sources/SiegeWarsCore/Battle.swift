@@ -371,7 +371,7 @@ public enum BattleEngine {
     }
 
     private static func moveToward(_ state: inout BattleState, index: Int, x: Double, y: Double, dt: Double) {
-        let speed = state.units[index].kind == .archer ? 2.4 : 2.0
+        let speed = state.units[index].kind == .archer ? Catalog.battleArcherSpeed : Catalog.battleMeleeSpeed
         let dx = x - state.units[index].x
         let dy = y - state.units[index].y
         let dist = hypot(dx, dy)

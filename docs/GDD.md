@@ -5,6 +5,7 @@
 - Gra ekonomiczna o zamku na Apple iOS.
 - Tylko online, bez mapy świata.
 - Rozgrywka w czasie rzeczywistym, bez tur.
+- Ludzie i wojsko chodzą zwykłym krokiem, stawiają stopy na terenie i nie ślizgają się. Wolniejszy marsz wydłuża gospodarkę w naturalny sposób.
 - Gracz buduje własną gospodarkę i prawdziwą armię na miarę możliwości swojej gospodarki.
 - Każdy człowiek musi jeść i mieć kwaterę.
 - Rozwój zamku ma trwać miesiące.
@@ -26,6 +27,7 @@
 - Odległość od źródła surowca zwiększa czas pozyskiwania.
 - Drwal, leśniczy i myśliwy naturalnie stoją przy lesie. Kamień pozyskuje się z gór, a węgiel, żelazo i złoto z kopalni.
 - Budynki mają rozmiary na siatce i można je obracać: małe 2 na 2, średnie 3 na 3, duże 4 na 4, zamek 6 na 6.
+- Edycja układu ma jedno wejście w HUD. W tym trybie oraz przy stawianiu nowego budynku gracz łapie budynek palcem i przesuwa go po mapie. Zielony cień podąża za palcem, a na zajętym albo złym polu robi się czerwony. Przeciąganie pustego terenu nadal przesuwa kamerę. Obrót, potwierdzenie i anulowanie zostają na pasku.
 - Segment muru zajmuje 1 na 1, brama 3 na 1, a wieża obronna 2 na 2.
 - Spichlerz, baraki, farma, hodowle i huty są dużymi budynkami. Większość budynków produkcyjnych jest średnia, a małe chaty i domy są małe.
 - Robocza lista budynków ekonomicznych: zamek, spichlerz, budynki mieszkalne, baraki, leśniczówka, chata drwala, tartak, chata myśliwego, kamieniołom, kopalnia węgla, kopalnia żelaza, kopalnia złota, farma pszenicy, młyn, piekarnia, ujęcie wody, hodowla świń, rzeźnia, chata rybaka, huta żelaza, huta złota, mennica, kuźnia broni, płatnerz, łuczarz i hodowla osłów.
@@ -73,7 +75,7 @@
 ## Transport i magazyny
 
 - Towary są fizycznie noszone przez tragarzy z populacji.
-- Tragarze chodzą swobodnie najkrótszą drogą, bez budowania dróg.
+- Tragarze chodzą swobodnie najkrótszą drogą, bez budowania dróg, w tempie zwykłego marszu. Stopy trzymają się terenu, a animacja kroków nadąża za prędkością ruchu.
 - Budynki, mury, las, góry i woda blokują przejście.
 - Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku.
 - Tragarz bez osła niesie jeden towar. Tragarz z osłem niesie cztery towary i porusza się szybciej.
@@ -93,6 +95,7 @@
 - Budynki kosztują deski i kamień. Kłody służą tylko do produkcji desek.
 - Wstępne koszty: mały budynek 20 desek i 10 kamieni, średni 50 desek i 30 kamieni, duży 100 desek i 60 kamieni, ulepszenia i zamek w setkach materiałów.
 - Wolni ludzie stają się budowniczymi, a tragarze fizycznie donoszą materiały na plac budowy.
+- Kolejka budowy ma priorytety. Gracz może przesunąć plac w górę albo w dół, nadać wysoki priorytet, wrzucić go na początek albo anulować. Budowniczowie i dostawy materiałów idą najpierw na plac o najwyższym priorytecie.
 - Małe budynki budują się w minutach, duże i ulepszenia zamku w godzinach, a najwyższe poziomy nawet w dniach i tygodniach.
 - Zwykłe budynki mają maksymalnie trzy poziomy. Domy to mały, średni i duży poziom. Zamek ma pięć poziomów.
 - Ulepszać można wszystkie budynki.
@@ -162,6 +165,7 @@
 - Atakujący stawia wcześniej wyszkolone jednostki podczas meczu, za darmo, poza murami w wyznaczonej strefie.
 - Gracz może zaznaczać jedną albo kilka jednostek.
 - Ludzie niebiorący udziału w walce chowają się w zamku.
+- Wojsko maszeruje w tempie piechoty, z krokami zgodnymi z ruchem, a nie szybkim ślizgiem.
 - Mecz kończy się po limicie czasu, po wyczerpaniu limitu jednostek albo po zniszczeniu wszystkich budynków.
 - Po bitwie jednostki i budynki wracają do normalnego stanu. Zmieniają się tylko zasoby, pieniądze i doświadczenie.
 - Zasoby są zabierane obrońcy, a ich ilość rośnie wraz z uszkodzeniami i zniszczeniami.

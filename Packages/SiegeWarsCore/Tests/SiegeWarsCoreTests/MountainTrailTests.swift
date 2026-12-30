@@ -86,6 +86,23 @@ final class MountainTrailTests: XCTestCase {
 
         battle.units[attacker].attackCooldown = 0
         battle.units[attacker].ambushReady = false
+        var plains: GridPoint?
+        for y in 0..<battle.map.size where plains == nil {
+            for x in 0..<battle.map.size {
+                let point = GridPoint(x, y)
+                if battle.map.terrain(at: point) == .plains {
+                    plains = point
+                    break
+                }
+            }
+        }
+        XCTAssertNotNil(plains)
+        battle.units[attacker].x = Double(plains!.x)
+        battle.units[attacker].y = Double(plains!.y)
+        battle.units[defender].x = Double(plains!.x) + 1.0
+        battle.units[defender].y = Double(plains!.y)
+        battle.units[defender].facing = .pi
+        battle.units[attacker].targetUnitID = battle.units[defender].id
         let hpMid = battle.units[defender].hp
         BattleEngine.tick(state: &battle, dt: 0.2)
         let secondDamage = hpMid - battle.units[defender].hp
