@@ -9,17 +9,62 @@ final class BuildQueuePriorityTests: XCTestCase {
     }
 
     func firstValidOrigin(engine: GameEngine, kind: BuildingKind, excluding: Set<GridPoint> = []) -> GridPoint {
+        reachableOrigin(engine: engine, kind: kind, excluding: excluding)
+    }
+
+    func reachableOrigin(engine: GameEngine, kind: BuildingKind, excluding: Set<GridPoint> = []) -> GridPoint {
+        let mask = engine.state.carrierBlockedMask()
+        let start = carrierStart(engine: engine, mask: mask)
+        var best: GridPoint?
+        var bestDistance = Int.max
         for y in 0..<90 {
             for x in 0..<90 {
                 let origin = GridPoint(x, y)
                 if excluding.contains(origin) { continue }
-                if Placement.validate(kind: kind, origin: origin, rotation: 0, state: engine.state) == nil {
-                    return origin
+                guard Placement.validate(kind: kind, origin: origin, rotation: 0, state: engine.state) == nil else { continue }
+                guard let access = accessTile(kind: kind, origin: origin, engine: engine, mask: mask) else { continue }
+                guard Pathfinding.findPath(from: start, to: access, map: engine.state.map, blockedMask: mask, allowGoalBlocked: true) != nil else { continue }
+                let distance = start.manhattan(to: origin)
+                if distance < bestDistance {
+                    bestDistance = distance
+                    best = origin
                 }
             }
         }
-        XCTFail("No valid origin for \(kind)")
+        if let best { return best }
+        XCTFail("No reachable origin for \(kind)")
         return GridPoint(0, 0)
+    }
+
+    func carrierStart(engine: GameEngine, mask: [Bool]) -> GridPoint {
+        let castle = engine.state.castle?.center ?? GridPoint(50, 50)
+        if engine.state.map.inBounds(castle), !mask[engine.state.map.index(castle)] {
+            return castle
+        }
+        for radius in 1...12 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(castle.x + dx, castle.y + dy)
+                    if engine.state.map.inBounds(point), !mask[engine.state.map.index(point)] {
+                        return point
+                    }
+                }
+            }
+        }
+        return castle
+    }
+
+    func accessTile(kind: BuildingKind, origin: GridPoint, engine: GameEngine, mask: [Bool]) -> GridPoint? {
+        let size = Catalog.definition(for: kind).footprint
+        for dy in 0..<size.height {
+            for dx in 0..<size.width {
+                let tile = GridPoint(origin.x + dx, origin.y + dy)
+                for neighbor in tile.neighbors4 where engine.state.map.inBounds(neighbor) && !mask[engine.state.map.index(neighbor)] {
+                    return neighbor
+                }
+            }
+        }
+        return nil
     }
 
     func testQueueOrdersByPriorityThenBuildOrder() {
@@ -245,6 +290,112 @@ final class BuildQueuePriorityTests: XCTestCase {
         )
         XCTAssertTrue(engine.buildQueue().contains { $0.id == millID })
         XCTAssertTrue(engine.buildQueue().contains { $0.id == houseID })
+    }
+
+    func testMovingHouseToFrontDeliversMaterialsAndStartsConstructionFirst() {
+        let engine = makeEngine()
+        let mill = firstValidOrigin(engine: engine, kind: .mill)
+        XCTAssertNil(engine.placeBuilding(kind: .mill, origin: mill, rotation: 0))
+        let occupied = Set(engine.state.buildings.flatMap(\.tiles))
+        let house = firstValidOrigin(engine: engine, kind: .smallHouse, excluding: occupied)
+        XCTAssertNil(engine.placeBuilding(kind: .smallHouse, origin: house, rotation: 0))
+
+        let millID = engine.state.buildings.first { $0.kind == .mill }!.id
+        let houseID = engine.state.buildings.first { $0.kind == .smallHouse }!.id
+        XCTAssertEqual(engine.buildQueue().map(\.id), [millID, houseID])
+        XCTAssertTrue(engine.jumpBuildToFront(buildingID: houseID))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [houseID, millID])
+
+        var houseReceivedFirst = false
+        for _ in 0..<400 {
+            engine.tick(realDelta: 1)
+            let houseBuilding = engine.state.building(id: houseID)!
+            let millBuilding = engine.state.building(id: millID)!
+            let houseDelivered = houseBuilding.deliveredPlanks + houseBuilding.deliveredStone
+            let millDelivered = millBuilding.deliveredPlanks + millBuilding.deliveredStone
+            if houseDelivered > 0 {
+                houseReceivedFirst = true
+                XCTAssertEqual(millDelivered, 0, "mill must wait while the #1 house still needs materials that are in stock")
+                break
+            }
+            XCTAssertEqual(millDelivered, 0, "lower-priority mill should not receive materials before the #1 house")
+        }
+        XCTAssertTrue(houseReceivedFirst, "house at #1 should receive materials")
+
+        var houseStarted = false
+        for _ in 0..<900 {
+            engine.tick(realDelta: 1)
+            let houseBuilding = engine.state.building(id: houseID)!
+            let millBuilding = engine.state.building(id: millID)!
+            if houseBuilding.progress > 0 || houseBuilding.phase == .active {
+                houseStarted = true
+                XCTAssertEqual(millBuilding.progress, 0, accuracy: 0.0001)
+                XCTAssertEqual(millBuilding.phase, .constructing)
+                break
+            }
+            if !houseBuilding.materialsReady {
+                XCTAssertEqual(
+                    millBuilding.deliveredPlanks + millBuilding.deliveredStone,
+                    0,
+                    "materials keep flowing to the #1 house until it is ready to build"
+                )
+            }
+        }
+        XCTAssertTrue(houseStarted, "builders should start the #1 house after materials arrive")
+        XCTAssertGreaterThan(
+            (engine.state.building(id: houseID)?.deliveredPlanks ?? 0) + (engine.state.building(id: houseID)?.deliveredStone ?? 0),
+            0
+        )
+    }
+
+    func testFirstQueuedSiteStillWinsWhenPrioritiesWereNeverEdited() {
+        let engine = makeEngine()
+        let house = firstValidOrigin(engine: engine, kind: .smallHouse)
+        XCTAssertNil(engine.placeBuilding(kind: .smallHouse, origin: house, rotation: 0))
+        let occupied = Set(engine.state.buildings.flatMap(\.tiles))
+        let mill = firstValidOrigin(engine: engine, kind: .mill, excluding: occupied)
+        XCTAssertNil(engine.placeBuilding(kind: .mill, origin: mill, rotation: 0))
+        let houseID = engine.state.buildings.first { $0.kind == .smallHouse }!.id
+        let millID = engine.state.buildings.first { $0.kind == .mill }!.id
+        XCTAssertEqual(engine.buildQueue().first?.id, houseID)
+
+        var houseGotMaterials = false
+        for _ in 0..<400 {
+            engine.tick(realDelta: 1)
+            let houseDelivered = (engine.state.building(id: houseID)?.deliveredPlanks ?? 0)
+                + (engine.state.building(id: houseID)?.deliveredStone ?? 0)
+            let millDelivered = (engine.state.building(id: millID)?.deliveredPlanks ?? 0)
+                + (engine.state.building(id: millID)?.deliveredStone ?? 0)
+            if houseDelivered > 0 {
+                houseGotMaterials = true
+                XCTAssertEqual(millDelivered, 0)
+                break
+            }
+            XCTAssertEqual(millDelivered, 0)
+        }
+        XCTAssertTrue(houseGotMaterials)
+    }
+
+    func testMissingStockForTopSiteDoesNotBlockAvailableMaterialsOrWarehouseFlow() {
+        let engine = makeEngine()
+        let house = firstValidOrigin(engine: engine, kind: .smallHouse)
+        XCTAssertNil(engine.placeBuilding(kind: .smallHouse, origin: house, rotation: 0))
+        let houseID = engine.state.buildings.first { $0.kind == .smallHouse }!.id
+        engine.state.castleStorage = Inventory([.planks: 40, .bread: 20, .meat: 10, .fish: 10])
+        XCTAssertEqual(engine.state.castleStorage.amount(of: .stone), 0)
+
+        var deliveredPlanks = false
+        for _ in 0..<400 {
+            engine.tick(realDelta: 1)
+            if (engine.state.building(id: houseID)?.deliveredPlanks ?? 0) > 0 {
+                deliveredPlanks = true
+                break
+            }
+        }
+        XCTAssertTrue(deliveredPlanks, "available planks should still reach the #1 house when stone is missing")
+        XCTAssertEqual(engine.state.building(id: houseID)?.deliveredStone, 0)
+        XCTAssertFalse(engine.state.carrierTasks.contains { $0.purpose == .construction && $0.good == .stone })
+        XCTAssertFalse(engine.state.haulQueue.contains { $0.purpose == .construction && $0.good == .stone })
     }
 
     func testOldSavesWithoutPriorityStillDecode() throws {

@@ -78,6 +78,9 @@ struct PlayScreen: View {
                 .ignoresSafeArea()
             VStack(spacing: 4) {
                 HUDBar()
+                if VillageLaborStatus.showsNoFreeCarriersWarning(in: session.state) {
+                    CarrierShortageBanner()
+                }
                 if session.state.phase == .mapSelect {
                     MapSelectBar()
                     PlacementConfirmBar(confirmTitle: "Zatwierdź")
@@ -90,18 +93,24 @@ struct PlayScreen: View {
                     PlacementBar()
                     PlacementConfirmBar(confirmTitle: "Buduj")
                 }
-                Spacer(minLength: 0)
-                if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
-                    UnitCommandBar(unit: unit)
+                HStack(alignment: .bottom, spacing: 6) {
+                    if session.state.phase != .mapSelect {
+                        SideMenuRail()
+                    }
+                    VStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
+                            UnitCommandBar(unit: unit)
+                        }
+                        if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
+                            BuildingPanel(building: building)
+                        }
+                    }
                 }
-                if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
-                    BuildingPanel(building: building)
-                }
-                BottomBar()
             }
             .padding(.horizontal, 8)
             .padding(.top, 2)
-            .padding(.bottom, 1)
+            .padding(.bottom, 4)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
             }
@@ -109,7 +118,7 @@ struct PlayScreen: View {
         .overlay(alignment: .topTrailing) {
             MinimapView(mode: .village, side: 92)
                 .padding(.trailing, 8)
-                .padding(.top, 42)
+                .padding(.top, VillageLaborStatus.showsNoFreeCarriersWarning(in: session.state) ? 78 : 42)
         }
         .sheet(isPresented: $session.showBuildMenu) { BuildMenuView() }
         .sheet(isPresented: $session.showBuildQueue) { BuildQueueView() }
@@ -142,31 +151,48 @@ struct HUDBar: View {
             .minimumScaleFactor(0.7)
             Spacer(minLength: 2)
             if state.phase != .mapSelect {
-                Button {
+                hudIconButton(
+                    title: session.layoutEditMode ? "Gotowe" : "Układ",
+                    systemImage: session.layoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right",
+                    fill: session.layoutEditMode ? MedievalTheme.moss : MedievalTheme.royal,
+                    accessibility: session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu"
+                ) {
                     session.toggleLayoutEdit()
-                } label: {
-                    VStack(spacing: 1) {
-                        Image(systemName: session.layoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(session.layoutEditMode ? "Gotowe" : "Układ")
-                            .font(.system(size: 8, weight: .heavy))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(session.layoutEditMode ? MedievalTheme.moss : MedievalTheme.royal)
-                    )
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu")
+                hudIconButton(
+                    title: "Opcje",
+                    systemImage: "gearshape.fill",
+                    fill: MedievalTheme.wood,
+                    accessibility: "Opcje"
+                ) {
+                    session.showSettings = true
+                }
             }
             RankingEmblemView(ranking: state.progress.ranking)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .medievalPanel(corner: 10)
+    }
+
+    private func hudIconButton(title: String, systemImage: String, fill: Color, accessibility: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 1) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .bold))
+                Text(title)
+                    .font(.system(size: 8, weight: .heavy))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fill)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibility)
     }
 
     private func clockChip(_ state: GameState) -> some View {
@@ -322,31 +348,50 @@ struct LayoutEditBar: View {
     }
 }
 
-struct BottomBar: View {
+struct CarrierShortageBanner: View {
+    var body: some View {
+        Text(VillageLaborStatus.noFreeCarriersWarning)
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(MedievalTheme.crimson.opacity(0.92))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(MedievalTheme.gold.opacity(0.9), lineWidth: 1.2)
+                    )
+            )
+            .accessibilityLabel(VillageLaborStatus.noFreeCarriersWarning)
+    }
+}
+
+struct SideMenuRail: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        HStack(spacing: 4) {
-            MedievalTileButton(title: "Buduj", systemImage: "hammer.fill", tint: MedievalTheme.moss, compact: true, fillsWidth: true) {
+        VStack(spacing: 4) {
+            MedievalTileButton(title: "Buduj", systemImage: "hammer.fill", tint: MedievalTheme.moss, compact: true) {
                 session.showBuildMenu = true
             }
-            MedievalTileButton(title: "Kolejka", systemImage: "list.number", tint: MedievalTheme.goldSoft, compact: true, fillsWidth: true) {
+            MedievalTileButton(title: "Kolejka", systemImage: "list.number", tint: MedievalTheme.goldSoft, compact: true) {
                 session.showBuildQueue = true
             }
-            MedievalTileButton(title: "Zamek", systemImage: "building.columns.fill", tint: MedievalTheme.goldSoft, compact: true, fillsWidth: true) {
+            MedievalTileButton(title: "Zamek", systemImage: "building.columns.fill", tint: MedievalTheme.goldSoft, compact: true) {
                 session.showWarehouse = true
             }
-            MedievalTileButton(title: "Wojsko", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, compact: true, fillsWidth: true) {
+            MedievalTileButton(title: "Wojsko", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, compact: true) {
                 session.showBarracks = true
             }
-            MedievalTileButton(title: "Atakuj", systemImage: "flag.fill", tint: MedievalTheme.crimson, compact: true, fillsWidth: true) {
+            MedievalTileButton(title: "Atakuj", systemImage: "flag.fill", tint: MedievalTheme.crimson, compact: true) {
                 session.showAttack = true
             }
-            MedievalTileButton(title: "Opcje", systemImage: "gearshape.fill", tint: MedievalTheme.wood, compact: true, fillsWidth: true) {
-                session.showSettings = true
-            }
         }
-        .padding(.bottom, 1)
+        .padding(4)
+        .medievalPanel(corner: 10)
         .disabled(session.state.phase == .mapSelect)
     }
 }

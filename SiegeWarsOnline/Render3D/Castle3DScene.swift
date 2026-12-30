@@ -882,18 +882,26 @@ final class Castle3DScene: Scene3DWorld {
     private func refreshStatusOverlays(_ session: GameSession) {
         let signature = session.state.buildings.map { building in
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
-            return "\(building.id):\(building.phase.rawValue):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(building.origin.x),\(building.origin.y)"
+            let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
+            return "\(building.id):\(building.phase.rawValue):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(session.state.idleCivilians.count):\(building.origin.x),\(building.origin.y)"
         }.joined(separator: "|")
         guard signature != statusSignature else { return }
         statusSignature = signature
         statusRoot.childNodes.forEach { $0.removeFromParentNode() }
         for building in session.state.buildings {
             if building.isQueuedConstruction {
-                let caption = BuildingMapStatus.constructionCaption(for: building)
-                let fill = building.materialsReady
-                    ? UIColor(red: 0.18, green: 0.42, blue: 0.22, alpha: 0.88)
-                    : UIColor(red: 0.28, green: 0.20, blue: 0.10, alpha: 0.88)
-                let label = GroundMarkers3D.statusBillboard(text: caption, fill: fill, width: building.materialsReady ? 1.6 : 4.2)
+                let caption = BuildingMapStatus.constructionCaption(for: building, in: session.state)
+                let waitingOnCarriers = BuildingMapStatus.constructionWait(for: building, in: session.state) == .missingCarriers
+                let fill: UIColor
+                if waitingOnCarriers {
+                    fill = UIColor(red: 0.62, green: 0.18, blue: 0.12, alpha: 0.90)
+                } else if building.materialsReady {
+                    fill = UIColor(red: 0.18, green: 0.42, blue: 0.22, alpha: 0.88)
+                } else {
+                    fill = UIColor(red: 0.28, green: 0.20, blue: 0.10, alpha: 0.88)
+                }
+                let width: CGFloat = waitingOnCarriers ? 2.8 : (building.materialsReady ? 1.6 : 4.2)
+                let label = GroundMarkers3D.statusBillboard(text: caption, fill: fill, width: width)
                 var position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.4)
                 label.position = position
                 statusRoot.addChildNode(label)
@@ -904,11 +912,24 @@ final class Castle3DScene: Scene3DWorld {
                     statusRoot.addChildNode(bar)
                 }
             } else if let stall = BuildingMapStatus.stall(for: building, in: session.state) {
-                let text = stall == .missingWorker ? "Brak pracownika" : "Brak surowca"
-                let fill = stall == .missingWorker
-                    ? UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86)
-                    : UIColor(red: 0.55, green: 0.16, blue: 0.14, alpha: 0.86)
-                let label = GroundMarkers3D.statusBillboard(text: text, fill: fill, width: 2.8)
+                let text: String
+                let fill: UIColor
+                let width: CGFloat
+                switch stall {
+                case .paused:
+                    text = "Wstrzymano"
+                    fill = UIColor(red: 0.28, green: 0.32, blue: 0.48, alpha: 0.90)
+                    width = 2.6
+                case .missingWorker:
+                    text = "Brak pracownika"
+                    fill = UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86)
+                    width = 2.8
+                case .missingInput:
+                    text = "Brak surowca"
+                    fill = UIColor(red: 0.55, green: 0.16, blue: 0.14, alpha: 0.86)
+                    width = 2.8
+                }
+                let label = GroundMarkers3D.statusBillboard(text: text, fill: fill, width: width)
                 label.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.1)
                 statusRoot.addChildNode(label)
             }

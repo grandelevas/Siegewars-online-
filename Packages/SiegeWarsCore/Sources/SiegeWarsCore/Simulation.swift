@@ -52,6 +52,7 @@ enum Simulation {
         }
         consumeFood(&state, dt: safeDT)
         growPopulation(&state, dt: safeDT)
+        releasePausedWorkplaces(&state)
         assignWorkers(&state)
         assignDonkeys(&state)
         ForestEcology.advanceGrowth(&state.map, dt: safeDT)
@@ -182,9 +183,15 @@ enum Simulation {
         return seen.count
     }
 
+    static func releasePausedWorkplaces(_ state: inout GameState) {
+        for building in state.buildings where building.isPaused && building.isOperational {
+            releaseWorkplaceStaff(&state, buildingID: building.id)
+        }
+    }
+
     static func assignWorkers(_ state: inout GameState) {
         let ordered = state.buildings.sorted { $0.buildOrder < $1.buildOrder }
-        for building in ordered where building.isOperational {
+        for building in ordered where building.canStaffWorkers {
             let needed = Catalog.workers(for: building.kind, level: building.level)
             guard needed > 0, let profession = building.definition.profession else { continue }
             guard let bIndex = state.buildingIndex(id: building.id) else { continue }
@@ -226,7 +233,7 @@ enum Simulation {
 
     static func runProduction(_ state: inout GameState, dt: Double) {
         for i in state.buildings.indices {
-            guard state.buildings[i].isOperational else { continue }
+            guard state.buildings[i].isOperational, !state.buildings[i].isPaused else { continue }
             let def = state.buildings[i].definition
             guard !def.recipes.isEmpty else { continue }
             let workers = state.buildings[i].workerIDs
@@ -416,7 +423,7 @@ enum Simulation {
     }
 
     static func runHunters(_ state: inout GameState, dt: Double) {
-        let hunterBuildings = state.buildings.filter { $0.kind == .hunter && $0.isOperational }
+        let hunterBuildings = state.buildings.filter { $0.kind == .hunter && $0.canStaffWorkers }
         for building in hunterBuildings {
             for workerID in building.workerIDs {
                 if !state.hunterOutings.contains(where: { $0.personID == workerID }) {
@@ -642,18 +649,11 @@ enum Simulation {
     }
 
     static func enqueueHauls(_ state: inout GameState) {
-        // Construction deliveries follow player queue priority.
-        for building in BuildQueue.queuedBuildings(state) {
-            if building.deliveredPlanks < building.neededPlanks {
-                enqueueIfNeeded(&state, good: .planks, amount: 1, from: nil, to: building.id, purpose: .construction)
-            }
-            if building.deliveredStone < building.neededStone {
-                enqueueIfNeeded(&state, good: .stone, amount: 1, from: nil, to: building.id, purpose: .construction)
-            }
-        }
+        pruneConstructionHauls(&state)
+        enqueueConstructionHauls(&state)
 
         // Building inputs from warehouse or producers
-        for building in state.buildings where building.isOperational {
+        for building in state.buildings where building.isOperational && !building.isPaused {
             let def = building.definition
             guard !def.recipes.isEmpty else { continue }
             let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
@@ -683,6 +683,57 @@ enum Simulation {
                     enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castle.id, purpose: .warehouse)
                 }
             }
+        }
+    }
+
+    /// Fill the highest-priority site first so spare carriers do not leak materials to later sites
+    /// while the #1 building still needs goods that are in stock.
+    static func enqueueConstructionHauls(_ state: inout GameState) {
+        var reserved: [Good: Int] = [:]
+        for building in BuildQueue.queuedBuildings(state) {
+            enqueueConstructionGood(&state, building: building, good: .planks, reserved: &reserved)
+            enqueueConstructionGood(&state, building: building, good: .stone, reserved: &reserved)
+        }
+    }
+
+    static func enqueueConstructionGood(_ state: inout GameState, building: Building, good: Good, reserved: inout [Good: Int]) {
+        let needed = good == .planks ? building.neededPlanks : building.neededStone
+        let delivered = good == .planks ? building.deliveredPlanks : building.deliveredStone
+        var pending = pendingIncoming(state, buildingID: building.id, good: good)
+        while delivered + pending < needed {
+            let available = state.castleStorage.amount(of: good) - reserved[good, default: 0]
+            guard available > 0 else { break }
+            let id = state.allocateHaulID()
+            state.haulQueue.append(
+                HaulRequest(
+                    id: id,
+                    good: good,
+                    amount: 1,
+                    fromBuildingID: nil,
+                    toBuildingID: building.id,
+                    purpose: .construction,
+                    createdTick: state.tick
+                )
+            )
+            pending += 1
+            reserved[good, default: 0] += 1
+        }
+    }
+
+    static func pruneConstructionHauls(_ state: inout GameState) {
+        let snapshot = state
+        state.haulQueue.removeAll { request in
+            guard request.purpose == .construction else { return false }
+            guard let buildingID = request.toBuildingID, let building = snapshot.building(id: buildingID), building.isQueuedConstruction else {
+                return true
+            }
+            if request.good == .planks {
+                return building.deliveredPlanks >= building.neededPlanks
+            }
+            if request.good == .stone {
+                return building.deliveredStone >= building.neededStone
+            }
+            return true
         }
     }
 
@@ -725,6 +776,10 @@ enum Simulation {
         state.haulQueue = orderedHauls
         while !idle.isEmpty && !state.haulQueue.isEmpty {
             let request = state.haulQueue.removeFirst()
+            if request.purpose == .construction, !constructionGoodAvailable(state, good: request.good) {
+                deferred.append(request)
+                continue
+            }
             let person = idle.removeFirst()
             let start = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
             let walkableStart = nearestWalkable(to: start, mask: mask, map: state.map) ?? start
@@ -984,11 +1039,24 @@ enum Simulation {
         state.buildings.remove(at: index)
     }
 
+    static func constructionGoodAvailable(_ state: GameState, good: Good) -> Bool {
+        state.castleStorage.amount(of: good) > 0
+    }
+
     static func releaseWorkers(_ state: inout GameState, buildingID: Int) {
         for i in state.people.indices where state.people[i].buildingID == buildingID {
             state.people[i].buildingID = nil
             state.people[i].profession = nil
+            state.hunterOrders[state.people[i].id] = nil
         }
+    }
+
+    static func releaseWorkplaceStaff(_ state: inout GameState, buildingID: Int) {
+        releaseWorkers(&state, buildingID: buildingID)
+        if let index = state.buildingIndex(id: buildingID) {
+            state.buildings[index].workerIDs.removeAll()
+        }
+        state.hunterOutings.removeAll { $0.buildingID == buildingID }
     }
 
     static func runTraining(_ state: inout GameState, dt: Double) {

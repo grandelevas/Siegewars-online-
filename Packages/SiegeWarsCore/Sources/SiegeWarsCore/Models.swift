@@ -22,6 +22,8 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
     public var buildOrder: Int
     /// Higher values are served first by builders and material deliveries.
     public var buildPriority: Int
+    /// When true, a completed workplace releases its workers and stops production.
+    public var isPaused: Bool
     public var hp: Int
     public var maxHP: Int
     public var reservedInputs: Inventory
@@ -41,7 +43,8 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         investedPlanks: Int = 0,
         investedStone: Int = 0,
         buildOrder: Int,
-        buildPriority: Int = 0
+        buildPriority: Int = 0,
+        isPaused: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -63,6 +66,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         self.workerIDs = []
         self.buildOrder = buildOrder
         self.buildPriority = buildPriority
+        self.isPaused = isPaused
         let hp = Catalog.battleHP(for: kind, level: max(1, level))
         self.hp = hp
         self.maxHP = hp
@@ -101,6 +105,14 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         phase == .active
     }
 
+    public var isWorkplace: Bool {
+        definition.profession != nil && Catalog.workers(for: kind, level: level) > 0
+    }
+
+    public var canStaffWorkers: Bool {
+        isOperational && isWorkplace && !isPaused
+    }
+
     public var isQueuedConstruction: Bool {
         phase == .constructing || phase == .upgrading
     }
@@ -110,7 +122,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         case deliveredPlanks, deliveredStone, neededPlanks, neededStone
         case investedPlanks, investedStone, inputBuffer, outputBuffer
         case productionProgress, recipeIndex, workerIDs, buildOrder, buildPriority
-        case hp, maxHP, reservedInputs
+        case isPaused, hp, maxHP, reservedInputs
     }
 
     public init(from decoder: Decoder) throws {
@@ -135,6 +147,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         workerIDs = try c.decode([Int].self, forKey: .workerIDs)
         buildOrder = try c.decode(Int.self, forKey: .buildOrder)
         buildPriority = try c.decodeIfPresent(Int.self, forKey: .buildPriority) ?? 0
+        isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
         hp = try c.decode(Int.self, forKey: .hp)
         maxHP = try c.decode(Int.self, forKey: .maxHP)
         reservedInputs = try c.decode(Inventory.self, forKey: .reservedInputs)
@@ -162,6 +175,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         try c.encode(workerIDs, forKey: .workerIDs)
         try c.encode(buildOrder, forKey: .buildOrder)
         try c.encode(buildPriority, forKey: .buildPriority)
+        try c.encode(isPaused, forKey: .isPaused)
         try c.encode(hp, forKey: .hp)
         try c.encode(maxHP, forKey: .maxHP)
         try c.encode(reservedInputs, forKey: .reservedInputs)

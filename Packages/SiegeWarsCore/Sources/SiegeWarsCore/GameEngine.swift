@@ -202,6 +202,7 @@ public final class GameEngine: @unchecked Sendable {
             buildOrder: state.buildCounter
         )
         state.buildings.append(building)
+        BuildQueue.normalizeRanks(&state)
         state.statusMessage = "Plac budowy: \(def.polishName)."
         TutorialLogic.refresh(&state)
         return nil
@@ -287,8 +288,36 @@ public final class GameEngine: @unchecked Sendable {
         state.buildings[index].neededPlanks = cost.planks
         state.buildings[index].neededStone = cost.stone
         Simulation.releaseWorkers(&state, buildingID: buildingID)
+        state.buildings[index].isPaused = false
+        BuildQueue.normalizeRanks(&state)
         state.statusMessage = "Ulepszanie: \(building.kind.polishName)."
         return true
+    }
+
+    @discardableResult
+    public func setWorkplacePaused(buildingID: Int, paused: Bool) -> Bool {
+        guard let index = state.buildingIndex(id: buildingID) else { return false }
+        let building = state.buildings[index]
+        guard building.phase == .active, building.isWorkplace else { return false }
+        if building.isPaused == paused { return true }
+        state.buildings[index].isPaused = paused
+        if paused {
+            Simulation.releaseWorkplaceStaff(&state, buildingID: buildingID)
+            state.statusMessage = "Wstrzymano: \(building.kind.polishName)."
+        } else {
+            state.statusMessage = "Wznowiono: \(building.kind.polishName)."
+        }
+        return true
+    }
+
+    @discardableResult
+    public func pauseWorkplace(buildingID: Int) -> Bool {
+        setWorkplacePaused(buildingID: buildingID, paused: true)
+    }
+
+    @discardableResult
+    public func resumeWorkplace(buildingID: Int) -> Bool {
+        setWorkplacePaused(buildingID: buildingID, paused: false)
     }
 
     @discardableResult
