@@ -46,6 +46,50 @@ final class BuildQueuePriorityTests: XCTestCase {
         XCTAssertEqual(engine.buildQueue().first?.id, houseID)
         XCTAssertTrue(engine.raiseBuildPriority(buildingID: millID))
         XCTAssertEqual(engine.buildQueue().first?.id, millID)
+        XCTAssertEqual(Set(engine.buildQueue().map(\.buildPriority)).count, engine.buildQueue().count)
+    }
+
+    func testMoveUpAndMoveDownShiftExactlyOneSlotWithThreeSites() {
+        let engine = makeEngine()
+        let kinds: [BuildingKind] = [.smallHouse, .mill, .woodcutter]
+        var occupied: Set<GridPoint> = []
+        for kind in kinds {
+            let origin = firstValidOrigin(engine: engine, kind: kind, excluding: occupied)
+            XCTAssertNil(engine.placeBuilding(kind: kind, origin: origin, rotation: 0))
+            occupied.formUnion(engine.state.buildings.flatMap(\.tiles))
+        }
+
+        let start = engine.buildQueue().map(\.id)
+        XCTAssertEqual(start.count, 3)
+        let first = start[0]
+        let second = start[1]
+        let third = start[2]
+        let buildingCount = engine.state.buildings.count
+
+        XCTAssertTrue(engine.moveBuildUp(buildingID: third))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [first, third, second])
+        XCTAssertEqual(engine.state.buildings.count, buildingCount)
+
+        XCTAssertTrue(engine.moveBuildUp(buildingID: third))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [third, first, second])
+
+        XCTAssertTrue(engine.moveBuildDown(buildingID: third))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [first, third, second])
+
+        XCTAssertTrue(engine.moveBuildDown(buildingID: first))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [third, first, second])
+
+        XCTAssertFalse(engine.moveBuildUp(buildingID: third))
+        XCTAssertFalse(engine.moveBuildDown(buildingID: second))
+        XCTAssertEqual(engine.buildQueue().map(\.id), [third, first, second])
+
+        XCTAssertTrue(engine.jumpBuildToFront(buildingID: second))
+        XCTAssertEqual(engine.buildQueue().map(\.id).first, second)
+        XCTAssertEqual(engine.buildQueue().map(\.id), [second, third, first])
+        XCTAssertEqual(Set(engine.buildQueue().map(\.id)), Set(start))
+        XCTAssertEqual(engine.state.buildings.count, buildingCount)
+        XCTAssertEqual(Set(engine.buildQueue().map(\.buildPriority)).count, 3)
+        XCTAssertEqual(engine.buildQueue().map(\.buildPriority), [3, 2, 1])
     }
 
     func testHighPrioritySiteReceivesConstructionHaulsFirst() {

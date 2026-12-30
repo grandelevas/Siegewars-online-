@@ -23,6 +23,14 @@ final class GameSession: ObservableObject {
     @Published var scoutStickX: Double = 0
     @Published var scoutStickY: Double = 0
     var scoutCameraYaw: Double = Camera3DMath.defaultYaw
+    var cameraPose = Camera3DMath.Pose(focusX: 150, focusZ: 150, distance: Camera3DMath.defaultDistance, yaw: Camera3DMath.defaultYaw, pitchDegrees: Camera3DMath.defaultPitchDegrees)
+    var cameraViewSize = CGSize(width: 844, height: 390)
+    @Published var pendingCameraTile: GridPoint?
+    var cameraOverrideUntil = Date.distantPast
+    @Published var queueScrollActive = false
+    private var lastHUDPublish = Date.distantPast
+    private var lastQueuePublish = Date.distantPast
+    @Published var queueRows: [BuildQueueRow] = []
     @Published var placementHint: String?
     @Published var showBuildMenu = false
     @Published var showBuildQueue = false
@@ -46,6 +54,7 @@ final class GameSession: ObservableObject {
         engine.applyOfflineCatchUp()
         isCatchingUp = false
         beginCastlePreviewIfNeeded()
+        refreshQueueRowsIfNeeded(force: true)
         save()
         startLoop()
     }
@@ -72,7 +81,12 @@ final class GameSession: ObservableObject {
             exitLayoutEdit()
             alertText = "Nie można przesuwać budynków podczas ataku wroga."
         }
-        revision += 1
+        let nowStamp = Date()
+        if nowStamp.timeIntervalSince(lastHUDPublish) >= 0.25 {
+            revision += 1
+            lastHUDPublish = nowStamp
+        }
+        refreshQueueRowsIfNeeded(force: false)
         if engine.state.tick % 20 == 0 {
             save()
         }
@@ -80,7 +94,48 @@ final class GameSession: ObservableObject {
 
     func bump() {
         revision += 1
+        lastHUDPublish = Date()
+        refreshQueueRowsIfNeeded(force: true)
         save()
+    }
+
+    func refreshQueueRowsIfNeeded(force: Bool) {
+        if queueScrollActive && !force { return }
+        let nowStamp = Date()
+        if !force, nowStamp.timeIntervalSince(lastQueuePublish) < 0.35 { return }
+        lastQueuePublish = nowStamp
+        let queue = engine.buildQueue()
+        let rows = queue.enumerated().map { index, building in
+            BuildQueueRow(
+                id: building.id,
+                index: index,
+                kind: building.kind,
+                phase: building.phase,
+                deliveredPlanks: building.deliveredPlanks,
+                neededPlanks: building.neededPlanks,
+                deliveredStone: building.deliveredStone,
+                neededStone: building.neededStone,
+                progress: building.progress,
+                isFirst: index == 0,
+                isLast: index + 1 == queue.count
+            )
+        }
+        if rows != queueRows {
+            queueRows = rows
+        }
+    }
+
+    func jumpCamera(to tile: GridPoint) {
+        pendingCameraTile = tile
+        cameraCenterTile = tile
+        cameraOverrideUntil = Date().addingTimeInterval(2.4)
+        revision += 1
+    }
+
+    func consumeCameraJump() -> GridPoint? {
+        let tile = pendingCameraTile
+        pendingCameraTile = nil
+        return tile
     }
 
     func reroll() {
@@ -499,6 +554,21 @@ final class GameSession: ObservableObject {
         }
     }
 
+    func moveQueueItemUp(_ buildingID: Int) {
+        _ = engine.moveBuildUp(buildingID: buildingID)
+        bump()
+    }
+
+    func moveQueueItemDown(_ buildingID: Int) {
+        _ = engine.moveBuildDown(buildingID: buildingID)
+        bump()
+    }
+
+    func jumpQueueItemToFront(_ buildingID: Int) {
+        _ = engine.jumpBuildToFront(buildingID: buildingID)
+        bump()
+    }
+
     private func polish(_ error: RelocationError) -> String {
         switch error {
         case .unknownBuilding: return "Nieznany budynek."
@@ -509,4 +579,18 @@ final class GameSession: ObservableObject {
         case .combatActive: return "Nie można przesuwać budynków podczas ataku wroga."
         }
     }
+}
+
+struct BuildQueueRow: Equatable, Identifiable {
+    var id: Int
+    var index: Int
+    var kind: BuildingKind
+    var phase: BuildingPhase
+    var deliveredPlanks: Int
+    var neededPlanks: Int
+    var deliveredStone: Int
+    var neededStone: Int
+    var progress: Double
+    var isFirst: Bool
+    var isLast: Bool
 }

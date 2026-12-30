@@ -53,4 +53,89 @@ public enum BuildQueue {
         }
         return (built, constructing)
     }
+
+    /// Distinct ranks: first displayed slot gets the highest priority, last gets 1.
+    public static func normalizeRanks(_ state: inout GameState) {
+        let orderedIDs = queuedBuildings(state).map(\.id)
+        let count = orderedIDs.count
+        for (index, id) in orderedIDs.enumerated() {
+            guard let buildingIndex = state.buildingIndex(id: id) else { continue }
+            state.buildings[buildingIndex].buildPriority = count - index
+        }
+    }
+
+    @discardableResult
+    public static func moveUp(buildingID: Int, state: inout GameState) -> Bool {
+        move(buildingID: buildingID, delta: -1, state: &state)
+    }
+
+    @discardableResult
+    public static func moveDown(buildingID: Int, state: inout GameState) -> Bool {
+        move(buildingID: buildingID, delta: 1, state: &state)
+    }
+
+    @discardableResult
+    public static func jumpToFront(buildingID: Int, state: inout GameState) -> Bool {
+        var queue = queuedBuildings(state)
+        guard let index = queue.firstIndex(where: { $0.id == buildingID }) else { return false }
+        if index == 0 {
+            normalizeRanks(&state)
+            return true
+        }
+        let item = queue.remove(at: index)
+        queue.insert(item, at: 0)
+        applyOrder(queue.map(\.id), state: &state)
+        state.statusMessage = "Plac budowy przesunięty na start."
+        return true
+    }
+
+    @discardableResult
+    private static func move(buildingID: Int, delta: Int, state: inout GameState) -> Bool {
+        var queue = queuedBuildings(state)
+        guard let index = queue.firstIndex(where: { $0.id == buildingID }) else { return false }
+        let target = index + delta
+        guard queue.indices.contains(target) else { return false }
+        queue.swapAt(index, target)
+        applyOrder(queue.map(\.id), state: &state)
+        state.statusMessage = "Zmieniono kolejność budowy."
+        return true
+    }
+
+    private static func applyOrder(_ orderedIDs: [Int], state: inout GameState) {
+        let count = orderedIDs.count
+        for (index, id) in orderedIDs.enumerated() {
+            guard let buildingIndex = state.buildingIndex(id: id) else { continue }
+            state.buildings[buildingIndex].buildPriority = count - index
+        }
+    }
+}
+
+public enum BuildingStall: String, Equatable, Sendable {
+    case missingWorker
+    case missingInput
+}
+
+public enum BuildingMapStatus {
+    public static func stall(for building: Building, in state: GameState) -> BuildingStall? {
+        guard building.phase == .active else { return nil }
+        let neededWorkers = Catalog.workers(for: building.kind, level: building.level)
+        if neededWorkers > 0 && building.workerIDs.count < neededWorkers {
+            return .missingWorker
+        }
+        let def = building.definition
+        guard !def.recipes.isEmpty else { return nil }
+        let recipeIndex = min(state.selectedRecipe[building.id, default: building.recipeIndex], def.recipes.count - 1)
+        let recipe = def.recipes[max(0, recipeIndex)]
+        if !recipe.inputs.isEmpty && !building.inputBuffer.has(recipe.inputs) {
+            return .missingInput
+        }
+        return nil
+    }
+
+    public static func constructionCaption(for building: Building) -> String {
+        if building.materialsReady {
+            return "\(Int((min(max(building.progress, 0), 1) * 100).rounded()))%"
+        }
+        return "Deski \(building.deliveredPlanks)/\(building.neededPlanks)  Kamień \(building.deliveredStone)/\(building.neededStone)"
+    }
 }

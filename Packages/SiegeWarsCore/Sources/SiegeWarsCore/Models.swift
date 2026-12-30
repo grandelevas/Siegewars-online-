@@ -379,6 +379,40 @@ public struct OpponentCastle: Codable, Equatable, Sendable {
     public var defenders: [Soldier]
     public var warehouse: Inventory
     public var coins: Int
+    public var isTraining: Bool
+
+    public init(
+        name: String,
+        map: GameMap,
+        buildings: [Building],
+        defenders: [Soldier],
+        warehouse: Inventory,
+        coins: Int,
+        isTraining: Bool = false
+    ) {
+        self.name = name
+        self.map = map
+        self.buildings = buildings
+        self.defenders = defenders
+        self.warehouse = warehouse
+        self.coins = coins
+        self.isTraining = isTraining
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, map, buildings, defenders, warehouse, coins, isTraining
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        map = try c.decode(GameMap.self, forKey: .map)
+        buildings = try c.decode([Building].self, forKey: .buildings)
+        defenders = try c.decode([Soldier].self, forKey: .defenders)
+        warehouse = try c.decode(Inventory.self, forKey: .warehouse)
+        coins = try c.decode(Int.self, forKey: .coins)
+        isTraining = try c.decodeIfPresent(Bool.self, forKey: .isTraining) ?? false
+    }
 }
 
 public struct ScoutReport: Codable, Equatable, Sendable {
@@ -386,6 +420,22 @@ public struct ScoutReport: Codable, Equatable, Sendable {
     public var seenUnitCount: Int
     public var partial: Bool
     public var notes: [String]
+}
+
+public struct ScoutIntel: Codable, Equatable, Sendable {
+    public var targetKey: String
+    public var fog: FogOfWar
+    public var revealedBuildingIDs: [Int]
+
+    public init(targetKey: String, fog: FogOfWar, revealedBuildingIDs: [Int]) {
+        self.targetKey = targetKey
+        self.fog = fog
+        self.revealedBuildingIDs = revealedBuildingIDs
+    }
+
+    public static func key(for opponent: OpponentCastle) -> String {
+        "\(opponent.map.seed):\(opponent.name):\(opponent.isTraining ? "training" : "match")"
+    }
 }
 
 public struct BattleResult: Codable, Equatable, Sendable {

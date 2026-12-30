@@ -46,10 +46,17 @@ public struct BattleState: Codable, Equatable, Sendable {
     public var initialBuildingHP: Int
     public var initialDefenderHP: Int
     public var scoutReveal: Set<Int>
+    public var fog: FogOfWar
+    public var isTraining: Bool
 }
 
 public enum BattleEngine {
-    public static func start(player: GameState, opponent: OpponentCastle) -> BattleState {
+    public static func start(
+        player: GameState,
+        opponent: OpponentCastle,
+        rememberedFog: FogOfWar? = nil,
+        rememberedBuildingIDs: Set<Int> = []
+    ) -> BattleState {
         let buildings = opponent.buildings.map { building in
             BattleBuilding(
                 id: building.id,
@@ -93,6 +100,17 @@ public enum BattleEngine {
         }
         let buildingHP = buildings.reduce(0) { $0 + $1.maxHP }
         let defenderHP = units.filter { !$0.isAttacker }.reduce(0) { $0 + $1.maxHP }
+        let deployZoneMinY = min(opponent.map.size - 8, Int(cy) + 12)
+        var fog = FogOfWar(width: opponent.map.size, height: opponent.map.size)
+        if let rememberedFog {
+            fog.applyRemembered(rememberedFog)
+        }
+        for y in deployZoneMinY..<opponent.map.size {
+            for x in 0..<opponent.map.size {
+                fog.reveal(x: Double(x) + 0.5, y: Double(y) + 0.5, radius: 0.8)
+            }
+        }
+        fog.beginFrame()
         return BattleState(
             map: opponent.map,
             buildings: buildings,
@@ -100,14 +118,16 @@ public enum BattleEngine {
             civiliansHidden: true,
             elapsed: 0,
             timeLimit: 5 * 60,
-            deployZoneMinY: min(opponent.map.size - 8, Int(cy) + 12),
+            deployZoneMinY: deployZoneMinY,
             finished: false,
             selectedIDs: [],
             nextUnitID: nextID,
             remainingArmy: player.soldiers.map(\.kind),
             initialBuildingHP: max(1, buildingHP),
             initialDefenderHP: max(1, defenderHP),
-            scoutReveal: []
+            scoutReveal: rememberedBuildingIDs,
+            fog: fog,
+            isTraining: opponent.isTraining
         )
     }
 
@@ -187,9 +207,24 @@ public enum BattleEngine {
             }
         }
         towerFire(&state, dt: dt)
+        refreshFog(&state)
         state.units.removeAll { $0.hp <= 0 && $0.isAttacker }
         if shouldFinish(state) {
             state.finished = true
+        }
+    }
+
+    public static func refreshFog(_ state: inout BattleState) {
+        state.fog.beginFrame()
+        for unit in state.units where unit.isAttacker && unit.hp > 0 {
+            state.fog.reveal(x: unit.x + 0.5, y: unit.y + 0.5, radius: Catalog.battleVisionRadius)
+        }
+        for y in state.deployZoneMinY..<state.map.size {
+            for x in 0..<state.map.size {
+                if state.fog.visibility(x: x, y: y) == .unexplored {
+                    state.fog.reveal(x: Double(x) + 0.5, y: Double(y) + 0.5, radius: 0.8)
+                }
+            }
         }
     }
 
@@ -202,6 +237,21 @@ public enum BattleEngine {
             buildingMax: Double(state.initialBuildingHP),
             unitDamage: unitDamage,
             unitMax: Double(state.initialDefenderHP)
+        )
+    }
+
+    public static func trainingResult(state: BattleState) -> BattleResult {
+        let destruction = destructionPercent(state)
+        return BattleResult(
+            destructionPercent: destruction,
+            attackerElements: 0,
+            defenderElements: 0,
+            loot: Inventory(),
+            lootCoins: 0,
+            attackerXP: 0,
+            defenderXP: 0,
+            awardedSP: 0,
+            victory: destruction >= 50
         )
     }
 

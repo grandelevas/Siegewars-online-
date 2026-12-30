@@ -141,7 +141,8 @@ public struct SandboxMatchmakingService: OnlineMatchmakingService {
             buildings: buildings,
             defenders: defenders,
             warehouse: warehouse,
-            coins: 120
+            coins: 120,
+            isTraining: false
         )
     }
 }

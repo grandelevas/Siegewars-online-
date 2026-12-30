@@ -12,7 +12,7 @@ struct AttackFlowView: View {
                 Text("Dobieranie przeciwnika")
                     .font(.title2.bold())
                     .foregroundStyle(MedievalTheme.gold)
-                Text("Prototyp korzysta z lokalnego zamku piaskownicy przez OnlineMatchmakingService. Prawdziwy serwer można podłączyć później.")
+                Text("Wybierz bazę testową AI albo trenuj na kopii własnej wioski. Trening nie zmienia prawdziwego zamku.")
                     .font(.subheadline)
                     .foregroundStyle(MedievalTheme.parchmentDim)
                 if let opponent = session.state.pendingOpponent {
@@ -20,21 +20,36 @@ struct AttackFlowView: View {
                         .foregroundStyle(MedievalTheme.parchment)
                     Text("Budynki: \(opponent.buildings.count)  •  Obrońcy: \(opponent.defenders.count)")
                         .foregroundStyle(MedievalTheme.parchmentDim)
+                    if session.state.scoutIntel[ScoutIntel.key(for: opponent)] != nil {
+                        Text("Zwiad zapisany: odkryte budynki pojawią się w bitwie jako zbadana mgła.")
+                            .font(.caption)
+                            .foregroundStyle(MedievalTheme.parchmentDim)
+                    }
                     HStack(spacing: 10) {
                         MedievalTileButton(title: "Zwiad", systemImage: "binoculars", tint: MedievalTheme.royal, fillsWidth: true) {
                             session.engine.beginScout()
                             session.bump()
                             dismiss()
                         }
-                        MedievalTileButton(title: "Bitwa", systemImage: "flag.fill", tint: MedievalTheme.crimson, fillsWidth: true) {
+                        MedievalTileButton(
+                            title: opponent.isTraining ? "Atak" : "Bitwa",
+                            systemImage: "flag.fill",
+                            tint: MedievalTheme.crimson,
+                            enabled: !session.state.soldiers.isEmpty,
+                            fillsWidth: true
+                        ) {
                             session.engine.beginBattle()
                             session.bump()
                             dismiss()
                         }
                     }
+                    MedievalTileButton(title: "Inny cel", systemImage: "arrow.uturn.backward", tint: MedievalTheme.wood, compact: true) {
+                        session.engine.clearPendingOpponent()
+                        session.bump()
+                    }
                 } else {
                     MedievalTileButton(
-                        title: searching ? "Szukanie…" : "Atakuj",
+                        title: searching ? "Szukanie…" : "Baza AI",
                         systemImage: "flag.fill",
                         tint: MedievalTheme.crimson,
                         enabled: !(searching || session.state.soldiers.isEmpty),
@@ -51,8 +66,18 @@ struct AttackFlowView: View {
                             searching = false
                         }
                     }
+                    MedievalTileButton(
+                        title: "Trening — Własna baza",
+                        systemImage: "house.fill",
+                        tint: MedievalTheme.royal,
+                        enabled: session.state.castle != nil,
+                        fillsWidth: true
+                    ) {
+                        _ = session.engine.prepareTrainingOpponent()
+                        session.bump()
+                    }
                     if session.state.soldiers.isEmpty {
-                        Text("Najpierw wyszkol żołnierzy.")
+                        Text("Zwiad własnej bazy działa bez wojska. Do ataku najpierw wyszkol żołnierzy.")
                             .foregroundStyle(MedievalTheme.crimson)
                     }
                 }
@@ -90,7 +115,13 @@ struct ScoutScreen: View {
             Scout3DCanvasView()
                 .ignoresSafeArea()
             VStack {
-                scoutHUD
+                HStack(alignment: .top) {
+                    scoutHUD
+                    Spacer()
+                    MinimapView(mode: .scout, side: 108)
+                        .padding(.trailing, 12)
+                        .padding(.top, 6)
+                }
                 Spacer()
                 HStack(alignment: .bottom) {
                     VirtualThumbstick { stick in
@@ -138,7 +169,7 @@ struct ScoutScreen: View {
             .medievalPanel(corner: 10)
             Spacer()
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
         .padding(.top, 6)
     }
 
@@ -207,6 +238,11 @@ struct BattleScreen: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .medievalPanel(corner: 10)
+                HStack {
+                    Spacer()
+                    MinimapView(mode: .battle, side: 108)
+                        .padding(.trailing, 4)
+                }
                 Spacer()
                 deployBar
             }

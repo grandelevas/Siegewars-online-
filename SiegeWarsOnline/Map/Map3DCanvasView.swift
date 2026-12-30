@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import UIKit
+import SiegeWarsCore
 
 struct Map3DCanvasView: UIViewRepresentable {
     @EnvironmentObject var session: GameSession
@@ -18,6 +19,15 @@ struct Map3DCanvasView: UIViewRepresentable {
     func updateUIView(_ uiView: SCNView, context: Context) {
         context.coordinator.world?.attach(sessionProvider: { [weak session] in session })
         context.coordinator.runtime?.pinCamera()
+        session.cameraViewSize = uiView.bounds.size
+        if let pose = context.coordinator.runtime?.pose {
+            session.cameraPose = pose
+        }
+        if let tile = session.consumeCameraJump() {
+            let worldX = Heightfield3D.worldX(gridX: Double(tile.x) + 0.5)
+            let worldZ = Heightfield3D.worldZ(gridY: Double(tile.y) + 0.5)
+            context.coordinator.runtime?.jumpFocus(worldX: worldX, worldZ: worldZ)
+        }
     }
 
     func makeCoordinator() -> Coordinator {

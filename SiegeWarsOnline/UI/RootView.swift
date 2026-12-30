@@ -64,6 +64,16 @@ struct PlayScreen: View {
             .padding(.horizontal, 12)
             .padding(.top, 4)
             .padding(.bottom, 2)
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    MinimapView(mode: .village)
+                        .padding(.trailing, 14)
+                        .padding(.bottom, 78)
+                }
+            }
+            .allowsHitTesting(true)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
             }
@@ -113,7 +123,7 @@ struct HUDBar: View {
                 }
                 .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu")
             }
-            RankingEmblemView(ranking: state.progress.ranking)
+            RankingBadgeView(ranking: state.progress.ranking)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -318,18 +328,40 @@ struct TutorialOverlay: View {
     }
 }
 
-struct RankingEmblemView: View {
+struct RankingBadgeView: View {
     let ranking: RankingState
 
     var body: some View {
-        HStack(spacing: 3) {
-            Text(ranking.currentElements >= 1 ? "⚔" : "·")
-            Text(ranking.currentElements >= 2 ? "❧" : "·")
-            Text(ranking.currentElements >= 3 ? "❧" : "·")
-            Text("\(ranking.completedEmblems)")
-                .font(.caption2.bold())
+        HStack(spacing: 6) {
+            Image(systemName: ranking.completedEmblems > 0 ? "crown.fill" : "shield.fill")
+                .font(.system(size: 14, weight: .bold))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Ranking \(ranking.completedEmblems)")
+                    .font(.caption.bold())
+                Text(elementLabel)
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.9)
+            }
         }
         .foregroundStyle(MedievalTheme.gold)
-        .accessibilityLabel("Ranking: miecz i dwa wieńce, \(ranking.completedEmblems) znaków")
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            Capsule()
+                .fill(Color.black.opacity(0.28))
+                .overlay(Capsule().stroke(MedievalTheme.gold.opacity(0.85), lineWidth: 1.2))
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Ranking: \(ranking.completedEmblems) znaków, \(ranking.currentElements) z 3 elementów następnego znaku")
+        .help("Pełny znak rankingowy to miecz i dwa wieńce. Zebrane elementy: \(ranking.currentElements)/3.")
+    }
+
+    private var elementLabel: String {
+        switch ranking.currentElements {
+        case 1: return "Miecz 1/3"
+        case 2: return "Wieniec 2/3"
+        case 3: return "Znak pełny"
+        default: return "Elementy 0/3"
+        }
     }
 }

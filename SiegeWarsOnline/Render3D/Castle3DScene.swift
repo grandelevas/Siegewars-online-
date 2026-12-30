@@ -14,10 +14,14 @@ final class Castle3DScene: Scene3DWorld {
     private let buildingRoot = SCNNode()
     private let unitRoot = SCNNode()
     private let overlayRoot = SCNNode()
+    private let statusRoot = SCNNode()
+    private let markerRoot = SCNNode()
     private var mapSeed: UInt64?
     private var treeSignature = ""
     private var buildingSignature = ""
     private var overlaySignature = ""
+    private var statusSignature = ""
+    private var markerSignature = ""
     private var pathSignature = ""
     private var modelsReady = false
     private var unitNodes: [Int: SCNNode] = [:]
@@ -53,7 +57,7 @@ final class Castle3DScene: Scene3DWorld {
 
     init() {
         lighting.install(in: scnScene)
-        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot].forEach {
+        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot, statusRoot, markerRoot].forEach {
             scnScene.rootNode.addChildNode($0)
         }
         terrainRoot.name = "terrain3D"
@@ -79,6 +83,9 @@ final class Castle3DScene: Scene3DWorld {
         refreshBuildings(session, time: time)
         refreshUnits(session, time: time)
         refreshOverlay(session)
+        refreshStatusOverlays(session)
+        refreshGroundMarkers(session)
+        followGroundMarkers(session)
         spinAnimatedParts(time: time)
         cullAndPause(session)
         if session.state.phase == .mapSelect && session.previewOrigin == nil {
@@ -448,6 +455,8 @@ final class Castle3DScene: Scene3DWorld {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
                 node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
             }
+            let shadowRadius = CGFloat(max(size.width, size.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.42
+            GroundMarkers3D.attachContactShadow(to: node, radius: max(shadowRadius, 1.1), y: 0.05)
             buildingRoot.addChildNode(node)
         }
         _ = time
@@ -680,6 +689,7 @@ final class Castle3DScene: Scene3DWorld {
         let node = library.instantiateSkinned(key) ?? fallbackPerson()
         node.name = "unit-\(agent.id)"
         node.castsShadow = true
+        GroundMarkers3D.attachContactShadow(to: node, radius: 0.55, y: 0.03)
         unitRoot.addChildNode(node)
         let female = key.contains("female")
         library.playCharacterClip("Idle", on: node, female: female)
@@ -689,6 +699,7 @@ final class Castle3DScene: Scene3DWorld {
     private func makeSoldierNode(kind: UnitKind, id: Int) -> SCNNode {
         let node = library.instantiateSkinned("characters/\(kind.rawValue)") ?? fallbackPerson()
         node.name = "unit-\(id)"
+        GroundMarkers3D.attachContactShadow(to: node, radius: 0.58, y: 0.03)
         unitRoot.addChildNode(node)
         return node
     }
@@ -696,6 +707,7 @@ final class Castle3DScene: Scene3DWorld {
     private func makeAnimalNode(key: String, id: Int) -> SCNNode {
         let node = library.instantiateSkinned(key) ?? fallbackPerson()
         node.name = "unit-\(id)"
+        GroundMarkers3D.attachContactShadow(to: node, radius: key.contains("rabbit") ? 0.32 : 0.62, y: 0.03)
         unitRoot.addChildNode(node)
         return node
     }
@@ -823,7 +835,9 @@ final class Castle3DScene: Scene3DWorld {
             overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: zone.center, color: UIColor(red: 0.4, green: 0.7, blue: 0.3, alpha: 0.35), radius: Float(zone.radius) * 1.4))
         }
         if let waypoint = session.waypoint {
-            overlayRoot.addChildNode(targetRing(map: session.state.map, tile: waypoint))
+            let marker = GroundMarkers3D.moveMarker()
+            marker.position = World3D.tileCenter(map: session.state.map, waypoint, lift: 0.08)
+            overlayRoot.addChildNode(marker)
         }
         if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
             addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
@@ -865,13 +879,92 @@ final class Castle3DScene: Scene3DWorld {
         return node
     }
 
-    private func targetRing(map: GameMap, tile: GridPoint) -> SCNNode {
-        let ring = SCNTorus(ringRadius: 1.15, pipeRadius: 0.07)
-        ring.firstMaterial?.diffuse.contents = UIColor(red: 0.45, green: 0.95, blue: 0.55, alpha: 1)
-        ring.firstMaterial?.emission.contents = UIColor(red: 0.45, green: 0.95, blue: 0.55, alpha: 1)
-        let node = SCNNode(geometry: ring)
-        node.position = World3D.tileCenter(map: map, tile, lift: 0.08)
-        node.name = "targetRing"
+    private func refreshStatusOverlays(_ session: GameSession) {
+        let signature = session.state.buildings.map { building in
+            let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
+            return "\(building.id):\(building.phase.rawValue):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(building.origin.x),\(building.origin.y)"
+        }.joined(separator: "|")
+        guard signature != statusSignature else { return }
+        statusSignature = signature
+        statusRoot.childNodes.forEach { $0.removeFromParentNode() }
+        for building in session.state.buildings {
+            if building.isQueuedConstruction {
+                let caption = BuildingMapStatus.constructionCaption(for: building)
+                let fill = building.materialsReady
+                    ? UIColor(red: 0.18, green: 0.42, blue: 0.22, alpha: 0.88)
+                    : UIColor(red: 0.28, green: 0.20, blue: 0.10, alpha: 0.88)
+                let label = GroundMarkers3D.statusBillboard(text: caption, fill: fill, width: building.materialsReady ? 1.6 : 4.2)
+                var position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.4)
+                label.position = position
+                statusRoot.addChildNode(label)
+                if building.materialsReady {
+                    let bar = progressBar(progress: building.progress)
+                    position.y -= 0.45
+                    bar.position = position
+                    statusRoot.addChildNode(bar)
+                }
+            } else if let stall = BuildingMapStatus.stall(for: building, in: session.state) {
+                let text = stall == .missingWorker ? "Brak pracownika" : "Brak surowca"
+                let fill = stall == .missingWorker
+                    ? UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86)
+                    : UIColor(red: 0.55, green: 0.16, blue: 0.14, alpha: 0.86)
+                let label = GroundMarkers3D.statusBillboard(text: text, fill: fill, width: 2.8)
+                label.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.1)
+                statusRoot.addChildNode(label)
+            }
+        }
+    }
+
+    private func refreshGroundMarkers(_ session: GameSession) {
+        let signature = "b:\(session.selectedBuildingID ?? -1)|u:\(session.selectedFieldUnitID ?? -1)|h:\(session.selectedHunterID ?? -1)"
+        guard signature != markerSignature else { return }
+        markerSignature = signature
+        markerRoot.childNodes.forEach { $0.removeFromParentNode() }
+        if let id = session.selectedBuildingID, let building = session.state.building(id: id) {
+            let radius = CGFloat(max(building.footprint.width, building.footprint.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.48
+            let ring = GroundMarkers3D.selectionRing(radius: max(radius, 1.2))
+            ring.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 0.08)
+            markerRoot.addChildNode(ring)
+        }
+        if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
+            let ring = GroundMarkers3D.selectionRing(radius: 0.72)
+            ring.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
+            markerRoot.addChildNode(ring)
+        }
+        if let hunterID = session.selectedHunterID, let hunter = session.state.people.first(where: { $0.id == hunterID }) {
+            let ring = GroundMarkers3D.selectionRing(radius: 0.72)
+            ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
+            markerRoot.addChildNode(ring)
+        }
+    }
+
+    private func followGroundMarkers(_ session: GameSession) {
+        if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID),
+           let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" && session.selectedBuildingID == nil }) {
+            ring.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
+        }
+        if let hunterID = session.selectedHunterID, let hunter = session.state.people.first(where: { $0.id == hunterID }),
+           session.selectedBuildingID == nil, session.selectedFieldUnitID == nil,
+           let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" }) {
+            ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
+        }
+    }
+
+    private func progressBar(progress: Double) -> SCNNode {
+        let width: CGFloat = 1.8
+        let clamped = CGFloat(min(max(progress, 0), 1))
+        let back = SCNBox(width: width, height: 0.12, length: 0.08, chamferRadius: 0.02)
+        back.firstMaterial?.diffuse.contents = UIColor(white: 0.12, alpha: 0.85)
+        back.firstMaterial?.lightingModel = .constant
+        let node = SCNNode(geometry: back)
+        node.constraints = [SCNBillboardConstraint()]
+        node.castsShadow = false
+        let fill = SCNBox(width: max(0.06, width * clamped), height: 0.08, length: 0.09, chamferRadius: 0.02)
+        fill.firstMaterial?.diffuse.contents = UIColor(red: 0.38, green: 0.82, blue: 0.42, alpha: 1)
+        fill.firstMaterial?.lightingModel = .constant
+        let fillNode = SCNNode(geometry: fill)
+        fillNode.position.x = Float((-width / 2) + (width * clamped) / 2)
+        node.addChildNode(fillNode)
         return node
     }
 
