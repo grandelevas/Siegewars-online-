@@ -138,23 +138,36 @@ struct BuildQueueView: View {
         NavigationStack {
             let rows = session.queueRows
             ScrollView {
-                if rows.isEmpty {
-                    Text("Kolejka budowy jest pusta.")
-                        .font(.headline)
-                        .foregroundStyle(MedievalTheme.woodDark)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                } else {
-                    LazyVStack(spacing: 10) {
-                        ForEach(rows) { row in
-                            BuildQueueRowView(row: row) {
-                                pendingCancelID = row.id
+                VStack(alignment: .leading, spacing: 10) {
+                    if VillageLaborStatus.showsNoFreeCarriersWarning(in: session.state) {
+                        Text(VillageLaborStatus.noFreeCarriersWarning)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(MedievalTheme.crimson.opacity(0.92))
+                            )
+                    }
+                    if rows.isEmpty {
+                        Text("Kolejka budowy jest pusta.")
+                            .font(.headline)
+                            .foregroundStyle(MedievalTheme.woodDark)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(rows) { row in
+                                BuildQueueRowView(row: row) {
+                                    pendingCancelID = row.id
+                                }
+                                .equatable()
                             }
-                            .equatable()
                         }
                     }
-                    .padding(12)
                 }
+                .padding(12)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
@@ -236,6 +249,11 @@ private struct BuildQueueRowView: View, Equatable {
                     Text("Deski \(row.deliveredPlanks)/\(row.neededPlanks)   Kamień \(row.deliveredStone)/\(row.neededStone)")
                         .font(.caption)
                         .foregroundStyle(MedievalTheme.wood)
+                    if let waitLabel = row.waitLabel {
+                        Text(waitLabel)
+                            .font(.caption.bold())
+                            .foregroundStyle(MedievalTheme.crimson)
+                    }
                     ProgressView(value: min(max(row.progress, 0), 1))
                         .tint(MedievalTheme.moss)
                     Text("Postęp \(Int(row.progress * 100))%")
@@ -696,6 +714,16 @@ struct BuildingPanel: View {
                     session.beginRelocate(building.id)
                 }
             }
+            if building.phase == .active && building.isWorkplace {
+                MedievalTileButton(
+                    title: building.isPaused ? "Wznów pracę" : "Wstrzymaj pracę",
+                    systemImage: building.isPaused ? "play.fill" : "pause.fill",
+                    tint: building.isPaused ? MedievalTheme.moss : MedievalTheme.wood,
+                    compact: true
+                ) {
+                    session.toggleWorkplacePaused(building.id)
+                }
+            }
             if building.kind == .forester && building.phase == .active {
                 MedievalTileButton(title: "Sadzenie", systemImage: "leaf.fill", tint: MedievalTheme.moss, compact: true) {
                     session.beginPlantingDesignation()
@@ -721,10 +749,16 @@ struct BuildingPanel: View {
     private var statusText: String {
         switch building.phase {
         case .constructing, .upgrading:
+            if let wait = BuildingMapStatus.constructionWait(for: building, in: session.state) {
+                return "\(wait.polishLabel). Materiały: deski \(building.deliveredPlanks)/\(building.neededPlanks), kamień \(building.deliveredStone)/\(building.neededStone)."
+            }
             return "Materiały: deski \(building.deliveredPlanks)/\(building.neededPlanks), kamień \(building.deliveredStone)/\(building.neededStone). Postęp \(Int(building.progress * 100))%."
         case .demolishing:
             return "Wyburzanie \(Int(building.progress * 100))%."
         case .active:
+            if building.isPaused && building.isWorkplace {
+                return "Wstrzymano. Pracownicy zwolnieni. Bufor \(building.inputBuffer.total)/\(building.outputBuffer.total)."
+            }
             return "Pracownicy \(building.workerIDs.count). Bufor \(building.inputBuffer.total)/\(building.outputBuffer.total)."
         }
     }

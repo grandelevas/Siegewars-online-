@@ -35,6 +35,7 @@ final class SaveCompatibilityTests: XCTestCase {
         XCTAssertEqual(restored.state.pendingOpponent?.isTraining, false)
         XCTAssertEqual(restored.state.phase, .playing)
         XCTAssertNotNil(restored.state.castle)
+        XCTAssertTrue(restored.state.buildings.allSatisfy { !$0.isPaused })
     }
 
     func testOpponentCastleDecodesWithoutTrainingFlag() throws {

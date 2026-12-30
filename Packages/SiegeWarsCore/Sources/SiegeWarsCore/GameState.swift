@@ -246,6 +246,10 @@ public struct GameState: Codable, Equatable, Sendable {
         people.filter(\.isIdleCivilian)
     }
 
+    public var hasFreeCarriers: Bool {
+        !idleCivilians.isEmpty
+    }
+
     public var foodStock: Int {
         castleStorage.amount(of: .bread) + castleStorage.amount(of: .meat) + castleStorage.amount(of: .fish)
             + buildings.reduce(0) { $0 + $1.outputBuffer.amount(of: .bread) + $1.outputBuffer.amount(of: .meat) + $1.outputBuffer.amount(of: .fish) }

@@ -31,9 +31,16 @@ public enum BuildQueue {
             return leftConstruction && !rightConstruction
         }
         if leftConstruction && rightConstruction {
-            let lp = priority(of: lhs.toBuildingID, in: state)
-            let rp = priority(of: rhs.toBuildingID, in: state)
-            if lp != rp { return lp > rp }
+            if let leftID = lhs.toBuildingID, let rightID = rhs.toBuildingID,
+               let leftBuilding = state.building(id: leftID), let rightBuilding = state.building(id: rightID),
+               leftBuilding.isQueuedConstruction, rightBuilding.isQueuedConstruction {
+                if ranksHigher(leftBuilding, rightBuilding) { return true }
+                if ranksHigher(rightBuilding, leftBuilding) { return false }
+            } else {
+                let lp = priority(of: lhs.toBuildingID, in: state)
+                let rp = priority(of: rhs.toBuildingID, in: state)
+                if lp != rp { return lp > rp }
+            }
         }
         if lhs.createdTick != rhs.createdTick {
             return lhs.createdTick < rhs.createdTick
@@ -113,11 +120,34 @@ public enum BuildQueue {
 public enum BuildingStall: String, Equatable, Sendable {
     case missingWorker
     case missingInput
+    case paused
+}
+
+public enum ConstructionWait: String, Equatable, Sendable {
+    case missingCarriers
+
+    public var polishLabel: String {
+        switch self {
+        case .missingCarriers: return "Brak tragarzy"
+        }
+    }
+}
+
+public enum VillageLaborStatus {
+    public static let noFreeCarriersWarning =
+        "Brak wolnych tragarzy — wstrzymaj pracę budynku, aby zwolnić pracowników"
+
+    public static func showsNoFreeCarriersWarning(in state: GameState) -> Bool {
+        state.mapLocked && state.phase == .playing && !state.people.isEmpty && !state.hasFreeCarriers
+    }
 }
 
 public enum BuildingMapStatus {
     public static func stall(for building: Building, in state: GameState) -> BuildingStall? {
         guard building.phase == .active else { return nil }
+        if building.isPaused && building.isWorkplace {
+            return .paused
+        }
         let neededWorkers = Catalog.workers(for: building.kind, level: building.level)
         if neededWorkers > 0 && building.workerIDs.count < neededWorkers {
             return .missingWorker
@@ -132,7 +162,18 @@ public enum BuildingMapStatus {
         return nil
     }
 
-    public static func constructionCaption(for building: Building) -> String {
+    public static func constructionWait(for building: Building, in state: GameState) -> ConstructionWait? {
+        guard building.isQueuedConstruction else { return nil }
+        if !building.materialsReady && !state.hasFreeCarriers {
+            return .missingCarriers
+        }
+        return nil
+    }
+
+    public static func constructionCaption(for building: Building, in state: GameState) -> String {
+        if let wait = constructionWait(for: building, in: state) {
+            return wait.polishLabel
+        }
         if building.materialsReady {
             return "\(Int((min(max(building.progress, 0), 1) * 100).rounded()))%"
         }

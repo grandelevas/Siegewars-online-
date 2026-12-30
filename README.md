@@ -53,12 +53,14 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - Przeciąganie przesuwa kamerę, szczypanie przybliża i oddala mapę. Dwa palce też przesuwają widok. Domyślna kamera jest odsunięta strategicznie, a pełne oddalenie pokazuje szeroki fragment mapy.
 - Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
 - **Buduj** otwiera zakładki jak w przeglądarce i od razu pokazuje półprzezroczysty budynek. Złap zielony cień palcem i przesuń go; pusty teren przesuwa kamerę. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku. Przy każdej pozycji widać, ile takich budynków już stoi.
+- Menu **Buduj**, **Kolejka**, **Zamek**, **Wojsko** i **Atakuj** jest pionowym paskiem przy lewej krawędzi. **Układ** i **Opcje** są w górnym HUD.
 - **Edycja układu** jest jednym przyciskiem w HUD. Złap zamek, budynek albo mur palcem i przesuń za darmo, z obrotem i zatwierdzeniem.
-- **Kolejka** pokazuje place budowy po lewej, a po prawej cztery kafelki: **Na start**, **Góra** (dokładnie o jedno miejsce), **Dół** i **Anuluj**.
+- **Kolejka** pokazuje place budowy po lewej, a po prawej cztery kafelki: **Na start**, **Góra** (dokładnie o jedno miejsce), **Dół** i **Anuluj**. Plac na pozycji 1 dostaje materiały i budowniczych jako pierwszy.
+- Ukończony budynek produkcyjny można **wstrzymać**. Pracownicy wracają do puli tragarzy, a nad budynkiem widać **Wstrzymano**. Gdy nie ma wolnych tragarzy, HUD i kolejka pokazują ostrzeżenie.
 - Zaznacz zwiadowcę na własnej mapie, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
 - **Atakuj** uruchamia piaskownicę przeciwnika albo **Trening — Własna baza** (kopia wioski bez ruszania prawdziwego zamku), zwiad i bitwę. Odkrycia ze zwiadu zostają w bitwie jako przygaszona mgła. Edycja układu jest wtedy wstrzymana.
 - W prawym górnym rogu jest minimapa terenu, budynków, jednostek i pola widzenia kamery. W zwiadzie i bitwie pokazuje też mgłę wojny.
-- Nad placami budowy widać dostawy materiałów albo procent ukończenia. Ukończone budynki bez pracownika albo surowca dostają małą plakietkę.
+- Nad placami budowy widać dostawy materiałów, procent ukończenia albo **Brak tragarzy**. Ukończone budynki bez pracownika albo surowca dostają małą plakietkę, a wstrzymane — **Wstrzymano**.
 - Ranking w HUD to mały herb z pustymi miejscami na miecz i dwa wieńce. Zebrane elementy zapalają się złotem.
 - W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.
 - Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).

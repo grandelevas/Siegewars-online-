@@ -148,7 +148,8 @@ final class GameSession: ObservableObject {
                 neededStone: building.neededStone,
                 progress: building.progress,
                 isFirst: index == 0,
-                isLast: index + 1 == queue.count
+                isLast: index + 1 == queue.count,
+                waitLabel: BuildingMapStatus.constructionWait(for: building, in: engine.state)?.polishLabel
             )
         }
         if rows != queueRows {
@@ -600,6 +601,12 @@ final class GameSession: ObservableObject {
         bump()
     }
 
+    func toggleWorkplacePaused(_ buildingID: Int) {
+        guard let building = engine.state.building(id: buildingID) else { return }
+        _ = engine.setWorkplacePaused(buildingID: buildingID, paused: !building.isPaused)
+        bump()
+    }
+
     private func polish(_ error: RelocationError) -> String {
         switch error {
         case .unknownBuilding: return "Nieznany budynek."
@@ -624,4 +631,5 @@ struct BuildQueueRow: Equatable, Identifiable {
     var progress: Double
     var isFirst: Bool
     var isLast: Bool
+    var waitLabel: String?
 }
