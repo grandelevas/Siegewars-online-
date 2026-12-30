@@ -29,6 +29,7 @@ public struct GameState: Codable, Equatable, Sendable {
     public var lastScoutReport: ScoutReport?
     public var lastBattleResult: BattleResult?
     public var lastSideWasAttack: Bool
+    public var scoutIntel: [String: ScoutIntel]
     public var statusMessage: String
     public var wildlife: [Wildlife]
     public var hunterOutings: [HunterOuting]
@@ -58,7 +59,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case tick, gameTime, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
-        case hunterOrders
+        case hunterOrders, scoutIntel
     }
 
     public init(
@@ -97,7 +98,8 @@ public struct GameState: Codable, Equatable, Sendable {
         fieldUnits: [FieldUnit] = [],
         nextWildlifeID: Int = 1,
         nextFieldUnitID: Int = 1,
-        hunterOrders: [Int: GridPoint] = [:]
+        hunterOrders: [Int: GridPoint] = [:],
+        scoutIntel: [String: ScoutIntel] = [:]
     ) {
         self.map = map
         self.mapLocked = mapLocked
@@ -135,6 +137,7 @@ public struct GameState: Codable, Equatable, Sendable {
         self.nextWildlifeID = nextWildlifeID
         self.nextFieldUnitID = nextFieldUnitID
         self.hunterOrders = hunterOrders
+        self.scoutIntel = scoutIntel
     }
 
     public init(from decoder: Decoder) throws {
@@ -175,6 +178,7 @@ public struct GameState: Codable, Equatable, Sendable {
         nextWildlifeID = try c.decodeIfPresent(Int.self, forKey: .nextWildlifeID) ?? 1
         nextFieldUnitID = try c.decodeIfPresent(Int.self, forKey: .nextFieldUnitID) ?? 1
         hunterOrders = try c.decodeIfPresent([Int: GridPoint].self, forKey: .hunterOrders) ?? [:]
+        scoutIntel = try c.decodeIfPresent([String: ScoutIntel].self, forKey: .scoutIntel) ?? [:]
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {
@@ -210,7 +214,8 @@ public struct GameState: Codable, Equatable, Sendable {
             lastScoutReport: nil,
             lastBattleResult: nil,
             lastSideWasAttack: false,
-            statusMessage: "Wylosuj mapę i postaw zamek."
+            statusMessage: "Wylosuj mapę i postaw zamek.",
+            scoutIntel: [:]
         )
     }
 

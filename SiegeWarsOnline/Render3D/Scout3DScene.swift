@@ -57,10 +57,12 @@ final class Scout3DScene: Scene3DWorld {
         refreshBuildings(scout)
         refreshUnits(scout)
         refreshFog(scout)
-        pendingFocus = (
-            Heightfield3D.worldX(gridX: scout.x + 0.5),
-            Heightfield3D.worldZ(gridY: scout.y + 0.5)
-        )
+        if session.pendingCameraTile == nil, Date() >= session.cameraOverrideUntil {
+            pendingFocus = (
+                Heightfield3D.worldX(gridX: scout.x + 0.5),
+                Heightfield3D.worldZ(gridY: scout.y + 0.5)
+            )
+        }
         _ = viewSize
     }
 
@@ -205,6 +207,7 @@ final class Scout3DScene: Scene3DWorld {
                 marker.position.y = 0.2
                 node.addChildNode(marker)
             }
+            GroundMarkers3D.attachContactShadow(to: node, radius: CGFloat(max(size.width, size.height)) * 1.2, y: 0.05)
             buildingRoot.addChildNode(node)
         }
     }
@@ -272,6 +275,7 @@ final class Scout3DScene: Scene3DWorld {
     private func makeScoutNode() -> SCNNode {
         let node = library.instantiateSkinned("characters/scout") ?? fallbackPerson()
         node.name = "scout-unit"
+        GroundMarkers3D.attachContactShadow(to: node, radius: 0.55, y: 0.03)
         unitRoot.addChildNode(node)
         return node
     }
@@ -280,6 +284,7 @@ final class Scout3DScene: Scene3DWorld {
         let node = library.instantiateSkinned("characters/\(kind.rawValue)") ?? fallbackPerson()
         node.name = "patrol-\(id)"
         Material3D.prepareLoadedMaterials(on: node, wind: false, tint: UIColor(red: 0.85, green: 0.28, blue: 0.22, alpha: 1))
+        GroundMarkers3D.attachContactShadow(to: node, radius: 0.55, y: 0.03)
         unitRoot.addChildNode(node)
         return node
     }

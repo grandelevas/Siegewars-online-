@@ -357,6 +357,32 @@ public enum Camera3DMath {
         )
     }
 
+    /// Ground hits for the four view corners, used to draw the minimap viewport.
+    public static func viewportGroundCorners(
+        pose: Pose,
+        viewWidth: Double,
+        viewHeight: Double,
+        groundY: Double
+    ) -> [WorldPoint] {
+        let samples: [(Double, Double)] = [
+            (0, 0),
+            (viewWidth, 0),
+            (viewWidth, viewHeight),
+            (0, viewHeight)
+        ]
+        return samples.compactMap { sample in
+            guard let ray = screenRay(
+                viewX: sample.0,
+                viewY: sample.1,
+                viewWidth: viewWidth,
+                viewHeight: viewHeight,
+                pose: pose,
+                focusY: groundY
+            ) else { return nil }
+            return groundHit(position: ray.origin, forward: ray.direction, groundY: groundY)
+        }
+    }
+
     /// Camera-relative stick: +Y is up the screen (into the map along look).
     public static func stickWorldDelta(
         stickX: Double,

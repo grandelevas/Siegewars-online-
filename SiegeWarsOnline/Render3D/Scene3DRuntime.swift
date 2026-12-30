@@ -72,6 +72,14 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
         pinCamera()
     }
 
+    func jumpFocus(worldX: Double, worldZ: Double) {
+        pose.focusX = worldX
+        pose.focusZ = worldZ
+        clampPose()
+        applyCamera()
+        world.syncCamera(pose, gesturing: false)
+    }
+
     func pinCamera() {
         let camera = world.scnScene.rootNode.childNode(withName: "camera3D", recursively: true)
             ?? findCamera(in: world.scnScene.rootNode)

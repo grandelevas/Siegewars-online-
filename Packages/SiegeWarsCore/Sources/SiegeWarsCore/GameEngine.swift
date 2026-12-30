@@ -216,50 +216,39 @@ public final class GameEngine: @unchecked Sendable {
             return false
         }
         state.buildings[index].buildPriority = priority
+        BuildQueue.normalizeRanks(&state)
         state.statusMessage = "Priorytet: \(state.buildings[index].kind.polishName)."
         return true
     }
 
     @discardableResult
     public func raiseBuildPriority(buildingID: Int) -> Bool {
-        let queue = buildQueue()
-        guard let index = queue.firstIndex(where: { $0.id == buildingID }), index > 0 else { return false }
-        return swapBuildPriority(buildingID, with: queue[index - 1].id)
+        BuildQueue.moveUp(buildingID: buildingID, state: &state)
     }
 
     @discardableResult
     public func lowerBuildPriority(buildingID: Int) -> Bool {
-        let queue = buildQueue()
-        guard let index = queue.firstIndex(where: { $0.id == buildingID }), index + 1 < queue.count else { return false }
-        return swapBuildPriority(buildingID, with: queue[index + 1].id)
+        BuildQueue.moveDown(buildingID: buildingID, state: &state)
+    }
+
+    @discardableResult
+    public func moveBuildUp(buildingID: Int) -> Bool {
+        BuildQueue.moveUp(buildingID: buildingID, state: &state)
+    }
+
+    @discardableResult
+    public func moveBuildDown(buildingID: Int) -> Bool {
+        BuildQueue.moveDown(buildingID: buildingID, state: &state)
     }
 
     @discardableResult
     public func jumpBuildToFront(buildingID: Int) -> Bool {
-        guard let building = state.building(id: buildingID), building.isQueuedConstruction else { return false }
-        let top = (buildQueue().map(\.buildPriority).max() ?? 0) + 1
-        return setBuildPriority(buildingID: buildingID, priority: top)
+        BuildQueue.jumpToFront(buildingID: buildingID, state: &state)
     }
 
     @discardableResult
     public func setHighBuildPriority(buildingID: Int) -> Bool {
         jumpBuildToFront(buildingID: buildingID)
-    }
-
-    private func swapBuildPriority(_ firstID: Int, with secondID: Int) -> Bool {
-        guard let a = state.buildingIndex(id: firstID), let b = state.buildingIndex(id: secondID) else { return false }
-        let firstPriority = state.buildings[a].buildPriority
-        let secondPriority = state.buildings[b].buildPriority
-        if firstPriority == secondPriority {
-            let firstOrder = state.buildings[a].buildOrder
-            state.buildings[a].buildOrder = state.buildings[b].buildOrder
-            state.buildings[b].buildOrder = firstOrder
-        } else {
-            state.buildings[a].buildPriority = secondPriority
-            state.buildings[b].buildPriority = firstPriority
-        }
-        state.statusMessage = "Zmieniono kolejność budowy."
-        return true
     }
 
     public func cancelConstruction(buildingID: Int) {
@@ -503,6 +492,18 @@ public final class GameEngine: @unchecked Sendable {
         return opponent
     }
 
+    public func clearPendingOpponent() {
+        state.pendingOpponent = nil
+    }
+
+    @discardableResult
+    public func prepareTrainingOpponent() -> OpponentCastle? {
+        guard state.castle != nil else { return nil }
+        let opponent = TrainingGrounds.snapshotVillage(state)
+        state.pendingOpponent = opponent
+        return opponent
+    }
+
     public func beginScout() {
         guard let opponent = state.pendingOpponent else { return }
         scout = ScoutEngine.start(opponent: opponent)
@@ -536,6 +537,9 @@ public final class GameEngine: @unchecked Sendable {
     public func finishScout() {
         if let scout {
             state.lastScoutReport = ScoutEngine.report(state: scout)
+            if let intel = TrainingGrounds.intel(from: scout) {
+                state.scoutIntel[intel.targetKey] = intel
+            }
         }
         scout = nil
         state.phase = .playing
@@ -543,7 +547,17 @@ public final class GameEngine: @unchecked Sendable {
 
     public func beginBattle() {
         guard let opponent = state.pendingOpponent else { return }
-        battle = BattleEngine.start(player: state, opponent: opponent)
+        let intel = state.scoutIntel[ScoutIntel.key(for: opponent)]
+        battle = BattleEngine.start(
+            player: state,
+            opponent: opponent,
+            rememberedFog: intel?.fog,
+            rememberedBuildingIDs: Set(intel?.revealedBuildingIDs ?? [])
+        )
+        if var started = battle {
+            BattleEngine.refreshFog(&started)
+            battle = started
+        }
         state.phase = .battling
         scout = nil
     }
@@ -570,7 +584,12 @@ public final class GameEngine: @unchecked Sendable {
     @discardableResult
     public func finishBattleIfNeeded() -> BattleResult? {
         guard let battle, battle.finished, let opponent = state.pendingOpponent else { return nil }
-        let result = BattleEngine.makeResult(state: battle, opponent: opponent, player: &state)
+        let result: BattleResult
+        if opponent.isTraining {
+            result = BattleEngine.trainingResult(state: battle)
+        } else {
+            result = BattleEngine.makeResult(state: battle, opponent: opponent, player: &state)
+        }
         state.lastBattleResult = result
         state.phase = .playing
         self.battle = nil

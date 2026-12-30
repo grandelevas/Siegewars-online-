@@ -136,9 +136,9 @@ struct BuildQueueView: View {
 
     var body: some View {
         NavigationStack {
-            let queue = session.engine.buildQueue()
+            let rows = session.queueRows
             ScrollView {
-                if queue.isEmpty {
+                if rows.isEmpty {
                     Text("Kolejka budowy jest pusta.")
                         .font(.headline)
                         .foregroundStyle(MedievalTheme.woodDark)
@@ -146,13 +146,24 @@ struct BuildQueueView: View {
                         .padding(16)
                 } else {
                     LazyVStack(spacing: 10) {
-                        ForEach(Array(queue.enumerated()), id: \.element.id) { index, building in
-                            queueRow(index: index, building: building, queue: queue)
+                        ForEach(rows) { row in
+                            BuildQueueRowView(row: row) {
+                                pendingCancelID = row.id
+                            }
+                            .equatable()
                         }
                     }
                     .padding(12)
                 }
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { _ in session.queueScrollActive = true }
+                    .onEnded { _ in
+                        session.queueScrollActive = false
+                        session.refreshQueueRowsIfNeeded(force: true)
+                    }
+            )
             .background(MedievalSheetBackground())
             .navigationTitle("Kolejka budowy")
             .toolbar {
@@ -186,13 +197,25 @@ struct BuildQueueView: View {
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+        .onAppear {
+            session.refreshQueueRowsIfNeeded(force: true)
+        }
+    }
+}
+
+private struct BuildQueueRowView: View, Equatable {
+    let row: BuildQueueRow
+    var onCancel: () -> Void
+    @EnvironmentObject var session: GameSession
+
+    static func == (lhs: BuildQueueRowView, rhs: BuildQueueRowView) -> Bool {
+        lhs.row == rhs.row
     }
 
-    private func queueRow(index: Int, building: Building, queue: [Building]) -> some View {
-        let high = isHighPriority(building, in: queue)
-        return HStack(alignment: .center, spacing: 14) {
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
-                Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: building)))
+                Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: row.kind)))
                     .resizable()
                     .scaledToFit()
                     .frame(width: 52, height: 52)
@@ -203,27 +226,19 @@ struct BuildQueueView: View {
                     )
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text("\(index + 1). \(building.kind.polishName)")
+                        Text("\(row.index + 1). \(row.kind.polishName)")
                             .font(.headline)
                             .foregroundStyle(MedievalTheme.woodDark)
-                        Text(building.phase == .upgrading ? "Ulepszanie" : "Budowa")
+                        Text(row.phase == .upgrading ? "Ulepszanie" : "Budowa")
                             .font(.caption.bold())
                             .foregroundStyle(MedievalTheme.wood)
-                        if high {
-                            Text("Wysoki")
-                                .font(.caption2.bold())
-                                .foregroundStyle(MedievalTheme.woodDark)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(MedievalTheme.gold))
-                        }
                     }
-                    Text("Deski \(building.deliveredPlanks)/\(building.neededPlanks)   Kamień \(building.deliveredStone)/\(building.neededStone)")
+                    Text("Deski \(row.deliveredPlanks)/\(row.neededPlanks)   Kamień \(row.deliveredStone)/\(row.neededStone)")
                         .font(.caption)
                         .foregroundStyle(MedievalTheme.wood)
-                    ProgressView(value: min(max(building.progress, 0), 1))
+                    ProgressView(value: min(max(row.progress, 0), 1))
                         .tint(MedievalTheme.moss)
-                    Text("Postęp \(Int(building.progress * 100))%")
+                    Text("Postęp \(Int(row.progress * 100))%")
                         .font(.caption2.bold())
                         .foregroundStyle(MedievalTheme.woodDark)
                 }
@@ -231,34 +246,17 @@ struct BuildQueueView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 8) {
-                MedievalTileButton(title: "Na start", systemImage: "arrow.up.to.line", tint: MedievalTheme.royal, enabled: index > 0, compact: true) {
-                    _ = session.engine.jumpBuildToFront(buildingID: building.id)
-                    session.bump()
+                QueueActionButton(title: "Na start", systemImage: "arrow.up.to.line", tint: MedievalTheme.royal, enabled: !row.isFirst) {
+                    session.jumpQueueItemToFront(row.id)
                 }
-                MedievalTileButton(title: "Góra", systemImage: "chevron.up", tint: MedievalTheme.goldSoft, enabled: index > 0, compact: true) {
-                    _ = session.engine.raiseBuildPriority(buildingID: building.id)
-                    session.bump()
+                QueueActionButton(title: "Góra", systemImage: "chevron.up", tint: MedievalTheme.goldSoft, enabled: !row.isFirst) {
+                    session.moveQueueItemUp(row.id)
                 }
-                MedievalTileButton(title: "Dół", systemImage: "chevron.down", tint: MedievalTheme.goldSoft, enabled: index + 1 < queue.count, compact: true) {
-                    _ = session.engine.lowerBuildPriority(buildingID: building.id)
-                    session.bump()
+                QueueActionButton(title: "Dół", systemImage: "chevron.down", tint: MedievalTheme.goldSoft, enabled: !row.isLast) {
+                    session.moveQueueItemDown(row.id)
                 }
-                MedievalTileButton(
-                    title: high ? "Zwykły" : "Wysoki",
-                    systemImage: high ? "flag" : "flag.fill",
-                    tint: MedievalTheme.moss,
-                    selected: high,
-                    compact: true
-                ) {
-                    if high {
-                        _ = session.engine.setBuildPriority(buildingID: building.id, priority: 0)
-                    } else {
-                        _ = session.engine.setHighBuildPriority(buildingID: building.id)
-                    }
-                    session.bump()
-                }
-                MedievalTileButton(title: "Anuluj", systemImage: "trash", tint: MedievalTheme.crimson, compact: true) {
-                    pendingCancelID = building.id
+                QueueActionButton(title: "Anuluj", systemImage: "trash", tint: MedievalTheme.crimson, enabled: true) {
+                    onCancel()
                 }
                 .padding(.leading, 10)
             }
@@ -274,17 +272,49 @@ struct BuildQueueView: View {
         )
     }
 
-    private func isHighPriority(_ building: Building, in queue: [Building]) -> Bool {
-        guard let top = queue.map(\.buildPriority).max() else { return false }
-        return top > 0 && building.buildPriority == top
-    }
-
-    private func previewName(for building: Building) -> String {
-        switch building.kind {
+    private func previewName(for kind: BuildingKind) -> String {
+        switch kind {
         case .wall: return "wall_15"
         case .gate: return "bld_gate_h"
-        default: return "bld_\(building.kind.rawValue)_r0"
+        default: return "bld_\(kind.rawValue)_r0"
         }
+    }
+}
+
+private struct QueueActionButton: View {
+    var title: String
+    var systemImage: String
+    var tint: Color
+    var enabled: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .bold))
+                Text(title)
+                    .font(.system(size: 10, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.white)
+            .frame(minWidth: 56, minHeight: 50)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(tint.opacity(0.92))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(MedievalTheme.gold.opacity(0.9), lineWidth: 1.4)
+                    )
+            )
+            .opacity(enabled ? 1 : 0.42)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(title)
     }
 }
 

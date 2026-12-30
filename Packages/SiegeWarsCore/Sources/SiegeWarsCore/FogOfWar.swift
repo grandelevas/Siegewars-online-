@@ -53,6 +53,24 @@ public struct FogOfWar: Codable, Equatable, Sendable {
         }
     }
 
+    /// Snapshot used after scouting: live vision becomes remembered explored fog.
+    public func remembered() -> FogOfWar {
+        var copy = self
+        copy.beginFrame()
+        return copy
+    }
+
+    /// Paint previously scouted tiles as explored without granting live vision.
+    public mutating func applyRemembered(_ intel: FogOfWar) {
+        guard width == intel.width, height == intel.height else { return }
+        let count = min(cells.count, intel.cells.count)
+        for index in 0..<count where intel.cells[index] != FogVisibility.unexplored.rawValue {
+            if cells[index] == FogVisibility.unexplored.rawValue {
+                cells[index] = FogVisibility.explored.rawValue
+            }
+        }
+    }
+
     public mutating func reveal(x: Double, y: Double, radius: Double) {
         guard width > 0, height > 0 else { return }
         let cx = finite(x)

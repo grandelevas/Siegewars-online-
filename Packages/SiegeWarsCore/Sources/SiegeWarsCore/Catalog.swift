@@ -44,6 +44,8 @@ public enum Catalog {
     public static let scoutVisionRadius: Double = 11
     public static let scoutStealthVisionRadius: Double = 7
     public static let scoutForestVisionRadius: Double = 5.5
+    public static let battleVisionRadius: Double = 10
+    public static let trainingOpponentName = "Trening — Własna baza"
     public static let flankDamageMultiplier: Double = 1.45
     public static let rearDamageMultiplier: Double = 1.85
     public static let archerRearBonus: Double = 0.35

@@ -95,7 +95,7 @@
 - Budynki kosztują deski i kamień. Kłody służą tylko do produkcji desek.
 - Wstępne koszty: mały budynek 20 desek i 10 kamieni, średni 50 desek i 30 kamieni, duży 100 desek i 60 kamieni, ulepszenia i zamek w setkach materiałów.
 - Wolni ludzie stają się budowniczymi, a tragarze fizycznie donoszą materiały na plac budowy.
-- Kolejka budowy ma priorytety. Gracz może przesunąć plac w górę albo w dół, nadać wysoki priorytet, wrzucić go na początek albo anulować. Budowniczowie i dostawy materiałów idą najpierw na plac o najwyższym priorytecie.
+- Kolejka budowy ma priorytety. Gracz może przesunąć plac o jedno miejsce w górę albo w dół, wrzucić go na początek albo anulować. Budowniczowie i dostawy materiałów idą najpierw na plac o najwyższym priorytecie.
 - Małe budynki budują się w minutach, duże i ulepszenia zamku w godzinach, a najwyższe poziomy nawet w dniach i tygodniach.
 - Zwykłe budynki mają maksymalnie trzy poziomy. Domy to mały, średni i duży poziom. Zamek ma pięć poziomów.
 - Ulepszać można wszystkie budynki.
@@ -148,6 +148,8 @@
 - Po prawej są okrągłe przyciski akcji pod kciuk w poziomie: Skradanie / ukrycie w lesie, Sprint, Zwiad / oznaczenie oraz Powrót z raportem.
 - Nieodkryty teren mapy przeciwnika zaczyna w czystej mgle wojny. Ruch zwiadowcy odsłania teren w czasie rzeczywistym.
 - Aktualny zasięg widzenia pokazuje żywe patrole i jednostki wroga. Wcześniej odkryty teren zostaje widoczny jako przygaszony, już zbadany obszar.
+- Informacje ze zwiadu przechodzą do głównego ataku: odkryte budynki, mury, bramy i wieże zostają w przygaszonej mgle, a żywe jednostki wroga są ukryte, dopóki wojsko atakującego nie wejdzie w zasięg widzenia.
+- W trybie solo można zrobić zwiad i atak na kopię własnej wioski (**Trening — Własna baza**) bez zmiany prawdziwego zamku.
 - Zwiadowcy atakującego mogą przeniknąć do zamku. Po powrocie albo przekazaniu raportu ujawniają to, co zobaczyli.
 - Obrońca obserwuje miasto i porusza tylko strażnikami.
 - Złapani zwiadowcy tracą raport, a obrońca zdobywa częściowe informacje o atakującym.

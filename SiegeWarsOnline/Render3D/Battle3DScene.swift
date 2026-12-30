@@ -14,6 +14,9 @@ final class Battle3DScene: Scene3DWorld {
     private let buildingRoot = SCNNode()
     private let unitRoot = SCNNode()
     private let overlayRoot = SCNNode()
+    private let fogRoot = SCNNode()
+    private var fogNode: SCNNode?
+    private var fogSignature = ""
     private var mapSeed: UInt64?
     private var buildingSignature = ""
     private var unitNodes: [Int: SCNNode] = [:]
@@ -29,7 +32,7 @@ final class Battle3DScene: Scene3DWorld {
 
     init() {
         lighting.install(in: scnScene)
-        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot].forEach {
+        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot, fogRoot].forEach {
             scnScene.rootNode.addChildNode($0)
         }
         terrainRoot.name = "terrain3D"
@@ -54,6 +57,7 @@ final class Battle3DScene: Scene3DWorld {
         }
         refreshBuildings(battle)
         refreshUnits(battle)
+        refreshFog(battle)
         _ = time
         _ = viewSize
     }
@@ -187,6 +191,11 @@ final class Battle3DScene: Scene3DWorld {
         let terrain = Terrain3DBuilder.build(map: battle.map, buildings: [])
         terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
         waterRoot.addChildNode(Water3DBuilder.build(map: battle.map))
+        fogRoot.childNodes.forEach { $0.removeFromParentNode() }
+        let fog = Fog3DOverlay.build(map: battle.map)
+        fogRoot.addChildNode(fog)
+        fogNode = fog
+        fogSignature = ""
         guard library.isReady else { return }
         for tree in battle.map.treeEntities {
             let key: String
@@ -215,11 +224,17 @@ final class Battle3DScene: Scene3DWorld {
     }
 
     private func refreshBuildings(_ battle: BattleState) {
-        let signature = battle.buildings.map { "\($0.id):\($0.hp)" }.joined(separator: "|") + " ready:\(library.isReady) rev:\(library.revision)"
+        let signature = battle.buildings.map { building in
+            let explored = battle.fog.isExplored(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) || battle.scoutReveal.contains(building.id)
+            let visible = battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5)
+            return "\(building.id):\(building.hp):\(explored):\(visible)"
+        }.joined(separator: "|") + " ready:\(library.isReady) rev:\(library.revision)"
         guard signature != buildingSignature else { return }
         buildingSignature = signature
         buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
         for building in battle.buildings where building.hp > 0 {
+            let explored = battle.fog.isExplored(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) || battle.scoutReveal.contains(building.id)
+            guard explored else { continue }
             guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
                 let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
@@ -236,6 +251,10 @@ final class Battle3DScene: Scene3DWorld {
                 placeholder.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
                 placeholder.position.y += building.kind == .castle ? 3.2 : 1.6
                 placeholder.castsShadow = true
+                if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
+                    placeholder.opacity = 0.55
+                }
+                GroundMarkers3D.attachContactShadow(to: placeholder, radius: 1.6, y: -1.5)
                 buildingRoot.addChildNode(placeholder)
                 continue
             }
@@ -252,6 +271,10 @@ final class Battle3DScene: Scene3DWorld {
                     tint: UIColor(red: 0.55, green: 0.22, blue: 0.16, alpha: 1)
                 )
             }
+            if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
+                model.opacity = 0.55
+            }
+            GroundMarkers3D.attachContactShadow(to: model, radius: CGFloat(max(size.width, size.height)) * 1.3, y: 0.05)
             buildingRoot.addChildNode(model)
         }
     }
@@ -259,6 +282,9 @@ final class Battle3DScene: Scene3DWorld {
     private func refreshUnits(_ battle: BattleState) {
         var seen = Set<Int>()
         for unit in battle.units where unit.hp > 0 {
+            if !unit.isAttacker && !battle.fog.isVisible(x: unit.x, y: unit.y) {
+                continue
+            }
             seen.insert(unit.id)
             let node = unitNodes[unit.id] ?? makeUnit(unit)
             unitNodes[unit.id] = node
@@ -289,10 +315,9 @@ final class Battle3DScene: Scene3DWorld {
             unitClips[unit.id] = clip
             if unit.selected {
                 if node.childNode(withName: "selectRing", recursively: false) == nil {
-                    let ring = SCNTorus(ringRadius: 0.55, pipeRadius: 0.045)
-                    ring.firstMaterial?.emission.contents = UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 1)
-                    let torus = SCNNode(geometry: ring)
+                    let torus = GroundMarkers3D.selectionRing(radius: 0.7)
                     torus.name = "selectRing"
+                    torus.position.y = 0.05
                     SCNTransaction.begin()
                     SCNTransaction.disableActions = true
                     node.addChildNode(torus)
@@ -318,8 +343,16 @@ final class Battle3DScene: Scene3DWorld {
     private func makeUnit(_ unit: BattleUnit) -> SCNNode {
         let node = library.instantiateSkinned("characters/\(unit.kind.rawValue)") ?? SCNNode(geometry: SCNCapsule(capRadius: 0.22, height: 1.5))
         node.name = "battle-unit-\(unit.id)"
+        GroundMarkers3D.attachContactShadow(to: node, radius: 0.58, y: 0.03)
         unitRoot.addChildNode(node)
         library.playCharacterClip(unit.kind == .swordsman ? "ShieldIdle" : "CombatIdle", on: node, female: false)
         return node
+    }
+
+    private func refreshFog(_ battle: BattleState) {
+        let signature = "\(battle.fog.visibleCount):\(battle.fog.exploredCount):\(battle.units.filter { $0.isAttacker }.map { "\(Int($0.x)):\(Int($0.y))" }.joined(separator: ","))"
+        guard signature != fogSignature, let fogNode else { return }
+        fogSignature = signature
+        Fog3DOverlay.apply(battle.fog, to: fogNode)
     }
 }

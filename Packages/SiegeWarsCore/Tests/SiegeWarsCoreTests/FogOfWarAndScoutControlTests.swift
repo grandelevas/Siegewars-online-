@@ -20,6 +20,14 @@ final class FogOfWarAndScoutControlTests: XCTestCase {
         fog.reveal(x: 10.5, y: 10.5, radius: 2)
         XCTAssertEqual(fog.visibility(x: 4, y: 4), .explored, "previously seen tiles stay explored")
         XCTAssertEqual(fog.visibility(x: 10, y: 10), .visible)
+
+        let remembered = fog.remembered()
+        XCTAssertEqual(remembered.visibility(x: 10, y: 10), .explored)
+        XCTAssertEqual(remembered.visibleCount, 0)
+        var battleFog = FogOfWar(width: 20, height: 20)
+        battleFog.applyRemembered(remembered)
+        XCTAssertEqual(battleFog.visibility(x: 4, y: 4), .explored)
+        XCTAssertEqual(battleFog.visibility(x: 18, y: 18), .unexplored)
     }
 
     func testFogIgnoresNaNAndOutOfBoundsQueries() {

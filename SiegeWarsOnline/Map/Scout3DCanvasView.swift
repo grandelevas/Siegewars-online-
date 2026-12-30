@@ -1,6 +1,7 @@
 import SwiftUI
 import SceneKit
 import UIKit
+import SiegeWarsCore
 
 struct Scout3DCanvasView: UIViewRepresentable {
     @EnvironmentObject var session: GameSession
@@ -20,6 +21,15 @@ struct Scout3DCanvasView: UIViewRepresentable {
         context.coordinator.runtime?.pinCamera()
         if let yaw = context.coordinator.runtime?.cameraYaw {
             session.scoutCameraYaw = yaw
+        }
+        session.cameraViewSize = uiView.bounds.size
+        if let pose = context.coordinator.runtime?.pose {
+            session.cameraPose = pose
+        }
+        if let tile = session.consumeCameraJump() {
+            let worldX = Heightfield3D.worldX(gridX: Double(tile.x) + 0.5)
+            let worldZ = Heightfield3D.worldZ(gridY: Double(tile.y) + 0.5)
+            context.coordinator.runtime?.jumpFocus(worldX: worldX, worldZ: worldZ)
         }
     }
 
