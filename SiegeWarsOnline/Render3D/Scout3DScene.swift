@@ -101,14 +101,18 @@ final class Scout3DScene: Scene3DWorld {
         ) ?? Heightfield3D.waterLevel
     }
 
-    func handleTap(at viewPoint: CGPoint, in view: SCNView) {
+    func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {
         _ = viewPoint
-        _ = view
+        _ = viewSize
+        _ = pose
+        _ = lookAtY
     }
 
-    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool) {
+    func handleDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double, began: Bool, ended: Bool) {
         _ = viewPoint
-        _ = view
+        _ = viewSize
+        _ = pose
+        _ = lookAtY
         _ = began
         _ = ended
     }
