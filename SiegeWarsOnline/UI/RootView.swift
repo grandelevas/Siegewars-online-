@@ -102,17 +102,15 @@ struct HUDBar: View {
             .minimumScaleFactor(0.75)
             Spacer(minLength: 4)
             if state.phase != .mapSelect {
-                Button(session.layoutEditMode ? "Gotowe" : "Edycja układu") {
+                MedievalTileButton(
+                    title: session.layoutEditMode ? "Gotowe" : "Układ",
+                    systemImage: session.layoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right",
+                    tint: session.layoutEditMode ? MedievalTheme.moss : MedievalTheme.royal,
+                    selected: session.layoutEditMode,
+                    compact: true
+                ) {
                     session.toggleLayoutEdit()
                 }
-                .font(.caption.bold())
-                .foregroundStyle(session.layoutEditMode ? MedievalTheme.void : MedievalTheme.gold)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(session.layoutEditMode ? MedievalTheme.gold : MedievalTheme.woodDark.opacity(0.55))
-                )
                 .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu")
             }
             RankingEmblemView(ranking: state.progress.ranking)
@@ -141,10 +139,10 @@ struct MapSelectBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        HStack {
-            Button("Losuj mapę") { session.reroll() }
-                .font(.caption.bold())
-                .foregroundStyle(MedievalTheme.gold)
+        HStack(spacing: 10) {
+            MedievalTileButton(title: "Losuj mapę", systemImage: "dice.fill", tint: MedievalTheme.goldSoft, compact: true) {
+                session.reroll()
+            }
             Spacer()
             Text("Złap zamek palcem, przesuń, obróć i zatwierdź miejsce 6×6")
                 .font(.caption)
@@ -186,14 +184,15 @@ struct PlacementConfirmBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button("Obróć") { session.rotatePlacement() }
-                .buttonStyle(MedievalBarButtonStyle(tint: MedievalTheme.goldSoft))
-            Button(confirmTitle) { session.confirmPlacement() }
-                .buttonStyle(MedievalBarButtonStyle(tint: MedievalTheme.moss))
-                .disabled(!session.placementPreviewIsValid)
-                .opacity(session.placementPreviewIsValid ? 1 : 0.45)
-            Button("Anuluj") { session.cancelPlacement() }
-                .buttonStyle(MedievalBarButtonStyle(tint: MedievalTheme.crimson))
+            MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, fillsWidth: true) {
+                session.rotatePlacement()
+            }
+            MedievalTileButton(title: confirmTitle, systemImage: "checkmark", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, fillsWidth: true) {
+                session.confirmPlacement()
+            }
+            MedievalTileButton(title: "Anuluj", systemImage: "xmark", tint: MedievalTheme.crimson, fillsWidth: true) {
+                session.cancelPlacement()
+            }
         }
         .padding(.horizontal, 4)
     }
@@ -213,15 +212,20 @@ struct UnitCommandBar: View {
                 .clashText()
             HStack(spacing: 8) {
                 if unit.kind == .scout {
-                    Button(unit.stealth ? "Wstań" : "Skradanie") { session.toggleScoutStealth() }
-                        .buttonStyle(MedievalBarButtonStyle(tint: MedievalTheme.royal))
+                    MedievalTileButton(
+                        title: unit.stealth ? "Wstań" : "Skradanie",
+                        systemImage: unit.stealth ? "eye" : "eye.slash",
+                        tint: MedievalTheme.royal,
+                        fillsWidth: true
+                    ) {
+                        session.toggleScoutStealth()
+                    }
                 }
-                Button("Odznacz") {
+                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, fillsWidth: true) {
                     session.selectedFieldUnitID = nil
                     session.waypoint = nil
                     session.bump()
                 }
-                .buttonStyle(MedievalBarButtonStyle(tint: MedievalTheme.wood))
             }
         }
         .padding(10)
@@ -255,20 +259,27 @@ struct BottomBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            barButton("Buduj", tint: MedievalTheme.moss) { session.showBuildMenu = true }
-            barButton("Kolejka", tint: MedievalTheme.goldSoft) { session.showBuildQueue = true }
-            barButton("Zamek", tint: MedievalTheme.goldSoft) { session.showWarehouse = true }
-            barButton("Wojsko", tint: MedievalTheme.royal) { session.showBarracks = true }
-            barButton("Atakuj", tint: MedievalTheme.crimson) { session.showAttack = true }
-            barButton("Opcje", tint: MedievalTheme.wood) { session.showSettings = true }
+            MedievalTileButton(title: "Buduj", systemImage: "hammer.fill", tint: MedievalTheme.moss, compact: true, fillsWidth: true) {
+                session.showBuildMenu = true
+            }
+            MedievalTileButton(title: "Kolejka", systemImage: "list.number", tint: MedievalTheme.goldSoft, compact: true, fillsWidth: true) {
+                session.showBuildQueue = true
+            }
+            MedievalTileButton(title: "Zamek", systemImage: "building.columns.fill", tint: MedievalTheme.goldSoft, compact: true, fillsWidth: true) {
+                session.showWarehouse = true
+            }
+            MedievalTileButton(title: "Wojsko", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, compact: true, fillsWidth: true) {
+                session.showBarracks = true
+            }
+            MedievalTileButton(title: "Atakuj", systemImage: "flag.fill", tint: MedievalTheme.crimson, compact: true, fillsWidth: true) {
+                session.showAttack = true
+            }
+            MedievalTileButton(title: "Opcje", systemImage: "gearshape.fill", tint: MedievalTheme.wood, compact: true, fillsWidth: true) {
+                session.showSettings = true
+            }
         }
         .padding(.bottom, 4)
         .disabled(session.state.phase == .mapSelect)
-    }
-
-    private func barButton(_ title: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title) }
-            .buttonStyle(MedievalBarButtonStyle(tint: tint))
     }
 }
 
@@ -285,19 +296,18 @@ struct TutorialOverlay: View {
                 Text(session.state.tutorial.step.polishBody)
                     .font(.subheadline)
                     .clashText()
-                HStack {
+                HStack(spacing: 8) {
                     if session.placingKind != nil || session.relocatingBuildingID != nil {
-                        Button("Obróć 90°") { session.rotatePlacement() }
-                            .foregroundStyle(MedievalTheme.gold)
+                        MedievalTileButton(title: "Obróć 90°", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, compact: true) {
+                            session.rotatePlacement()
+                        }
                     }
                     Spacer()
-                    Button("Pomiń samouczek") {
+                    MedievalTileButton(title: "Pomiń", systemImage: "forward.end.fill", tint: MedievalTheme.wood, compact: true) {
                         session.engine.dismissTutorial()
                         session.bump()
                     }
-                    .foregroundStyle(MedievalTheme.parchmentDim)
                 }
-                .font(.caption.bold())
             }
             .padding()
             .medievalPanel(corner: 14)

@@ -20,20 +20,26 @@ struct AttackFlowView: View {
                         .foregroundStyle(MedievalTheme.parchment)
                     Text("Budynki: \(opponent.buildings.count)  •  Obrońcy: \(opponent.defenders.count)")
                         .foregroundStyle(MedievalTheme.parchmentDim)
-                    Button("Zwiad") {
-                        session.engine.beginScout()
-                        session.bump()
-                        dismiss()
+                    HStack(spacing: 10) {
+                        MedievalTileButton(title: "Zwiad", systemImage: "binoculars", tint: MedievalTheme.royal, fillsWidth: true) {
+                            session.engine.beginScout()
+                            session.bump()
+                            dismiss()
+                        }
+                        MedievalTileButton(title: "Bitwa", systemImage: "flag.fill", tint: MedievalTheme.crimson, fillsWidth: true) {
+                            session.engine.beginBattle()
+                            session.bump()
+                            dismiss()
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    Button("Bitwa bez zwiadu") {
-                        session.engine.beginBattle()
-                        session.bump()
-                        dismiss()
-                    }
-                    .buttonStyle(.bordered)
                 } else {
-                    Button(searching ? "Szukanie…" : "Atakuj") {
+                    MedievalTileButton(
+                        title: searching ? "Szukanie…" : "Atakuj",
+                        systemImage: "flag.fill",
+                        tint: MedievalTheme.crimson,
+                        enabled: !(searching || session.state.soldiers.isEmpty),
+                        fillsWidth: true
+                    ) {
                         searching = true
                         Task {
                             do {
@@ -45,8 +51,6 @@ struct AttackFlowView: View {
                             searching = false
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(searching || session.state.soldiers.isEmpty)
                     if session.state.soldiers.isEmpty {
                         Text("Najpierw wyszkol żołnierzy.")
                             .foregroundStyle(MedievalTheme.crimson)
@@ -65,7 +69,13 @@ struct AttackFlowView: View {
             .foregroundStyle(MedievalTheme.woodDark)
             .background(MedievalSheetBackground())
             .navigationTitle("Atakuj")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
+                    }
+                }
+            }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
@@ -211,15 +221,14 @@ struct BattleScreen: View {
             Text("Wystaw jednostki w niebieskiej strefie, potem zaznacz i wskaż cel.")
                 .font(.caption)
                 .foregroundStyle(MedievalTheme.parchment)
-            HStack {
-                deployButton(.swordsman)
-                deployButton(.spearman)
-                deployButton(.archer)
-                Button("Zakończ") {
+            HStack(spacing: 8) {
+                deployButton(.swordsman, icon: "shield.fill")
+                deployButton(.spearman, icon: "arrow.up.forward")
+                deployButton(.archer, icon: "scope")
+                MedievalTileButton(title: "Zakończ", systemImage: "flag.checkered", tint: MedievalTheme.crimson, compact: true, fillsWidth: true) {
                     _ = session.engine.forceFinishBattle()
                     session.bump()
                 }
-                .buttonStyle(MedievalBarButtonStyle())
             }
         }
         .padding(.horizontal, 12)
@@ -227,14 +236,19 @@ struct BattleScreen: View {
         .medievalPanel(corner: 10)
     }
 
-    private func deployButton(_ kind: UnitKind) -> some View {
+    private func deployButton(_ kind: UnitKind, icon: String) -> some View {
         let left = session.engine.battle?.remainingArmy.filter { $0 == kind }.count ?? 0
-        return Button("\(kind.polishName) (\(left))") {
+        return MedievalTileButton(
+            title: "\(kind.polishName) (\(left))",
+            systemImage: icon,
+            tint: MedievalTheme.royal,
+            enabled: left > 0,
+            compact: true,
+            fillsWidth: true
+        ) {
             let y = session.engine.battle?.deployZoneMinY ?? 80
             _ = session.engine.deploy(kind: kind, at: GridPoint(20 + left, y + 1))
             session.bump()
         }
-        .buttonStyle(MedievalBarButtonStyle())
-        .disabled(left == 0)
     }
 }

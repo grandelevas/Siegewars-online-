@@ -65,37 +65,102 @@ extension View {
     }
 }
 
+struct MedievalTileButton: View {
+    var title: String
+    var systemImage: String
+    var tint: Color = MedievalTheme.goldSoft
+    var enabled: Bool = true
+    var selected: Bool = false
+    var compact: Bool = false
+    var fillsWidth: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: compact ? 3 : 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: compact ? 15 : 18, weight: .bold))
+                Text(title)
+                    .font(.system(size: compact ? 10 : 11, weight: .heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.white)
+            .frame(minWidth: compact ? 56 : 70, maxWidth: fillsWidth ? .infinity : nil, minHeight: compact ? 50 : 58)
+            .padding(.horizontal, compact ? 6 : 8)
+            .padding(.vertical, compact ? 6 : 7)
+            .background(tileBackground)
+            .opacity(enabled ? 1 : 0.42)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(title)
+    }
+
+    private var tileBackground: some View {
+        let fill = selected ? MedievalTheme.gold : tint
+        return RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [fill.opacity(0.96), fill.opacity(0.72)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(selected ? Color.white.opacity(0.85) : MedievalTheme.gold.opacity(0.9), lineWidth: selected ? 2.2 : 1.5)
+            )
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.22))
+                    .frame(height: 8)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+            }
+            .shadow(color: MedievalTheme.woodDark.opacity(0.32), radius: 3, y: 2)
+    }
+}
+
 struct MedievalBarButtonStyle: ButtonStyle {
     var tint: Color = MedievalTheme.moss
+    var systemImage: String? = nil
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.caption.weight(.heavy))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [tint.opacity(configuration.isPressed ? 0.75 : 1), tint.opacity(0.78)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        HStack(spacing: 6) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .bold))
+            }
+            configuration.label
+        }
+        .font(.caption.weight(.heavy))
+        .frame(maxWidth: .infinity, minHeight: 36)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [tint.opacity(configuration.isPressed ? 0.75 : 1), tint.opacity(0.78)],
+                        startPoint: .top,
+                        endPoint: .bottom
                     )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(MedievalTheme.gold, lineWidth: 1.5)
-                    )
-                    .overlay(alignment: .top) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.white.opacity(0.22))
-                            .frame(height: 8)
-                            .padding(.horizontal, 6)
-                            .padding(.top, 3)
-                    }
-            )
-            .foregroundStyle(.white)
-            .shadow(color: MedievalTheme.woodDark.opacity(0.35), radius: 0, y: 1)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(MedievalTheme.gold, lineWidth: 1.5)
+                )
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.22))
+                        .frame(height: 8)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 3)
+                }
+        )
+        .foregroundStyle(.white)
+        .shadow(color: MedievalTheme.woodDark.opacity(0.35), radius: 0, y: 1)
+        .opacity(configuration.isPressed ? 0.92 : 1)
     }
 }
 

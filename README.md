@@ -53,7 +53,7 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
 - **Buduj** otwiera zakładki jak w przeglądarce i od razu pokazuje półprzezroczysty budynek. Złap zielony cień palcem i przesuń go; pusty teren przesuwa kamerę. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku. Przy każdej pozycji widać, ile takich budynków już stoi.
 - **Edycja układu** jest jednym przyciskiem w HUD. Złap zamek, budynek albo mur palcem i przesuń za darmo, z obrotem i zatwierdzeniem.
-- **Kolejka** pokazuje place budowy i pozwala ustawić priorytet: góra, dół, wysoki, na start albo anuluj.
+- **Kolejka** pokazuje place budowy po lewej, a po prawej kafelki: na start, góra, dół, wysoki priorytet i anuluj.
 - Zaznacz zwiadowcę na własnej mapie, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
 - **Atakuj** uruchamia piaskownicę przeciwnika, zwiad i bitwę. Edycja układu jest wtedy wstrzymana.
 - W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.

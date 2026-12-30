@@ -41,10 +41,10 @@ struct BuildMenuView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer(minLength: 0)
-                Button("Zamknij") { dismiss() }
-                    .font(.caption.bold())
-                    .foregroundStyle(MedievalTheme.gold)
-                    .padding(.bottom, 6)
+                MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                    dismiss()
+                }
+                .padding(.bottom, 4)
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)
@@ -132,67 +132,159 @@ struct BuildMenuView: View {
 struct BuildQueueView: View {
     @EnvironmentObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var pendingCancelID: Int?
 
     var body: some View {
         NavigationStack {
-            List {
-                let queue = session.engine.buildQueue()
+            let queue = session.engine.buildQueue()
+            ScrollView {
                 if queue.isEmpty {
                     Text("Kolejka budowy jest pusta.")
+                        .font(.headline)
                         .foregroundStyle(MedievalTheme.woodDark)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
                 } else {
-                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, building in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("\(index + 1). \(building.kind.polishName)")
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(MedievalTheme.woodDark)
-                                Spacer()
-                                Text(building.phase == .upgrading ? "Ulepszanie" : "Budowa")
-                                    .font(.caption)
-                                    .foregroundStyle(MedievalTheme.wood)
-                            }
-                            Text("Materiały: deski \(building.deliveredPlanks)/\(building.neededPlanks), kamień \(building.deliveredStone)/\(building.neededStone)  •  \(Int(building.progress * 100))%")
-                                .font(.caption2)
-                                .foregroundStyle(MedievalTheme.wood)
-                            HStack(spacing: 8) {
-                                Button("Góra") {
-                                    _ = session.engine.raiseBuildPriority(buildingID: building.id)
-                                    session.bump()
-                                }
-                                .disabled(index == 0)
-                                Button("Dół") {
-                                    _ = session.engine.lowerBuildPriority(buildingID: building.id)
-                                    session.bump()
-                                }
-                                .disabled(index == queue.count - 1)
-                                Button("Wysoki") {
-                                    _ = session.engine.setHighBuildPriority(buildingID: building.id)
-                                    session.bump()
-                                }
-                                Button("Na start") {
-                                    _ = session.engine.jumpBuildToFront(buildingID: building.id)
-                                    session.bump()
-                                }
-                                Button("Anuluj", role: .destructive) {
-                                    session.engine.cancelConstruction(buildingID: building.id)
-                                    session.bump()
-                                }
-                            }
-                            .font(.caption.bold())
-                            .foregroundStyle(MedievalTheme.gold)
+                    LazyVStack(spacing: 10) {
+                        ForEach(Array(queue.enumerated()), id: \.element.id) { index, building in
+                            queueRow(index: index, building: building, queue: queue)
                         }
-                        .padding(.vertical, 4)
+                    }
+                    .padding(12)
+                }
+            }
+            .background(MedievalSheetBackground())
+            .navigationTitle("Kolejka budowy")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(MedievalSheetBackground())
-            .navigationTitle("Kolejka budowy")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+            .confirmationDialog(
+                "Anulować budowę?",
+                isPresented: Binding(
+                    get: { pendingCancelID != nil },
+                    set: { if !$0 { pendingCancelID = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Anuluj budowę", role: .destructive) {
+                    if let id = pendingCancelID {
+                        session.engine.cancelConstruction(buildingID: id)
+                        session.bump()
+                    }
+                    pendingCancelID = nil
+                }
+                Button("Wróć", role: .cancel) {
+                    pendingCancelID = nil
+                }
+            } message: {
+                Text("Doniesione materiały wrócą do magazynu, a plac zniknie z mapy.")
+            }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+    }
+
+    private func queueRow(index: Int, building: Building, queue: [Building]) -> some View {
+        let high = isHighPriority(building, in: queue)
+        return HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(uiImage: MedievalArtCache.shared.uiImage(previewName(for: building)))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 52, height: 52)
+                    .padding(6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.28))
+                    )
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text("\(index + 1). \(building.kind.polishName)")
+                            .font(.headline)
+                            .foregroundStyle(MedievalTheme.woodDark)
+                        Text(building.phase == .upgrading ? "Ulepszanie" : "Budowa")
+                            .font(.caption.bold())
+                            .foregroundStyle(MedievalTheme.wood)
+                        if high {
+                            Text("Wysoki")
+                                .font(.caption2.bold())
+                                .foregroundStyle(MedievalTheme.woodDark)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(MedievalTheme.gold))
+                        }
+                    }
+                    Text("Deski \(building.deliveredPlanks)/\(building.neededPlanks)   Kamień \(building.deliveredStone)/\(building.neededStone)")
+                        .font(.caption)
+                        .foregroundStyle(MedievalTheme.wood)
+                    ProgressView(value: min(max(building.progress, 0), 1))
+                        .tint(MedievalTheme.moss)
+                    Text("Postęp \(Int(building.progress * 100))%")
+                        .font(.caption2.bold())
+                        .foregroundStyle(MedievalTheme.woodDark)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 8) {
+                MedievalTileButton(title: "Na start", systemImage: "arrow.up.to.line", tint: MedievalTheme.royal, enabled: index > 0, compact: true) {
+                    _ = session.engine.jumpBuildToFront(buildingID: building.id)
+                    session.bump()
+                }
+                MedievalTileButton(title: "Góra", systemImage: "chevron.up", tint: MedievalTheme.goldSoft, enabled: index > 0, compact: true) {
+                    _ = session.engine.raiseBuildPriority(buildingID: building.id)
+                    session.bump()
+                }
+                MedievalTileButton(title: "Dół", systemImage: "chevron.down", tint: MedievalTheme.goldSoft, enabled: index + 1 < queue.count, compact: true) {
+                    _ = session.engine.lowerBuildPriority(buildingID: building.id)
+                    session.bump()
+                }
+                MedievalTileButton(
+                    title: high ? "Zwykły" : "Wysoki",
+                    systemImage: high ? "flag" : "flag.fill",
+                    tint: MedievalTheme.moss,
+                    selected: high,
+                    compact: true
+                ) {
+                    if high {
+                        _ = session.engine.setBuildPriority(buildingID: building.id, priority: 0)
+                    } else {
+                        _ = session.engine.setHighBuildPriority(buildingID: building.id)
+                    }
+                    session.bump()
+                }
+                MedievalTileButton(title: "Anuluj", systemImage: "trash", tint: MedievalTheme.crimson, compact: true) {
+                    pendingCancelID = building.id
+                }
+                .padding(.leading, 10)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(red: 0.93, green: 0.84, blue: 0.62).opacity(0.92))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(MedievalTheme.goldSoft.opacity(0.8), lineWidth: 1.4)
+                )
+        )
+    }
+
+    private func isHighPriority(_ building: Building, in queue: [Building]) -> Bool {
+        guard let top = queue.map(\.buildPriority).max() else { return false }
+        return top > 0 && building.buildPriority == top
+    }
+
+    private func previewName(for building: Building) -> String {
+        switch building.kind {
+        case .wall: return "wall_15"
+        case .gate: return "bld_gate_h"
+        default: return "bld_\(building.kind.rawValue)_r0"
+        }
     }
 }
 
@@ -244,16 +336,15 @@ struct WarehouseView: View {
                             } label: {
                                 IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
                             }
+                            .buttonStyle(.plain)
                             armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
                             armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
                             armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
                         }
-                        Button("Otwórz baraki") {
+                        MedievalTileButton(title: "Otwórz baraki", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, fillsWidth: true) {
                             dismiss()
                             session.showBarracks = true
                         }
-                        .font(.caption.bold())
-                        .foregroundStyle(MedievalTheme.gold)
                         .padding(.top, 4)
                     }
                 }
@@ -261,7 +352,13 @@ struct WarehouseView: View {
             }
             .background(MedievalSheetBackground())
             .navigationTitle("Zamek")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
+                    }
+                }
+            }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
@@ -285,6 +382,7 @@ struct WarehouseView: View {
         } label: {
             IconTile(icon: icon, title: title, count: count)
         }
+        .buttonStyle(.plain)
     }
 
     private func iconName(for good: Good) -> String {
@@ -370,147 +468,224 @@ struct BarracksView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Limit wojskowy \(session.state.soldiers.count)/\(session.state.militaryCap)") {
-                    ForEach(session.state.buildings.filter { $0.kind == .barracks && $0.isOperational }) { barracks in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Baraki poz. \(barracks.level)")
-                                .foregroundStyle(MedievalTheme.woodDark)
-                            if let job = session.state.training.first(where: { $0.barracksID == barracks.id }) {
-                                Text("Szkolenie \(job.unit.polishName): \(Int(job.remaining)) s")
-                                    .font(.caption)
-                                    .foregroundStyle(MedievalTheme.parchmentDim)
-                            } else {
-                                HStack {
-                                    trainButton(.swordsman, barracks.id)
-                                    trainButton(.spearman, barracks.id)
-                                    trainButton(.archer, barracks.id)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionCard("Limit wojskowy \(session.state.soldiers.count)/\(session.state.militaryCap)") {
+                        let barracksList = session.state.buildings.filter { $0.kind == .barracks && $0.isOperational }
+                        if barracksList.isEmpty {
+                            Text("Najpierw wybuduj baraki.")
+                                .font(.caption)
+                                .foregroundStyle(MedievalTheme.parchment)
+                        }
+                        ForEach(barracksList) { barracks in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Baraki poz. \(barracks.level)")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(MedievalTheme.gold)
+                                if let job = session.state.training.first(where: { $0.barracksID == barracks.id }) {
+                                    Text("Szkolenie \(job.unit.polishName): \(Int(job.remaining)) s")
+                                        .font(.caption)
+                                        .foregroundStyle(MedievalTheme.parchment)
+                                } else {
+                                    HStack(spacing: 8) {
+                                        trainTile(.swordsman, barracks.id, icon: "shield.fill")
+                                        trainTile(.spearman, barracks.id, icon: "arrow.up.forward")
+                                        trainTile(.archer, barracks.id, icon: "scope")
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Section("Wojsko") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
-                        IconTile(icon: "unit_swordsman_0", title: "Miecznik", count: session.state.soldiers.filter { $0.kind == .swordsman }.count)
-                        IconTile(icon: "unit_spearman_0", title: "Włócznik", count: session.state.soldiers.filter { $0.kind == .spearman }.count)
-                        IconTile(icon: "unit_archer_0", title: "Łucznik", count: session.state.soldiers.filter { $0.kind == .archer }.count)
-                    }
-                    .listRowBackground(Color.clear)
-                    ForEach(session.state.soldiers) { soldier in
-                        HStack {
-                            Image(uiImage: MedievalArtCache.shared.uiImage("unit_\(soldier.kind.rawValue)_0"))
-                                .resizable()
-                                .frame(width: 22, height: 26)
-                            Text(soldier.kind.polishName)
-                                .foregroundStyle(MedievalTheme.woodDark)
-                            Spacer()
-                            Text("PD \(Int(soldier.experience))")
-                                .foregroundStyle(MedievalTheme.parchmentDim)
+
+                    sectionCard("Wojsko") {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
+                            IconTile(icon: "unit_swordsman_0", title: "Miecznik", count: session.state.soldiers.filter { $0.kind == .swordsman }.count)
+                            IconTile(icon: "unit_spearman_0", title: "Włócznik", count: session.state.soldiers.filter { $0.kind == .spearman }.count)
+                            IconTile(icon: "unit_archer_0", title: "Łucznik", count: session.state.soldiers.filter { $0.kind == .archer }.count)
+                        }
+                        ForEach(session.state.soldiers) { soldier in
+                            HStack {
+                                Image(uiImage: MedievalArtCache.shared.uiImage("unit_\(soldier.kind.rawValue)_0"))
+                                    .resizable()
+                                    .frame(width: 22, height: 26)
+                                Text(soldier.kind.polishName)
+                                    .foregroundStyle(MedievalTheme.parchment)
+                                Spacer()
+                                Text("PD \(Int(soldier.experience))")
+                                    .foregroundStyle(MedievalTheme.parchmentDim)
+                            }
                         }
                     }
-                }
-                Section("Obrona na własnej mapie") {
-                    Text("Ustaw mury, bramy i wieże z menu Buduj. Żołnierzy możesz przypisać do wieży.")
-                        .font(.caption)
-                        .foregroundStyle(MedievalTheme.parchmentDim)
-                    ForEach(session.state.soldiers) { soldier in
-                        Menu("\(soldier.kind.polishName) #\(soldier.id)") {
-                            Button("Brak przydziału") {
-                                session.engine.assignDefender(soldierID: soldier.id, buildingID: nil)
-                                session.bump()
-                            }
-                            ForEach(session.state.buildings.filter { $0.kind == .defenseTower || $0.kind == .wall }) { building in
-                                Button(building.kind.polishName) {
-                                    session.engine.assignDefender(soldierID: soldier.id, buildingID: building.id)
+
+                    sectionCard("Obrona na własnej mapie") {
+                        Text("Ustaw mury, bramy i wieże z menu Buduj. Żołnierzy możesz przypisać do wieży.")
+                            .font(.caption)
+                            .foregroundStyle(MedievalTheme.parchmentDim)
+                        ForEach(session.state.soldiers) { soldier in
+                            Menu {
+                                Button("Brak przydziału") {
+                                    session.engine.assignDefender(soldierID: soldier.id, buildingID: nil)
                                     session.bump()
                                 }
+                                ForEach(session.state.buildings.filter { $0.kind == .defenseTower || $0.kind == .wall }) { building in
+                                    Button(building.kind.polishName) {
+                                        session.engine.assignDefender(soldierID: soldier.id, buildingID: building.id)
+                                        session.bump()
+                                    }
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: "shield")
+                                    Text("\(soldier.kind.polishName) #\(soldier.id)")
+                                        .font(.caption.bold())
+                                    Spacer()
+                                    Image(systemName: "chevron.down")
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(MedievalTheme.royal.opacity(0.88))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .stroke(MedievalTheme.gold, lineWidth: 1.4)
+                                        )
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
+                    }
+                }
+                .padding(14)
+            }
+            .background(MedievalSheetBackground())
+            .navigationTitle("Baraki")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(MedievalSheetBackground())
-            .navigationTitle("Baraki")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
     }
 
-    private func trainButton(_ unit: UnitKind, _ barracksID: Int) -> some View {
-        Button(unit.polishName) {
+    private func sectionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(MedievalTheme.gold)
+            content()
+        }
+        .padding(12)
+        .medievalPanel(corner: 14)
+    }
+
+    private func trainTile(_ unit: UnitKind, _ barracksID: Int, icon: String) -> some View {
+        MedievalTileButton(title: unit.polishName, systemImage: icon, tint: MedievalTheme.goldSoft, fillsWidth: true) {
             if let error = session.engine.startTraining(barracksID: barracksID, unit: unit) {
                 session.alertText = error
             }
             session.bump()
         }
-        .buttonStyle(.bordered)
-        .tint(MedievalTheme.goldSoft)
     }
 }
 
 struct BuildingPanel: View {
     @EnvironmentObject var session: GameSession
     let building: Building
+    @State private var confirmCancel = false
+    @State private var confirmDemolish = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
                 Image(uiImage: MedievalArtCache.shared.uiImage(building.kind == .wall ? "wall_15" : building.kind == .gate ? "bld_gate_h" : "bld_\(building.kind.rawValue)_r0"))
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 36, height: 36)
-                Text("\(building.kind.polishName)  •  poz. \(building.level)")
-                    .font(.headline)
-                    .foregroundStyle(MedievalTheme.gold)
-            }
-            Text(statusText)
-                .font(.caption)
-                .foregroundStyle(MedievalTheme.parchment)
-            HStack {
-                if building.phase == .constructing || building.phase == .upgrading {
-                    Button("Anuluj") {
-                        session.engine.cancelConstruction(buildingID: building.id)
-                        session.bump()
-                    }
+                    .frame(width: 42, height: 42)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(building.kind.polishName)  •  poz. \(building.level)")
+                        .font(.headline)
+                        .foregroundStyle(MedievalTheme.gold)
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(MedievalTheme.parchment)
                 }
-                if building.phase == .active && building.level < building.definition.maxLevel {
-                    Button("Ulepsz") {
-                        _ = session.engine.upgrade(buildingID: building.id)
-                        session.bump()
-                    }
-                }
-                if building.phase == .active && building.kind != .castle {
-                    Button("Wyburz") {
-                        _ = session.engine.demolish(buildingID: building.id)
-                        session.bump()
-                    }
-                }
-                if building.phase == .constructing || building.phase == .upgrading {
-                    Button("Kolejka") { session.showBuildQueue = true }
-                }
-                if building.kind == .forester && building.phase == .active {
-                    Button("Wyznacz obszar sadzenia") {
-                        session.beginPlantingDesignation()
-                    }
-                }
-                if building.definition.recipes.count > 1 {
-                    ForEach(building.definition.recipes.indices, id: \.self) { index in
-                        Button("Receptura \(index + 1)") {
-                            session.engine.setRecipe(buildingID: building.id, index: index)
-                            session.bump()
-                        }
-                    }
+                Spacer(minLength: 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    actionTiles
                 }
             }
-            .font(.caption.bold())
-            .foregroundStyle(MedievalTheme.gold)
         }
         .padding()
         .medievalPanel()
+        .confirmationDialog("Anulować budowę?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Anuluj budowę", role: .destructive) {
+                session.engine.cancelConstruction(buildingID: building.id)
+                session.bump()
+            }
+            Button("Wróć", role: .cancel) {}
+        }
+        .confirmationDialog("Wyburzyć budynek?", isPresented: $confirmDemolish, titleVisibility: .visible) {
+            Button("Wyburz", role: .destructive) {
+                _ = session.engine.demolish(buildingID: building.id)
+                session.bump()
+            }
+            Button("Wróć", role: .cancel) {}
+        }
+    }
+
+    private var actionTiles: some View {
+        HStack(spacing: 8) {
+            if building.phase == .constructing || building.phase == .upgrading {
+                MedievalTileButton(title: "Kolejka", systemImage: "list.number", tint: MedievalTheme.goldSoft, compact: true) {
+                    session.showBuildQueue = true
+                }
+                MedievalTileButton(title: "Anuluj", systemImage: "trash", tint: MedievalTheme.crimson, compact: true) {
+                    confirmCancel = true
+                }
+            }
+            if building.phase == .active && building.level < building.definition.maxLevel {
+                MedievalTileButton(title: "Ulepsz", systemImage: "arrow.up.circle.fill", tint: MedievalTheme.moss, compact: true) {
+                    _ = session.engine.upgrade(buildingID: building.id)
+                    session.bump()
+                }
+            }
+            if building.phase == .active && building.kind != .castle {
+                MedievalTileButton(title: "Wyburz", systemImage: "hammer", tint: MedievalTheme.crimson, compact: true) {
+                    confirmDemolish = true
+                }
+            }
+            if building.phase == .active && building.kind != .castle {
+                MedievalTileButton(title: "Przesuń", systemImage: "arrow.up.and.down.and.arrow.left.and.right", tint: MedievalTheme.royal, compact: true) {
+                    session.beginRelocate(building.id)
+                }
+            }
+            if building.kind == .forester && building.phase == .active {
+                MedievalTileButton(title: "Sadzenie", systemImage: "leaf.fill", tint: MedievalTheme.moss, compact: true) {
+                    session.beginPlantingDesignation()
+                }
+            }
+            if building.definition.recipes.count > 1 {
+                ForEach(building.definition.recipes.indices, id: \.self) { index in
+                    MedievalTileButton(
+                        title: "Rec. \(index + 1)",
+                        systemImage: "fork.knife",
+                        tint: MedievalTheme.goldSoft,
+                        selected: building.recipeIndex == index,
+                        compact: true
+                    ) {
+                        session.engine.setRecipe(buildingID: building.id, index: index)
+                        session.bump()
+                    }
+                }
+            }
+        }
     }
 
     private var statusText: String {
@@ -528,19 +703,38 @@ struct BuildingPanel: View {
 struct SettingsView: View {
     @EnvironmentObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmNewGame = false
 
     var body: some View {
         NavigationStack {
-            List {
-                Button("Zapisz teraz") { session.save() }
-                Button("Nowa gra", role: .destructive) { session.newGame() }
-                Button("Sterowanie prototypu") { session.showPrototype = true }
+            ScrollView {
+                VStack(spacing: 12) {
+                    MedievalTileButton(title: "Zapisz teraz", systemImage: "square.and.arrow.down", tint: MedievalTheme.moss, fillsWidth: true) {
+                        session.save()
+                    }
+                    MedievalTileButton(title: "Sterowanie prototypu", systemImage: "slider.horizontal.3", tint: MedievalTheme.royal, fillsWidth: true) {
+                        session.showPrototype = true
+                    }
+                    MedievalTileButton(title: "Nowa gra", systemImage: "arrow.counterclockwise", tint: MedievalTheme.crimson, fillsWidth: true) {
+                        confirmNewGame = true
+                    }
+                }
+                .padding(16)
             }
-            .scrollContentBackground(.hidden)
             .background(MedievalSheetBackground())
             .navigationTitle("Ustawienia")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
+                    }
+                }
+            }
             .sheet(isPresented: $session.showPrototype) { PrototypeControlsView() }
+            .confirmationDialog("Zacząć nową grę?", isPresented: $confirmNewGame, titleVisibility: .visible) {
+                Button("Nowa gra", role: .destructive) { session.newGame() }
+                Button("Wróć", role: .cancel) {}
+            }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
@@ -553,35 +747,56 @@ struct PrototypeControlsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Prędkość symulacji") {
-                    Picker("Mnożnik", selection: Binding(
-                        get: { session.state.simulationSpeed },
-                        set: { session.engine.setSimulationSpeed($0); session.bump() }
-                    )) {
-                        Text("1×").tag(1.0)
-                        Text("10×").tag(10.0)
-                        Text("60×").tag(60.0)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Prędkość symulacji")
+                        .font(.headline)
+                        .foregroundStyle(MedievalTheme.gold)
+                    HStack(spacing: 8) {
+                        speedTile("1×", 1)
+                        speedTile("10×", 10)
+                        speedTile("60×", 60)
                     }
-                    .pickerStyle(.segmented)
+                    Text("Skok offline")
+                        .font(.headline)
+                        .foregroundStyle(MedievalTheme.gold)
+                    HStack(spacing: 8) {
+                        MedievalTileButton(title: "+1 h", systemImage: "clock", tint: MedievalTheme.goldSoft, fillsWidth: true) {
+                            session.engine.skipOffline(hours: 1)
+                            session.bump()
+                        }
+                        MedievalTileButton(title: "+24 h", systemImage: "clock.arrow.circlepath", tint: MedievalTheme.royal, fillsWidth: true) {
+                            session.engine.skipOffline(hours: 24)
+                            session.bump()
+                        }
+                    }
                 }
-                Section("Skok offline") {
-                    Button("+1 h") {
-                        session.engine.skipOffline(hours: 1)
-                        session.bump()
-                    }
-                    Button("+24 h") {
-                        session.engine.skipOffline(hours: 24)
-                        session.bump()
+                .padding(16)
+            }
+            .background(MedievalSheetBackground())
+            .navigationTitle("Prototyp")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.wood, compact: true) {
+                        dismiss()
                     }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(MedievalSheetBackground())
-            .navigationTitle("Prototyp")
-            .toolbar { Button("Zamknij") { dismiss() }.foregroundStyle(MedievalTheme.gold) }
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+    }
+
+    private func speedTile(_ title: String, _ speed: Double) -> some View {
+        MedievalTileButton(
+            title: title,
+            systemImage: "gauge.with.dots.needle.67percent",
+            tint: MedievalTheme.goldSoft,
+            selected: session.state.simulationSpeed == speed,
+            fillsWidth: true
+        ) {
+            session.engine.setSimulationSpeed(speed)
+            session.bump()
+        }
     }
 }
