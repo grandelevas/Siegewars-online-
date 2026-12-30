@@ -118,9 +118,6 @@ struct ScoutScreen: View {
                 HStack(alignment: .top) {
                     scoutHUD
                     Spacer()
-                    MinimapView(mode: .scout, side: 108)
-                        .padding(.trailing, 12)
-                        .padding(.top, 6)
                 }
                 Spacer()
                 HStack(alignment: .bottom) {
@@ -136,6 +133,11 @@ struct ScoutScreen: View {
                         .padding(.bottom, 16)
                 }
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            MinimapView(mode: .scout, side: 92)
+                .padding(.trailing, 10)
+                .padding(.top, 8)
         }
         .onDisappear {
             session.scoutStickX = 0
@@ -235,20 +237,20 @@ struct BattleScreen: View {
                             .foregroundStyle(MedievalTheme.parchment)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
                 .medievalPanel(corner: 10)
-                HStack {
-                    Spacer()
-                    MinimapView(mode: .battle, side: 108)
-                        .padding(.trailing, 4)
-                }
                 Spacer()
                 deployBar
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+            .padding(.bottom, 1)
+        }
+        .overlay(alignment: .topTrailing) {
+            MinimapView(mode: .battle, side: 92)
+                .padding(.trailing, 10)
+                .padding(.top, 46)
         }
     }
 

@@ -9,7 +9,8 @@ Grywalny prototyp natywnej gry iOS: gospodarka zamku, mapa 100×100, transport t
 - 23 towary, osły, łańcuchy produkcji, magazyny, populacja, żywność i głód.
 - Tragarze z wyszukiwaniem ścieżki A*, zapis JSON i nadrabianie offline.
 - Baraki, szkolenie miecznika / włócznika / łucznika, zwiad 3D z joystickiem i mgłą wojny, bitwa 3D, ranking (miecz + 2 wieńce).
-- Ukryte sterowanie prototypu w Ustawieniach: 1× / 10× / 60× oraz skok +1 h / +24 h.
+- Doba wioski trwa 12 godzin: 6 h dnia i 6 h nocy, z zegarem, wiekiem wioski i oświetleniem 3D.
+- Ukryte sterowanie prototypu w Ustawieniach: 1× / 10× / 60× oraz skok +1 h / +6 h / +24 h.
 
 Logika gry jest w pakiecie `Packages/SiegeWarsCore` (Foundation only) i działa na Linuxie oraz Apple.
 
@@ -56,9 +57,9 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - **Kolejka** pokazuje place budowy po lewej, a po prawej cztery kafelki: **Na start**, **Góra** (dokładnie o jedno miejsce), **Dół** i **Anuluj**.
 - Zaznacz zwiadowcę na własnej mapie, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
 - **Atakuj** uruchamia piaskownicę przeciwnika albo **Trening — Własna baza** (kopia wioski bez ruszania prawdziwego zamku), zwiad i bitwę. Odkrycia ze zwiadu zostają w bitwie jako przygaszona mgła. Edycja układu jest wtedy wstrzymana.
-- W prawym dolnym rogu jest minimapa terenu, budynków, jednostek i pola widzenia kamery. W zwiadzie i bitwie pokazuje też mgłę wojny.
+- W prawym górnym rogu jest minimapa terenu, budynków, jednostek i pola widzenia kamery. W zwiadzie i bitwie pokazuje też mgłę wojny.
 - Nad placami budowy widać dostawy materiałów albo procent ukończenia. Ukończone budynki bez pracownika albo surowca dostają małą plakietkę.
-- Ranking w HUD to tarcza albo korona z numerem znaku i czytelnym opisem elementów.
+- Ranking w HUD to mały herb z pustymi miejscami na miecz i dwa wieńce. Zebrane elementy zapalają się złotem.
 - W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.
 - Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).
 - Góry mają szlaki: wojsko i zwiadowca mogą nimi iść, a zasadzka w przełęczy daje premię do pierwszego ciosu.

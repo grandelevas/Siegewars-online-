@@ -18,6 +18,8 @@ public struct GameState: Codable, Equatable, Sendable {
     public var buildCounter: Int
     public var tick: Int
     public var gameTime: Double
+    /// Elapsed in-game seconds since the castle was founded. Older saves fall back to `gameTime`.
+    public var villageAgeSeconds: Double
     public var foodTimer: Double
     public var houseGrowth: [Int: Double]
     public var tutorial: TutorialState
@@ -56,7 +58,7 @@ public struct GameState: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case map, mapLocked, phase, buildings, people, soldiers, castleStorage, treasury, donkeys
         case assignedDonkeyPersonIDs, haulQueue, carrierTasks, training, nextIDs, buildCounter
-        case tick, gameTime, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
+        case tick, gameTime, villageAgeSeconds, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
         case hunterOrders, scoutIntel
@@ -80,6 +82,7 @@ public struct GameState: Codable, Equatable, Sendable {
         buildCounter: Int,
         tick: Int,
         gameTime: Double,
+        villageAgeSeconds: Double = 0,
         foodTimer: Double,
         houseGrowth: [Int: Double],
         tutorial: TutorialState,
@@ -118,6 +121,7 @@ public struct GameState: Codable, Equatable, Sendable {
         self.buildCounter = buildCounter
         self.tick = tick
         self.gameTime = gameTime
+        self.villageAgeSeconds = villageAgeSeconds
         self.foodTimer = foodTimer
         self.houseGrowth = houseGrowth
         self.tutorial = tutorial
@@ -159,6 +163,7 @@ public struct GameState: Codable, Equatable, Sendable {
         buildCounter = try c.decode(Int.self, forKey: .buildCounter)
         tick = try c.decode(Int.self, forKey: .tick)
         gameTime = try c.decode(Double.self, forKey: .gameTime)
+        villageAgeSeconds = try c.decodeIfPresent(Double.self, forKey: .villageAgeSeconds) ?? max(0, gameTime)
         foodTimer = try c.decode(Double.self, forKey: .foodTimer)
         houseGrowth = try c.decode([Int: Double].self, forKey: .houseGrowth)
         tutorial = try c.decode(TutorialState.self, forKey: .tutorial)
@@ -200,6 +205,7 @@ public struct GameState: Codable, Equatable, Sendable {
             buildCounter: 0,
             tick: 0,
             gameTime: 0,
+            villageAgeSeconds: 0,
             foodTimer: 0,
             houseGrowth: [:],
             tutorial: TutorialState(

@@ -86,9 +86,9 @@ struct MedievalTileButton: View {
                     .minimumScaleFactor(0.7)
             }
             .foregroundStyle(.white)
-            .frame(minWidth: compact ? 56 : 70, maxWidth: fillsWidth ? .infinity : nil, minHeight: compact ? 50 : 58)
-            .padding(.horizontal, compact ? 6 : 8)
-            .padding(.vertical, compact ? 6 : 7)
+            .frame(minWidth: compact ? 50 : 70, maxWidth: fillsWidth ? .infinity : nil, minHeight: compact ? 42 : 58)
+            .padding(.horizontal, compact ? 5 : 8)
+            .padding(.vertical, compact ? 4 : 7)
             .background(tileBackground)
             .opacity(enabled ? 1 : 0.42)
         }
