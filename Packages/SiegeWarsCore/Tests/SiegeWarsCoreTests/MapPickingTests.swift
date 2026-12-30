@@ -124,7 +124,7 @@ final class MapPickingTests: XCTestCase {
     }
 
     func testTerrainTapAwayFromBuildingsReturnsWalkableTile() {
-        let engine = GameEngine()
+        let engine = GameEngine(state: .newGame(seed: 42))
         XCTAssertNil(engine.placeCastle(at: GridPoint(47, 47)))
         let field = Heightfield3D.Field(map: engine.state.map)
         var plains: GridPoint?

@@ -64,19 +64,14 @@ struct PlayScreen: View {
             .padding(.horizontal, 12)
             .padding(.top, 4)
             .padding(.bottom, 2)
-            VStack {
-                Spacer()
-                HStack {
-                    Spacer()
-                    MinimapView(mode: .village)
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 78)
-                }
-            }
-            .allowsHitTesting(true)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            MinimapView(mode: .village)
+                .padding(.trailing, 14)
+                .padding(.bottom, 78)
         }
         .sheet(isPresented: $session.showBuildMenu) { BuildMenuView() }
         .sheet(isPresented: $session.showBuildQueue) { BuildQueueView() }

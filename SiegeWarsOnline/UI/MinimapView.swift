@@ -1,5 +1,6 @@
 import SwiftUI
 import SiegeWarsCore
+import UIKit
 
 enum MinimapMode {
     case village
@@ -14,8 +15,9 @@ struct MinimapView: View {
 
     var body: some View {
         let snapshot = MinimapSnapshot.make(session: session, mode: mode)
+        let terrainImage = MinimapTerrainCache.image(for: snapshot)
         Canvas { context, size in
-            draw(snapshot: snapshot, context: &context, size: size)
+            draw(snapshot: snapshot, terrainImage: terrainImage, context: &context, size: size)
         }
         .frame(width: side, height: side)
         .background(
@@ -47,15 +49,9 @@ struct MinimapView: View {
         session.jumpCamera(to: tile)
     }
 
-    private func draw(snapshot: MinimapSnapshot, context: inout GraphicsContext, size: CGSize) {
+    private func draw(snapshot: MinimapSnapshot, terrainImage: UIImage, context: inout GraphicsContext, size: CGSize) {
+        context.draw(Image(uiImage: terrainImage), in: CGRect(origin: .zero, size: size))
         let cell = size.width / CGFloat(max(snapshot.mapSize, 1))
-        for y in 0..<snapshot.mapSize {
-            for x in 0..<snapshot.mapSize {
-                let color = snapshot.terrainColor(x: x, y: y)
-                let rect = CGRect(x: CGFloat(x) * cell, y: CGFloat(y) * cell, width: cell + 0.4, height: cell + 0.4)
-                context.fill(Path(rect), with: .color(color))
-            }
-        }
         for building in snapshot.buildings {
             let rect = CGRect(
                 x: CGFloat(building.origin.x) * cell,
@@ -84,21 +80,73 @@ struct MinimapView: View {
     }
 }
 
+private enum MinimapTerrainCache {
+    private static var key = ""
+    private static var image: UIImage?
+
+    static func image(for snapshot: MinimapSnapshot) -> UIImage {
+        let nextKey = snapshot.terrainCacheKey
+        if key == nextKey, let image {
+            return image
+        }
+        let rendered = render(snapshot)
+        key = nextKey
+        image = rendered
+        return rendered
+    }
+
+    private static func render(_ snapshot: MinimapSnapshot) -> UIImage {
+        let side = max(snapshot.mapSize, 1)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+        return renderer.image { ctx in
+            for y in 0..<snapshot.mapSize {
+                for x in 0..<snapshot.mapSize {
+                    snapshot.uiTerrainColor(x: x, y: y).setFill()
+                    ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+    }
+}
+
 private struct MinimapSnapshot {
     var mapSize: Int
+    var mapSeed: UInt64
     var terrain: [Terrain]
     var fog: FogOfWar?
     var buildings: [MinimapBuilding]
     var units: [MinimapUnit]
     var viewport: [(x: Double, y: Double)]
 
-    func terrainColor(x: Int, y: Int) -> Color {
+    var terrainCacheKey: String {
+        var hasher = Hasher()
+        hasher.combine(mapSeed)
+        hasher.combine(mapSize)
+        hasher.combine(terrain.count)
+        for tile in terrain {
+            hasher.combine(tile)
+        }
+        if let fog {
+            hasher.combine(fog.visibleCount)
+            hasher.combine(fog.exploredCount)
+            hasher.combine(fog.cells.count)
+            for cell in fog.cells {
+                hasher.combine(cell)
+            }
+        }
+        return "\(mapSeed):\(mapSize):\(hasher.finalize())"
+    }
+
+    func uiTerrainColor(x: Int, y: Int) -> UIColor {
         if let fog {
             switch fog.visibility(x: x, y: y) {
             case .unexplored:
-                return Color.black.opacity(0.92)
+                return UIColor(white: 0, alpha: 0.92)
             case .explored:
-                return baseTerrain(x: x, y: y).opacity(0.45)
+                return baseTerrain(x: x, y: y).withAlphaComponent(0.45)
             case .visible:
                 return baseTerrain(x: x, y: y)
             }
@@ -106,16 +154,16 @@ private struct MinimapSnapshot {
         return baseTerrain(x: x, y: y)
     }
 
-    private func baseTerrain(x: Int, y: Int) -> Color {
+    private func baseTerrain(x: Int, y: Int) -> UIColor {
         let index = y * mapSize + x
-        guard terrain.indices.contains(index) else { return Color.gray }
+        guard terrain.indices.contains(index) else { return .gray }
         switch terrain[index] {
-        case .water: return Color(red: 0.18, green: 0.42, blue: 0.72)
-        case .forest: return Color(red: 0.16, green: 0.42, blue: 0.20)
-        case .mountains: return Color(red: 0.42, green: 0.40, blue: 0.38)
-        case .mountainTrail: return Color(red: 0.55, green: 0.48, blue: 0.32)
-        case .stone, .coal, .iron, .gold: return Color(red: 0.50, green: 0.46, blue: 0.34)
-        case .plains: return Color(red: 0.46, green: 0.68, blue: 0.32)
+        case .water: return UIColor(red: 0.18, green: 0.42, blue: 0.72, alpha: 1)
+        case .forest: return UIColor(red: 0.16, green: 0.42, blue: 0.20, alpha: 1)
+        case .mountains: return UIColor(red: 0.42, green: 0.40, blue: 0.38, alpha: 1)
+        case .mountainTrail: return UIColor(red: 0.55, green: 0.48, blue: 0.32, alpha: 1)
+        case .stone, .coal, .iron, .gold: return UIColor(red: 0.50, green: 0.46, blue: 0.34, alpha: 1)
+        case .plains: return UIColor(red: 0.46, green: 0.68, blue: 0.32, alpha: 1)
         }
     }
 
@@ -147,6 +195,7 @@ private struct MinimapSnapshot {
         units.append(contentsOf: state.wildlife.map { MinimapUnit(x: $0.x, y: $0.y, friendly: true) })
         return MinimapSnapshot(
             mapSize: state.map.size,
+            mapSeed: state.map.seed,
             terrain: state.map.terrain,
             fog: nil,
             buildings: buildings,
@@ -175,6 +224,7 @@ private struct MinimapSnapshot {
         }
         return MinimapSnapshot(
             mapSize: scout.opponent.map.size,
+            mapSeed: scout.opponent.map.seed,
             terrain: scout.opponent.map.terrain,
             fog: scout.fog,
             buildings: buildings,
@@ -210,6 +260,7 @@ private struct MinimapSnapshot {
         }
         return MinimapSnapshot(
             mapSize: battle.map.size,
+            mapSeed: battle.map.seed,
             terrain: battle.map.terrain,
             fog: battle.fog,
             buildings: buildings,

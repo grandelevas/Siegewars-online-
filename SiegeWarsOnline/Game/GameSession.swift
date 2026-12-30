@@ -25,7 +25,9 @@ final class GameSession: ObservableObject {
     var scoutCameraYaw: Double = Camera3DMath.defaultYaw
     var cameraPose = Camera3DMath.Pose(focusX: 150, focusZ: 150, distance: Camera3DMath.defaultDistance, yaw: Camera3DMath.defaultYaw, pitchDegrees: Camera3DMath.defaultPitchDegrees)
     var cameraViewSize = CGSize(width: 844, height: 390)
-    @Published var pendingCameraTile: GridPoint?
+    /// Consumed by the 3D canvas. Kept unpublished so clearing it in `updateUIView`
+    /// cannot retrigger SwiftUI and freeze launch on a black first frame.
+    var pendingCameraTile: GridPoint?
     var cameraOverrideUntil = Date.distantPast
     @Published var queueScrollActive = false
     private var lastHUDPublish = Date.distantPast
@@ -133,7 +135,7 @@ final class GameSession: ObservableObject {
     }
 
     func consumeCameraJump() -> GridPoint? {
-        let tile = pendingCameraTile
+        guard let tile = pendingCameraTile else { return nil }
         pendingCameraTile = nil
         return tile
     }
