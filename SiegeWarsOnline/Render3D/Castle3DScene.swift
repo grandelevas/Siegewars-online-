@@ -900,7 +900,7 @@ final class Castle3DScene: Scene3DWorld {
                 } else {
                     fill = UIColor(red: 0.28, green: 0.20, blue: 0.10, alpha: 0.88)
                 }
-                let width: Float = waitingOnCarriers ? 2.8 : (building.materialsReady ? 1.6 : 4.2)
+                let width: CGFloat = waitingOnCarriers ? 2.8 : (building.materialsReady ? 1.6 : 4.2)
                 let label = GroundMarkers3D.statusBillboard(text: caption, fill: fill, width: width)
                 var position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.4)
                 label.position = position
@@ -914,7 +914,7 @@ final class Castle3DScene: Scene3DWorld {
             } else if let stall = BuildingMapStatus.stall(for: building, in: session.state) {
                 let text: String
                 let fill: UIColor
-                let width: Float
+                let width: CGFloat
                 switch stall {
                 case .paused:
                     text = "Wstrzymano"
