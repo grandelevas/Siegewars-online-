@@ -63,7 +63,11 @@ final class Battle3DScene: Scene3DWorld {
     }
 
     func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool) {
-        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance)
+        lighting.follow(
+            focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)),
+            distance: pose.distance,
+            gameTime: sessionProvider?()?.state.gameTime ?? 0
+        )
         _ = gesturing
     }
 

@@ -1,46 +1,111 @@
 import Foundation
 
 enum Simulation {
+    /// Upper bound so a corrupted save or huge skip cannot spin forever.
+    static let maxAdvanceSeconds: Double = 48 * 3600
+    static let maxAdvanceSteps: Int = 12_000
+
     static func advance(_ state: inout GameState, delta: Double) {
-        guard delta > 0 else { return }
+        guard delta.isFinite, delta > 0 else { return }
         guard state.phase == .playing || state.phase == .mapSelect else { return }
         if !state.mapLocked { return }
 
-        var remaining = delta
-        while remaining > 0.0001 {
-            let step: Double
-            if remaining > 600 {
-                step = 5
-            } else if remaining > 60 {
-                step = 2
-            } else {
-                step = min(1.0, remaining)
-            }
-            tick(&state, dt: min(step, remaining))
-            remaining -= min(step, remaining)
+        var remaining = min(delta, maxAdvanceSeconds)
+        var steps = 0
+        while remaining > 0.0001 && steps < maxAdvanceSteps {
+            let step = macroStep(remaining: remaining)
+            let dt = min(step, remaining)
+            tick(&state, dt: dt)
+            remaining -= dt
+            steps += 1
         }
+        if remaining > 0.0001 {
+            // Finish leftover time without extra pathfinding so +24h / 48h catch-up always ends.
+            state.gameTime += remaining
+            state.villageAgeSeconds += remaining
+        }
+        sanitize(&state)
+    }
+
+    static func macroStep(remaining: Double) -> Double {
+        if remaining > 12 * 3600 {
+            return 45
+        }
+        if remaining > 6 * 3600 {
+            return 30
+        }
+        if remaining > 600 {
+            return 12
+        }
+        if remaining > 60 {
+            return 2
+        }
+        return min(1.0, remaining)
     }
 
     static func tick(_ state: inout GameState, dt: Double) {
+        let safeDT = dt.isFinite ? max(0, dt) : 0
         state.tick += 1
-        state.gameTime += dt
-        consumeFood(&state, dt: dt)
-        growPopulation(&state, dt: dt)
+        state.gameTime += safeDT
+        if state.mapLocked {
+            state.villageAgeSeconds += safeDT
+        }
+        consumeFood(&state, dt: safeDT)
+        growPopulation(&state, dt: safeDT)
         assignWorkers(&state)
         assignDonkeys(&state)
-        ForestEcology.advanceGrowth(&state.map, dt: dt)
-        tickWildlife(&state, dt: dt)
+        ForestEcology.advanceGrowth(&state.map, dt: safeDT)
+        tickWildlife(&state, dt: safeDT)
         spawnWildlifeIfNeeded(&state)
-        runHunters(&state, dt: dt)
-        runProduction(&state, dt: dt)
-        tickFieldUnits(&state, dt: dt)
+        runHunters(&state, dt: safeDT)
+        runProduction(&state, dt: safeDT)
+        tickFieldUnits(&state, dt: safeDT)
         enqueueHauls(&state)
         assignCarriers(&state)
-        moveCarriers(&state, dt: dt)
-        runConstruction(&state, dt: dt)
-        runTraining(&state, dt: dt)
+        moveCarriers(&state, dt: safeDT)
+        runConstruction(&state, dt: safeDT)
+        runTraining(&state, dt: safeDT)
         maybeProduceDonkeysNeed(&state)
         TutorialLogic.refresh(&state)
+        if state.haulQueue.count > 400 {
+            state.haulQueue = Array(state.haulQueue.prefix(400))
+        }
+        if state.wildlife.count > 48 {
+            state.wildlife = Array(state.wildlife.prefix(48))
+        }
+    }
+
+    static func sanitize(_ state: inout GameState) {
+        if !state.gameTime.isFinite || state.gameTime < 0 {
+            state.gameTime = 0
+        }
+        if !state.villageAgeSeconds.isFinite || state.villageAgeSeconds < 0 {
+            state.villageAgeSeconds = max(0, state.gameTime)
+        }
+        if !state.foodTimer.isFinite || state.foodTimer < 0 {
+            state.foodTimer = 0
+        }
+        for i in state.people.indices {
+            if !state.people[i].x.isFinite { state.people[i].x = 50 }
+            if !state.people[i].y.isFinite { state.people[i].y = 50 }
+        }
+        for i in state.wildlife.indices {
+            if !state.wildlife[i].x.isFinite { state.wildlife[i].x = state.wildlife[i].homeX }
+            if !state.wildlife[i].y.isFinite { state.wildlife[i].y = state.wildlife[i].homeY }
+            if !state.wildlife[i].wanderAngle.isFinite { state.wildlife[i].wanderAngle = 0 }
+        }
+        for i in state.fieldUnits.indices {
+            if !state.fieldUnits[i].x.isFinite { state.fieldUnits[i].x = 50 }
+            if !state.fieldUnits[i].y.isFinite { state.fieldUnits[i].y = 50 }
+        }
+        for i in state.buildings.indices {
+            if !state.buildings[i].progress.isFinite { state.buildings[i].progress = 0 }
+            if !state.buildings[i].productionProgress.isFinite { state.buildings[i].productionProgress = 0 }
+            state.buildings[i].deliveredPlanks = max(0, state.buildings[i].deliveredPlanks)
+            state.buildings[i].deliveredStone = max(0, state.buildings[i].deliveredStone)
+        }
+        state.treasury = max(0, state.treasury)
+        state.donkeys = max(0, state.donkeys)
     }
 
     static func consumeFood(_ state: inout GameState, dt: Double) {

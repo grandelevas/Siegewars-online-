@@ -8,8 +8,11 @@ final class Lighting3DRig {
     let fillNode = SCNNode()
     let cameraNode = SCNNode()
     let camera = SCNCamera()
+    private weak var scene: SCNScene?
+    private var lastGameTime: Double = -1
 
     func install(in scene: SCNScene) {
+        self.scene = scene
         scene.background.contents = UIColor(red: 0.62, green: 0.78, blue: 0.92, alpha: 1)
         scene.fogStartDistance = CGFloat(Camera3DMath.fogStartDistance)
         scene.fogEndDistance = CGFloat(Camera3DMath.fogEndDistance)
@@ -69,15 +72,54 @@ final class Lighting3DRig {
         cameraNode.camera = camera
         cameraNode.name = "camera3D"
         scene.rootNode.addChildNode(cameraNode)
+        applyDayNight(gameTime: 0)
     }
 
-    func follow(focus: SCNVector3, distance: Double = Camera3DMath.defaultDistance) {
+    func follow(focus: SCNVector3, distance: Double = Camera3DMath.defaultDistance, gameTime: Double = 0) {
         let safeDistance = Camera3DMath.clampDistance(distance)
         sunNode.position = SCNVector3(focus.x + 28, focus.y + 46, focus.z + 18)
-        sunNode.eulerAngles = SCNVector3(-0.72, 0.78, 0)
+        applyDayNight(gameTime: gameTime)
         if let sun = sunNode.light {
             sun.orthographicScale = CGFloat(max(96, safeDistance * 0.72))
             sun.zFar = CGFloat(max(420, safeDistance * 2.1))
         }
+    }
+
+    func applyDayNight(gameTime: Double) {
+        let time = gameTime.isFinite ? gameTime : 0
+        if abs(time - lastGameTime) < 0.05, lastGameTime >= 0 { return }
+        lastGameTime = time
+        let sample = DayNightCycle.sample(at: time)
+        sunNode.eulerAngles = SCNVector3(Float(sample.keyEulerX), Float(sample.keyEulerY), 0)
+        fillNode.eulerAngles = SCNVector3(-0.18, Float(sample.sunAzimuth + .pi), 0)
+
+        if let sun = sunNode.light {
+            sun.color = uiColor(sample.keyColor)
+            sun.intensity = CGFloat(sample.keyIntensity)
+            sun.shadowColor = UIColor(white: 0, alpha: sample.phase == .night ? 0.34 : 0.48)
+        }
+        if let ambient = ambientNode.light {
+            ambient.color = uiColor(sample.ambientColor)
+            ambient.intensity = CGFloat(sample.ambientIntensity)
+        }
+        if let fill = fillNode.light {
+            fill.color = uiColor(sample.fillColor)
+            fill.intensity = CGFloat(sample.fillIntensity)
+        }
+
+        camera.exposureOffset = CGFloat(sample.exposureOffset)
+        camera.bloomIntensity = sample.phase == .night ? 0.22 : 0.16
+        camera.saturation = sample.phase == .night ? 1.02 : 1.12
+
+        guard let scene else { return }
+        let sky = uiColor(sample.skyColor)
+        scene.background.contents = sky
+        scene.fogColor = uiColor(sample.fogColor)
+        scene.lightingEnvironment.contents = sky
+        scene.lightingEnvironment.intensity = CGFloat(sample.environmentIntensity)
+    }
+
+    private func uiColor(_ rgb: DayNightCycle.RGB) -> UIColor {
+        UIColor(red: CGFloat(rgb.r), green: CGFloat(rgb.g), blue: CGFloat(rgb.b), alpha: 1)
     }
 }

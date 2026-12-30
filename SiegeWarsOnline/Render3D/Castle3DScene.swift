@@ -166,7 +166,7 @@ final class Castle3DScene: Scene3DWorld {
         if !gesturing, tile != session.cameraCenterTile {
             session.cameraCenterTile = tile
         }
-        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance)
+        lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance, gameTime: session.state.gameTime)
     }
 
     func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {

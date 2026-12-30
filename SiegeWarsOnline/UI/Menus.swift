@@ -792,14 +792,16 @@ struct PrototypeControlsView: View {
                         .foregroundStyle(MedievalTheme.gold)
                     HStack(spacing: 8) {
                         MedievalTileButton(title: "+1 h", systemImage: "clock", tint: MedievalTheme.goldSoft, fillsWidth: true) {
-                            session.engine.skipOffline(hours: 1)
-                            session.bump()
+                            session.skipHours(1)
+                        }
+                        MedievalTileButton(title: "+6 h", systemImage: "sun.max.fill", tint: MedievalTheme.goldSoft, fillsWidth: true) {
+                            session.skipHours(6)
                         }
                         MedievalTileButton(title: "+24 h", systemImage: "clock.arrow.circlepath", tint: MedievalTheme.royal, fillsWidth: true) {
-                            session.engine.skipOffline(hours: 24)
-                            session.bump()
+                            session.skipHours(24)
                         }
                     }
+                    .disabled(session.isCatchingUp || session.isSkippingTime)
                 }
                 .padding(16)
             }

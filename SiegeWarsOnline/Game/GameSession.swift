@@ -43,6 +43,8 @@ final class GameSession: ObservableObject {
     @Published var showAttack = false
     @Published var alertText: String?
     @Published var isCatchingUp = false
+    @Published var isSkippingTime = false
+    private var didBootstrap = false
 
     let engine = GameEngine()
     private var timer: Timer?
@@ -52,13 +54,39 @@ final class GameSession: ObservableObject {
 
     init() {
         load()
-        isCatchingUp = true
-        engine.applyOfflineCatchUp()
-        isCatchingUp = false
         beginCastlePreviewIfNeeded()
         refreshQueueRowsIfNeeded(force: true)
+    }
+
+    func bootstrapIfNeeded() async {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+        isCatchingUp = true
+        let engine = self.engine
+        await Task.detached(priority: .userInitiated) {
+            engine.applyOfflineCatchUp()
+        }.value
+        isCatchingUp = false
         save()
         startLoop()
+    }
+
+    func skipHours(_ hours: Double) {
+        guard !isCatchingUp, !isSkippingTime else { return }
+        isSkippingTime = true
+        isCatchingUp = true
+        timer?.invalidate()
+        timer = nil
+        let engine = self.engine
+        Task { @MainActor in
+            await Task.detached(priority: .userInitiated) {
+                engine.skipOffline(hours: hours)
+            }.value
+            self.isSkippingTime = false
+            self.isCatchingUp = false
+            self.bump()
+            self.startLoop()
+        }
     }
 
     func startLoop() {
@@ -72,6 +100,7 @@ final class GameSession: ObservableObject {
     }
 
     func tick() {
+        guard !isCatchingUp, !isSkippingTime else { return }
         let now = Date()
         let delta = now.timeIntervalSince(lastTick)
         lastTick = now

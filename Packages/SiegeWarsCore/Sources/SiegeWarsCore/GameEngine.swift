@@ -55,6 +55,7 @@ public final class GameEngine: @unchecked Sendable {
             state.tutorial.step = .completed
         }
         state.statusMessage = "Zamek postawiony. Możesz od razu przesunąć go przyciskiem Układ."
+        state.villageAgeSeconds = 0
         state.lastSavedAt = Date()
         spawnStartingScout()
         Simulation.seedWildlife(&state)
@@ -350,14 +351,15 @@ public final class GameEngine: @unchecked Sendable {
     }
 
     public func skipOffline(hours: Double) {
-        Simulation.advance(&state, delta: hours * 3600)
-        state.statusMessage = "Przesymulowano \(Int(hours)) h."
+        let safeHours = hours.isFinite ? max(0, hours) : 0
+        Simulation.advance(&state, delta: safeHours * 3600)
+        state.statusMessage = "Przesymulowano \(Int(safeHours)) h."
     }
 
     public func applyOfflineCatchUp(now: Date = Date()) {
         let elapsed = now.timeIntervalSince(state.lastSavedAt)
-        guard elapsed > 2 else { return }
-        let capped = min(elapsed, 48 * 3600)
+        guard elapsed.isFinite, elapsed > 2 else { return }
+        let capped = min(elapsed, Simulation.maxAdvanceSeconds)
         Simulation.advance(&state, delta: capped)
         state.statusMessage = "Nadrobiiono \(Int(capped / 60)) min offline."
         state.lastSavedAt = now

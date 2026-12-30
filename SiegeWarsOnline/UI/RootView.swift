@@ -4,6 +4,9 @@ import UIKit
 
 struct RootView: View {
     @EnvironmentObject var session: GameSession
+    @State private var showLoading = true
+    @State private var loadingProgress = 0.08
+    @State private var loadingStarted = Date()
 
     var body: some View {
         ZStack {
@@ -15,18 +18,53 @@ struct RootView: View {
             } else {
                 PlayScreen()
             }
-            if session.isCatchingUp {
-                Color.black.opacity(0.55).ignoresSafeArea()
-                Text("Nadrabianie offline…")
+            if session.isCatchingUp && !showLoading {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                Text(session.isSkippingTime ? "Przewijanie czasu…" : "Nadrabianie offline…")
                     .clashText()
                     .padding()
                     .medievalPanel()
             }
+            if showLoading {
+                LoadingScreenView(progress: loadingProgress)
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+        }
+        .task {
+            await runLaunchSequence()
         }
         .alert("SiegeWars", isPresented: Binding(get: { session.alertText != nil }, set: { if !$0 { session.alertText = nil } })) {
             Button("OK", role: .cancel) { session.alertText = nil }
         } message: {
             Text(session.alertText ?? "")
+        }
+    }
+
+    @MainActor
+    private func runLaunchSequence() async {
+        loadingStarted = Date()
+        loadingProgress = 0.18
+        Task { @MainActor in
+            await session.bootstrapIfNeeded()
+        }
+        let progressTask = Task { @MainActor in
+            while !Task.isCancelled && showLoading {
+                let elapsed = Date().timeIntervalSince(loadingStarted)
+                loadingProgress = min(0.92, 0.18 + elapsed / 2.0 * 0.7)
+                try? await Task.sleep(nanoseconds: 80_000_000)
+            }
+        }
+        let deadline = loadingStarted.addingTimeInterval(3.2)
+        while Date() < deadline {
+            let elapsed = Date().timeIntervalSince(loadingStarted)
+            if elapsed >= 1.6 && !session.isCatchingUp { break }
+            try? await Task.sleep(nanoseconds: 80_000_000)
+        }
+        loadingProgress = 1
+        progressTask.cancel()
+        withAnimation(.easeOut(duration: 0.45)) {
+            showLoading = false
         }
     }
 }
@@ -38,7 +76,7 @@ struct PlayScreen: View {
         ZStack(alignment: .top) {
             Map3DCanvasView()
                 .ignoresSafeArea()
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 HUDBar()
                 if session.state.phase == .mapSelect {
                     MapSelectBar()
@@ -61,17 +99,17 @@ struct PlayScreen: View {
                 }
                 BottomBar()
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
+            .padding(.bottom, 1)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            MinimapView(mode: .village)
-                .padding(.trailing, 14)
-                .padding(.bottom, 78)
+        .overlay(alignment: .topTrailing) {
+            MinimapView(mode: .village, side: 92)
+                .padding(.trailing, 8)
+                .padding(.top, 42)
         }
         .sheet(isPresented: $session.showBuildMenu) { BuildMenuView() }
         .sheet(isPresented: $session.showBuildQueue) { BuildQueueView() }
@@ -87,53 +125,78 @@ struct HUDBar: View {
 
     var body: some View {
         let state = session.state
-        HStack(alignment: .center, spacing: 10) {
-            Text("SiegeWars")
-                .font(.subheadline.bold())
-                .foregroundStyle(MedievalTheme.gold)
-                .lineLimit(1)
+        HStack(alignment: .center, spacing: 7) {
+            clockChip(state)
             chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
             chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
             chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
             chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
             chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Ludzie \(state.people.count)/\(max(state.civilianCap, state.people.count))  Wojsko \(state.soldiers.count)/\(state.militaryCap)")
                 Text("Sakiewka \(state.treasury)  Poz. \(state.progress.level)  SP \(state.progress.sp)")
             }
-            .font(.caption2)
+            .font(.system(size: 9, weight: .semibold))
             .clashText()
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            Spacer(minLength: 4)
+            .minimumScaleFactor(0.7)
+            Spacer(minLength: 2)
             if state.phase != .mapSelect {
-                MedievalTileButton(
-                    title: session.layoutEditMode ? "Gotowe" : "Układ",
-                    systemImage: session.layoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right",
-                    tint: session.layoutEditMode ? MedievalTheme.moss : MedievalTheme.royal,
-                    selected: session.layoutEditMode,
-                    compact: true
-                ) {
+                Button {
                     session.toggleLayoutEdit()
+                } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: session.layoutEditMode ? "checkmark.circle.fill" : "arrow.up.and.down.and.arrow.left.and.right")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(session.layoutEditMode ? "Gotowe" : "Układ")
+                            .font(.system(size: 8, weight: .heavy))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(session.layoutEditMode ? MedievalTheme.moss : MedievalTheme.royal)
+                    )
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu")
             }
-            RankingBadgeView(ranking: state.progress.ranking)
+            RankingEmblemView(ranking: state.progress.ranking)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .medievalPanel()
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .medievalPanel(corner: 10)
+    }
+
+    private func clockChip(_ state: GameState) -> some View {
+        let phase = DayNightCycle.phase(at: state.gameTime)
+        return HStack(spacing: 5) {
+            Image(systemName: phase == .day ? "sun.max.fill" : "moon.stars.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(phase == .day ? MedievalTheme.gold : Color(red: 0.72, green: 0.82, blue: 1.0))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(DayNightCycle.phaseLabel(gameTime: state.gameTime)) \(DayNightCycle.clockText(gameTime: state.gameTime))")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(.white)
+                Text(DayNightCycle.villageAgeText(ageSeconds: state.villageAgeSeconds))
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("\(DayNightCycle.phaseLabel(gameTime: state.gameTime)) \(DayNightCycle.clockText(gameTime: state.gameTime)), \(DayNightCycle.villageAgeText(ageSeconds: state.villageAgeSeconds))")
     }
 
     private func chip(_ title: String, _ value: Int, icon: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Image(uiImage: MedievalArtCache.shared.uiImage(icon))
                 .resizable()
                 .scaledToFit()
-                .frame(width: 18, height: 18)
+                .frame(width: 14, height: 14)
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.88))
-                Text("\(value)").font(.caption.bold()).foregroundStyle(.white)
+                Text(title).font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.88))
+                Text("\(value)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -263,7 +326,7 @@ struct BottomBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             MedievalTileButton(title: "Buduj", systemImage: "hammer.fill", tint: MedievalTheme.moss, compact: true, fillsWidth: true) {
                 session.showBuildMenu = true
             }
@@ -283,7 +346,7 @@ struct BottomBar: View {
                 session.showSettings = true
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, 1)
         .disabled(session.state.phase == .mapSelect)
     }
 }
@@ -323,40 +386,3 @@ struct TutorialOverlay: View {
     }
 }
 
-struct RankingBadgeView: View {
-    let ranking: RankingState
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: ranking.completedEmblems > 0 ? "crown.fill" : "shield.fill")
-                .font(.system(size: 14, weight: .bold))
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Ranking \(ranking.completedEmblems)")
-                    .font(.caption.bold())
-                Text(elementLabel)
-                    .font(.system(size: 9, weight: .semibold))
-                    .opacity(0.9)
-            }
-        }
-        .foregroundStyle(MedievalTheme.gold)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            Capsule()
-                .fill(Color.black.opacity(0.28))
-                .overlay(Capsule().stroke(MedievalTheme.gold.opacity(0.85), lineWidth: 1.2))
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Ranking: \(ranking.completedEmblems) znaków, \(ranking.currentElements) z 3 elementów następnego znaku")
-        .help("Pełny znak rankingowy to miecz i dwa wieńce. Zebrane elementy: \(ranking.currentElements)/3.")
-    }
-
-    private var elementLabel: String {
-        switch ranking.currentElements {
-        case 1: return "Miecz 1/3"
-        case 2: return "Wieniec 2/3"
-        case 3: return "Znak pełny"
-        default: return "Elementy 0/3"
-        }
-    }
-}
