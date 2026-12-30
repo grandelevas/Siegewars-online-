@@ -123,6 +123,86 @@ final class BuildQueuePriorityTests: XCTestCase {
         XCTAssertEqual(BuildQueue.builtCount(of: .castle, in: engine.state).built, 1)
     }
 
+    func testRepeatedQueueChangesPreserveBuildingsMaterialsAndProgress() {
+        let engine = makeEngine()
+        let kinds: [BuildingKind] = [.smallHouse, .mill, .woodcutter]
+        var occupied: Set<GridPoint> = []
+        for kind in kinds {
+            let origin = firstValidOrigin(engine: engine, kind: kind, excluding: occupied)
+            XCTAssertNil(engine.placeBuilding(kind: kind, origin: origin, rotation: 0))
+            occupied.formUnion(engine.state.buildings.flatMap(\.tiles))
+        }
+
+        let queued = engine.buildQueue()
+        XCTAssertEqual(queued.count, kinds.count)
+        for (offset, building) in queued.enumerated() {
+            guard let index = engine.state.buildingIndex(id: building.id) else {
+                XCTFail("queued building \(building.id) missing")
+                continue
+            }
+            engine.state.buildings[index].deliveredPlanks = min(2 + offset, engine.state.buildings[index].neededPlanks)
+            engine.state.buildings[index].deliveredStone = min(1 + offset, engine.state.buildings[index].neededStone)
+            engine.state.buildings[index].progress = 0.15 * Double(offset + 1)
+        }
+
+        let snapshot = constructionSnapshot(engine)
+        XCTAssertEqual(snapshot.count, engine.state.buildings.count)
+
+        for _ in 0..<8 {
+            let ids = engine.buildQueue().map(\.id)
+            XCTAssertTrue(engine.raiseBuildPriority(buildingID: ids.last!))
+            XCTAssertTrue(engine.lowerBuildPriority(buildingID: ids.first!))
+            XCTAssertTrue(engine.jumpBuildToFront(buildingID: ids[1]))
+            XCTAssertTrue(engine.setHighBuildPriority(buildingID: ids.last!))
+            XCTAssertTrue(engine.setBuildPriority(buildingID: ids.first!, priority: 3))
+            assertConstructionPreserved(engine, snapshot: snapshot)
+        }
+
+        XCTAssertEqual(Set(engine.buildQueue().map(\.id)), Set(snapshot.filter { $0.phase == .constructing || $0.phase == .upgrading }.map(\.id)))
+        XCTAssertEqual(engine.state.buildings.map(\.id).sorted(), snapshot.map(\.id).sorted())
+    }
+
+    func testQueueMutationsNeverCancelConstruction() {
+        let engine = makeEngine()
+        let house = firstValidOrigin(engine: engine, kind: .smallHouse)
+        XCTAssertNil(engine.placeBuilding(kind: .smallHouse, origin: house, rotation: 0))
+        let occupied = Set(engine.state.buildings.flatMap(\.tiles))
+        let mill = firstValidOrigin(engine: engine, kind: .mill, excluding: occupied)
+        XCTAssertNil(engine.placeBuilding(kind: .mill, origin: mill, rotation: 0))
+
+        let houseID = engine.state.buildings.first { $0.kind == .smallHouse }!.id
+        let millID = engine.state.buildings.first { $0.kind == .mill }!.id
+        if let index = engine.state.buildingIndex(id: millID) {
+            engine.state.buildings[index].deliveredPlanks = 3
+            engine.state.buildings[index].deliveredStone = 2
+            engine.state.buildings[index].progress = 0.42
+        }
+
+        let beforeCount = engine.state.buildings.count
+        let storageBefore = engine.state.castleStorage.amount(of: .planks) + engine.state.castleStorage.amount(of: .stone)
+
+        XCTAssertTrue(engine.raiseBuildPriority(buildingID: millID))
+        XCTAssertTrue(engine.lowerBuildPriority(buildingID: millID))
+        XCTAssertTrue(engine.jumpBuildToFront(buildingID: millID))
+        XCTAssertTrue(engine.setHighBuildPriority(buildingID: houseID))
+        XCTAssertTrue(engine.setBuildPriority(buildingID: millID, priority: 9))
+
+        XCTAssertEqual(engine.state.buildings.count, beforeCount)
+        XCTAssertNotNil(engine.state.building(id: houseID))
+        XCTAssertNotNil(engine.state.building(id: millID))
+        XCTAssertEqual(engine.state.building(id: millID)?.phase, .constructing)
+        XCTAssertEqual(engine.state.building(id: millID)?.deliveredPlanks, 3)
+        XCTAssertEqual(engine.state.building(id: millID)?.deliveredStone, 2)
+        XCTAssertEqual(engine.state.building(id: millID)?.progress ?? -1, 0.42, accuracy: 0.0001)
+        XCTAssertEqual(
+            engine.state.castleStorage.amount(of: .planks) + engine.state.castleStorage.amount(of: .stone),
+            storageBefore,
+            "priority changes must not refund materials the way cancelConstruction does"
+        )
+        XCTAssertTrue(engine.buildQueue().contains { $0.id == millID })
+        XCTAssertTrue(engine.buildQueue().contains { $0.id == houseID })
+    }
+
     func testOldSavesWithoutPriorityStillDecode() throws {
         let engine = makeEngine()
         let data = try engine.exportJSON()
@@ -135,5 +215,45 @@ final class BuildQueuePriorityTests: XCTestCase {
         let stripped = try JSONSerialization.data(withJSONObject: json)
         let decoded = try Persistence.decode(stripped)
         XCTAssertEqual(decoded.castle?.buildPriority, 0)
+    }
+
+    private struct ConstructionRecord: Equatable {
+        var id: Int
+        var phase: BuildingPhase
+        var deliveredPlanks: Int
+        var deliveredStone: Int
+        var progress: Double
+        var origin: GridPoint
+    }
+
+    private func constructionSnapshot(_ engine: GameEngine) -> [ConstructionRecord] {
+        engine.state.buildings
+            .map {
+                ConstructionRecord(
+                    id: $0.id,
+                    phase: $0.phase,
+                    deliveredPlanks: $0.deliveredPlanks,
+                    deliveredStone: $0.deliveredStone,
+                    progress: $0.progress,
+                    origin: $0.origin
+                )
+            }
+            .sorted { $0.id < $1.id }
+    }
+
+    private func assertConstructionPreserved(_ engine: GameEngine, snapshot: [ConstructionRecord]) {
+        XCTAssertEqual(engine.state.buildings.count, snapshot.count)
+        XCTAssertEqual(engine.state.buildings.map(\.id).sorted(), snapshot.map(\.id))
+        for record in snapshot {
+            guard let building = engine.state.building(id: record.id) else {
+                XCTFail("building \(record.id) disappeared after a queue change")
+                continue
+            }
+            XCTAssertEqual(building.phase, record.phase)
+            XCTAssertEqual(building.deliveredPlanks, record.deliveredPlanks)
+            XCTAssertEqual(building.deliveredStone, record.deliveredStone)
+            XCTAssertEqual(building.progress, record.progress, accuracy: 0.0001)
+            XCTAssertEqual(building.origin, record.origin)
+        }
     }
 }
