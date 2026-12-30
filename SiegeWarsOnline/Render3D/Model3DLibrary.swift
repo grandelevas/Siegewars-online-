@@ -31,6 +31,8 @@ final class Model3DLibrary: @unchecked Sendable {
     private var loadRevision = 0
     private var cloneSerial = 0
     private var clipsReady = false
+    private var cloneRenames: [ObjectIdentifier: [String: String]] = [:]
+    private var fallbackNodes: Set<ObjectIdentifier> = []
 
     var isReady: Bool {
         lock.lock()
@@ -138,14 +140,15 @@ final class Model3DLibrary: @unchecked Sendable {
     }
 
     func markFallbackPerson(_ node: SCNNode) {
-        if node.userData == nil {
-            node.userData = NSMutableDictionary()
-        }
-        node.userData?["fallbackPerson"] = true
+        lock.lock()
+        fallbackNodes.insert(ObjectIdentifier(node))
+        lock.unlock()
     }
 
     func isFallbackPerson(_ node: SCNNode) -> Bool {
-        (node.userData?["fallbackPerson"] as? Bool) == true
+        lock.lock()
+        defer { lock.unlock() }
+        return fallbackNodes.contains(ObjectIdentifier(node))
     }
 
     private func attach(clip: SCNAnimation, named: String, on node: SCNNode, loop: Bool, speed: CGFloat = 1) {
@@ -187,26 +190,15 @@ final class Model3DLibrary: @unchecked Sendable {
             node.childNodes.forEach(walk)
         }
         walk(root)
-        if root.userData == nil {
-            root.userData = NSMutableDictionary()
-        }
-        root.userData?["animRename"] = rename as NSDictionary
+        lock.lock()
+        cloneRenames[ObjectIdentifier(root)] = rename
+        lock.unlock()
     }
 
     private func renameMap(on node: SCNNode) -> [String: String] {
-        if let stored = node.userData?["animRename"] as? [String: String] {
-            return stored
-        }
-        if let stored = node.userData?["animRename"] as? NSDictionary {
-            var rename: [String: String] = [:]
-            for (key, value) in stored {
-                if let key = key as? String, let value = value as? String {
-                    rename[key] = value
-                }
-            }
-            return rename
-        }
-        return [:]
+        lock.lock()
+        defer { lock.unlock() }
+        return cloneRenames[ObjectIdentifier(node)] ?? [:]
     }
 
     private func retarget(clip: SCNAnimation, onto node: SCNNode) -> SCNAnimation {
@@ -228,8 +220,8 @@ final class Model3DLibrary: @unchecked Sendable {
             }
             return
         }
-        guard let keyPath = animation.keyPath else { return }
-        animation.keyPath = SkeletalAnimationBinding.retargetKeyPath(keyPath, rename: rename)
+        guard let property = animation as? CAPropertyAnimation, let keyPath = property.keyPath else { return }
+        property.keyPath = SkeletalAnimationBinding.retargetKeyPath(keyPath, rename: rename)
     }
 
     private func loadPriorityThenRest() async {
