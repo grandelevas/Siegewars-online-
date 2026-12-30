@@ -125,6 +125,8 @@ final class RendererSafetyAndPanTests: XCTestCase {
         XCTAssertTrue(runtime.contains("cameraEuler"))
         XCTAssertTrue(runtime.contains("SCNTransaction"))
         XCTAssertFalse(runtime.contains("look(at:"))
+        XCTAssertFalse(runtime.contains("hitTest("))
+        XCTAssertTrue(runtime.contains("MapPicking.pickVillage"))
         let lighting = try String(
             contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Lighting3DRig.swift"),
             encoding: .utf8

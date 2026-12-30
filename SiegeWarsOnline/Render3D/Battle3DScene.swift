@@ -88,33 +88,50 @@ final class Battle3DScene: Scene3DWorld {
         guard let battle = sessionProvider?()?.engine.battle else {
             return Heightfield3D.waterLevel
         }
-        if heightfield == nil || heightfieldSeed != battle.map.seed {
-            heightfield = Heightfield3D.Field(map: battle.map)
-            heightfieldSeed = battle.map.seed
-        }
-        return heightfield?.height(
+        return cachedField(for: battle.map).height(
             gridX: Heightfield3D.gridX(worldX: focusX),
             gridY: Heightfield3D.gridY(worldZ: focusZ)
-        ) ?? Heightfield3D.waterLevel
+        )
     }
 
-    func handleTap(at viewPoint: CGPoint, in view: SCNView) {
+    func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {
         guard let session = sessionProvider?(), let battle = session.engine.battle else { return }
-        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) else { return }
-        if let unit = battle.units.first(where: { $0.isAttacker && $0.hp > 0 && Int($0.x.rounded()) == tile.x && Int($0.y.rounded()) == tile.y }) {
+        let field = cachedField(for: battle.map)
+        guard let hit = Scene3DHit.battle(
+            at: viewPoint,
+            viewSize: viewSize,
+            pose: pose,
+            lookAtY: lookAtY,
+            battle: battle,
+            field: field
+        ) else { return }
+        if let unitID = hit.battleUnitID,
+           let unit = battle.units.first(where: { $0.id == unitID }),
+           unit.isAttacker, unit.hp > 0 {
+            session.engine.selectBattleUnits([unit.id])
+            session.bump()
+        } else if let unit = battle.units.first(where: { $0.isAttacker && $0.hp > 0 && Int($0.x.rounded()) == hit.tile.x && Int($0.y.rounded()) == hit.tile.y }) {
             session.engine.selectBattleUnits([unit.id])
             session.bump()
         } else if !battle.selectedIDs.isEmpty {
-            session.engine.commandBattle(target: tile)
+            session.engine.commandBattle(target: hit.tile)
             session.bump()
         }
     }
 
-    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool) {
+    func handleDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double, began: Bool, ended: Bool) {
         guard let session = sessionProvider?(), let battle = session.engine.battle else { return }
+        let field = cachedField(for: battle.map)
         if began {
             dragStart = viewPoint
-            if let tile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) {
+            if let tile = Scene3DHit.terrainTile(
+                at: viewPoint,
+                viewSize: viewSize,
+                pose: pose,
+                lookAtY: lookAtY,
+                map: battle.map,
+                field: field
+            ) {
                 dragStartWorld = World3D.tileCenter(map: battle.map, tile)
             }
             return
@@ -123,7 +140,14 @@ final class Battle3DScene: Scene3DWorld {
             let dx = viewPoint.x - start.x
             let dy = viewPoint.y - start.y
             if hypot(dx, dy) > 18, let startWorld = dragStartWorld,
-               let endTile = Scene3DHit.tile(at: viewPoint, in: view, map: battle.map) {
+               let endTile = Scene3DHit.terrainTile(
+                at: viewPoint,
+                viewSize: viewSize,
+                pose: pose,
+                lookAtY: lookAtY,
+                map: battle.map,
+                field: field
+               ) {
                 let endWorld = World3D.tileCenter(map: battle.map, endTile)
                 let minX = min(startWorld.x, endWorld.x)
                 let maxX = max(startWorld.x, endWorld.x)
@@ -137,11 +161,21 @@ final class Battle3DScene: Scene3DWorld {
                 session.engine.selectBattleUnits(ids)
                 session.bump()
             } else {
-                handleTap(at: viewPoint, in: view)
+                handleTap(at: viewPoint, viewSize: viewSize, pose: pose, lookAtY: lookAtY)
             }
             dragStart = nil
             dragStartWorld = nil
         }
+    }
+
+    private func cachedField(for map: GameMap) -> Heightfield3D.Field {
+        if let heightfield, heightfieldSeed == map.seed, heightfield.mapSize == map.size {
+            return heightfield
+        }
+        let field = Heightfield3D.Field(map: map)
+        heightfield = field
+        heightfieldSeed = map.seed
+        return field
     }
 
     private func rebuildIfNeeded(_ battle: BattleState) {
@@ -253,10 +287,16 @@ final class Battle3DScene: Scene3DWorld {
                     ring.firstMaterial?.emission.contents = UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 1)
                     let torus = SCNNode(geometry: ring)
                     torus.name = "selectRing"
+                    SCNTransaction.begin()
+                    SCNTransaction.disableActions = true
                     node.addChildNode(torus)
+                    SCNTransaction.commit()
                 }
-            } else {
-                node.childNode(withName: "selectRing", recursively: false)?.removeFromParentNode()
+            } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                ring.removeFromParentNode()
+                SCNTransaction.commit()
             }
             if !unit.isAttacker {
                 Material3D.prepareLoadedMaterials(on: node, wind: false, tint: UIColor(red: 0.85, green: 0.28, blue: 0.22, alpha: 1))

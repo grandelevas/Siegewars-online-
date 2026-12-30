@@ -86,7 +86,9 @@ enum Material3D {
         let material = ghost(valid: valid)
         root.enumerateHierarchy { node, _ in
             guard let geometry = node.geometry else { return }
-            geometry.materials = Array(repeating: material, count: max(geometry.materials.count, 1))
+            let copy = (geometry.copy() as? SCNGeometry) ?? geometry
+            copy.materials = Array(repeating: material, count: max(copy.materials.count, 1))
+            node.geometry = copy
         }
         root.opacity = 0.72
     }

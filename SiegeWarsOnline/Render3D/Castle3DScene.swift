@@ -144,19 +144,43 @@ final class Castle3DScene: Scene3DWorld {
         lighting.follow(focus: SCNVector3(Float(pose.focusX), 2, Float(pose.focusZ)), distance: pose.distance)
     }
 
-    func handleTap(at viewPoint: CGPoint, in view: SCNView) {
+    func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {
         guard let session = sessionProvider?() else { return }
-        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: session.state.map) else { return }
+        let field = cachedField(for: session.state.map)
         if ghostIsActive(session) {
+            guard let tile = Scene3DHit.terrainTile(
+                at: viewPoint,
+                viewSize: viewSize,
+                pose: pose,
+                lookAtY: lookAtY,
+                map: session.state.map,
+                field: field
+            ) else { return }
             session.updatePreview(tile)
             return
         }
-        session.tapTile(tile)
+        guard let hit = Scene3DHit.village(
+            at: viewPoint,
+            viewSize: viewSize,
+            pose: pose,
+            lookAtY: lookAtY,
+            state: session.state,
+            field: field
+        ) else { return }
+        session.tapTile(hit.tile)
     }
 
-    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool) {
+    func handleDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double, began: Bool, ended: Bool) {
         guard let session = sessionProvider?(), ghostIsActive(session) else { return }
-        guard let tile = Scene3DHit.tile(at: viewPoint, in: view, map: session.state.map) else { return }
+        let field = cachedField(for: session.state.map)
+        guard let tile = Scene3DHit.terrainTile(
+            at: viewPoint,
+            viewSize: viewSize,
+            pose: pose,
+            lookAtY: lookAtY,
+            map: session.state.map,
+            field: field
+        ) else { return }
         session.updatePreview(tile)
         _ = began
         _ = ended
@@ -475,8 +499,11 @@ final class Castle3DScene: Scene3DWorld {
             playClip(for: agent, on: node)
             if agent.selected {
                 attachSelection(to: node)
-            } else {
-                node.childNode(withName: "selectRing", recursively: false)?.removeFromParentNode()
+            } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
+                ring.removeFromParentNode()
+                SCNTransaction.commit()
             }
             if agent.hasDonkey {
                 let donkeyID = agent.id + 100_000
@@ -629,7 +656,10 @@ final class Castle3DScene: Scene3DWorld {
         let torus = SCNNode(geometry: ring)
         torus.name = "selectRing"
         torus.position.y = 0.05
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         node.addChildNode(torus)
+        SCNTransaction.commit()
     }
 
     private func refreshOverlay(_ session: GameSession) {
@@ -648,6 +678,8 @@ final class Castle3DScene: Scene3DWorld {
         ].joined(separator: "|")
         guard signature != overlaySignature else { return }
         overlaySignature = signature
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
 
         if let kind = session.placingKind, DepositKind.matching(building: kind) != nil {
@@ -663,11 +695,13 @@ final class Castle3DScene: Scene3DWorld {
         }
         if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
             addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
+            SCNTransaction.commit()
             return
         }
         if let origin = session.previewOrigin, let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
             addGhost(session: session, kind: kind, origin: origin, rotation: kind == .castle ? 0 : session.placingRotation, valid: session.placementPreviewIsValid)
         }
+        SCNTransaction.commit()
     }
 
     private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {

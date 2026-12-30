@@ -276,6 +276,68 @@ public enum Camera3DMath {
         return WorldPoint(x: dx / length, y: dy / length, z: dz / length)
     }
 
+    public struct Ray: Equatable, Sendable {
+        public var origin: WorldPoint
+        public var direction: WorldPoint
+
+        public init(origin: WorldPoint, direction: WorldPoint) {
+            self.origin = origin
+            self.direction = direction
+        }
+    }
+
+    /// Unprojects a UIKit tap into a world ray that matches `applyCamera`.
+    /// UIKit y grows downward; the camera uses a vertical field of view.
+    public static func screenRay(
+        viewX: Double,
+        viewY: Double,
+        viewWidth: Double,
+        viewHeight: Double,
+        pose: Pose,
+        focusY: Double
+    ) -> Ray? {
+        let width = finite(viewWidth)
+        let height = finite(viewHeight)
+        guard width > 1, height > 1 else { return nil }
+        let x = finite(viewX, fallback: width * 0.5)
+        let y = finite(viewY, fallback: height * 0.5)
+        let ndcX = (2 * x / width) - 1
+        let ndcY = 1 - (2 * y / height)
+        let origin = cameraWorldPosition(pose: pose, focusY: focusY)
+        let forward = cameraForward(pose: pose, focusY: focusY)
+        let yaw = finite(pose.yaw)
+        let right = WorldPoint(x: cos(yaw), y: 0, z: -sin(yaw))
+        let up = normalize(
+            WorldPoint(
+                x: right.y * forward.z - right.z * forward.y,
+                y: right.z * forward.x - right.x * forward.z,
+                z: right.x * forward.y - right.y * forward.x
+            )
+        )
+        guard let up else { return nil }
+        let tanHalf = tan(fieldOfViewDegrees * .pi / 360)
+        let aspect = width / height
+        guard tanHalf.isFinite, aspect.isFinite, tanHalf > 0, aspect > 0 else { return nil }
+        let direction = normalize(
+            WorldPoint(
+                x: forward.x + right.x * ndcX * tanHalf * aspect + up.x * ndcY * tanHalf,
+                y: forward.y + right.y * ndcX * tanHalf * aspect + up.y * ndcY * tanHalf,
+                z: forward.z + right.z * ndcX * tanHalf * aspect + up.z * ndcY * tanHalf
+            )
+        )
+        guard let direction else { return nil }
+        return Ray(origin: origin, direction: direction)
+    }
+
+    public static func normalize(_ point: WorldPoint) -> WorldPoint? {
+        let x = finite(point.x)
+        let y = finite(point.y)
+        let z = finite(point.z)
+        let length = sqrt(x * x + y * y + z * z)
+        guard length.isFinite, length > 1e-12 else { return nil }
+        return WorldPoint(x: x / length, y: y / length, z: z / length)
+    }
+
     /// Intersection of the camera ray with the horizontal plane `y = groundY`.
     public static func groundHit(
         position: WorldPoint,

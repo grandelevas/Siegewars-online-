@@ -9,8 +9,8 @@ protocol Scene3DWorld: AnyObject {
     var followsFocus: Bool { get }
     func attach(sessionProvider: @escaping () -> GameSession?)
     func tick(time: TimeInterval, viewSize: CGSize)
-    func handleTap(at viewPoint: CGPoint, in view: SCNView)
-    func handleDrag(at viewPoint: CGPoint, in view: SCNView, began: Bool, ended: Bool)
+    func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double)
+    func handleDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double, began: Bool, ended: Bool)
     func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool)
     func preferredFocus() -> (x: Double, z: Double)
     func takePendingFocus() -> (x: Double, z: Double)?
@@ -241,12 +241,33 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
             case .began:
                 dragMoved = false
                 lastDrag = point
-                world.handleDrag(at: point, in: view, began: true, ended: false)
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: true,
+                    ended: false
+                )
             case .changed:
                 dragMoved = true
-                world.handleDrag(at: point, in: view, began: false, ended: false)
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: false,
+                    ended: false
+                )
             case .ended, .cancelled, .failed:
-                world.handleDrag(at: point, in: view, began: false, ended: true)
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: false,
+                    ended: true
+                )
                 lastDrag = nil
             default:
                 break
@@ -299,7 +320,24 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended, !gesturing else { return }
-        world.handleTap(at: gesture.location(in: view), in: view)
+        let point = gesture.location(in: view)
+        let size = view.bounds.size
+        let tapPose = pose
+        let lookAtY = currentLookAtY()
+        // Defer selection so SwiftUI inspector updates cannot re-enter SceneKit
+        // while the tap gesture is still unwinding.
+        DispatchQueue.main.async { [weak self] in
+            self?.world.handleTap(at: point, viewSize: size, pose: tapPose, lookAtY: lookAtY)
+        }
+    }
+
+    private func currentLookAtY() -> Double {
+        if let smoothedLookY, smoothedLookY.isFinite {
+            return smoothedLookY
+        }
+        return Camera3DMath.safeLookAtY(
+            world.cameraLookAtY(focusX: pose.focusX, focusZ: pose.focusZ)
+        )
     }
 
     private func beginGesture() {
@@ -339,36 +377,63 @@ private final class RenderStepGate: @unchecked Sendable {
 }
 
 enum Scene3DHit {
-    static func tile(at viewPoint: CGPoint, in view: SCNView, map: GameMap) -> GridPoint? {
-        let hits = view.hitTest(viewPoint, options: [
-            .searchMode: SCNHitTestSearchMode.closest,
-            .ignoreHiddenNodes: true,
-            .boundingBoxOnly: false
-        ])
-        let terrainHit = hits.first { hit in
-            var node: SCNNode? = hit.node
-            while let current = node {
-                if current.name?.hasPrefix("terrain") == true || current.name == "terrain3D" || current.name == "water3D" {
-                    return true
-                }
-                node = current.parent
-            }
-            return hit.node.geometry != nil
-        } ?? hits.first
-        guard let hit = terrainHit else { return nil }
-        return Heightfield3D.tile(
-            containingWorldX: Double(hit.worldCoordinates.x),
-            z: Double(hit.worldCoordinates.z),
-            mapSize: map.size
+    static func terrainTile(
+        at viewPoint: CGPoint,
+        viewSize: CGSize,
+        pose: Camera3DMath.Pose,
+        lookAtY: Double,
+        map: GameMap,
+        field: Heightfield3D.Field
+    ) -> GridPoint? {
+        MapPicking.pickTerrain(
+            viewX: Double(viewPoint.x),
+            viewY: Double(viewPoint.y),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            pose: pose,
+            focusY: lookAtY,
+            map: map,
+            field: field
+        )?.tile
+    }
+
+    static func village(
+        at viewPoint: CGPoint,
+        viewSize: CGSize,
+        pose: Camera3DMath.Pose,
+        lookAtY: Double,
+        state: GameState,
+        field: Heightfield3D.Field
+    ) -> MapPicking.Hit? {
+        MapPicking.pickVillage(
+            viewX: Double(viewPoint.x),
+            viewY: Double(viewPoint.y),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            pose: pose,
+            focusY: lookAtY,
+            state: state,
+            field: field
         )
     }
 
-    static func namedAncestor(_ node: SCNNode, prefix: String) -> SCNNode? {
-        var current: SCNNode? = node
-        while let item = current {
-            if item.name?.hasPrefix(prefix) == true { return item }
-            current = item.parent
-        }
-        return nil
+    static func battle(
+        at viewPoint: CGPoint,
+        viewSize: CGSize,
+        pose: Camera3DMath.Pose,
+        lookAtY: Double,
+        battle: BattleState,
+        field: Heightfield3D.Field
+    ) -> MapPicking.Hit? {
+        MapPicking.pickBattle(
+            viewX: Double(viewPoint.x),
+            viewY: Double(viewPoint.y),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            pose: pose,
+            focusY: lookAtY,
+            battle: battle,
+            field: field
+        )
     }
 }
