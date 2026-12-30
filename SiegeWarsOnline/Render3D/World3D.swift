@@ -29,6 +29,54 @@ enum World3D {
         Float(atan2(dx, dy))
     }
 
+    static func modelMinY(_ node: SCNNode) -> Float {
+        var lowest = Float.greatestFiniteMagnitude
+        var found = false
+        node.enumerateHierarchy { child, _ in
+            guard child.geometry != nil else { return }
+            let box = child.boundingBox
+            let corners = [
+                SCNVector3(box.min.x, box.min.y, box.min.z),
+                SCNVector3(box.min.x, box.min.y, box.max.z),
+                SCNVector3(box.max.x, box.min.y, box.min.z),
+                SCNVector3(box.max.x, box.min.y, box.max.z)
+            ]
+            for corner in corners {
+                let world = child.convertPosition(corner, to: node)
+                lowest = min(lowest, world.y)
+                found = true
+            }
+        }
+        if found, lowest.isFinite { return lowest }
+        let box = node.boundingBox
+        return box.min.y.isFinite ? box.min.y : 0
+    }
+
+    static func groundedPosition(
+        map: GameMap,
+        gridX: Double,
+        gridY: Double,
+        node: SCNNode,
+        field: Heightfield3D.Field? = nil
+    ) -> SCNVector3 {
+        let height: Double
+        if let field {
+            height = field.height(gridX: gridX, gridY: gridY)
+        } else {
+            height = Heightfield3D.height(map: map, gridX: gridX, gridY: gridY)
+        }
+        let y = CharacterGrounding.groundedY(
+            terrainHeight: height,
+            modelMinY: Double(modelMinY(node)),
+            scale: 1
+        )
+        return SCNVector3(
+            Float(Heightfield3D.worldX(gridX: gridX)),
+            Float(y),
+            Float(Heightfield3D.worldZ(gridY: gridY))
+        )
+    }
+
     static func loadMedievalTexture(_ name: String) -> UIImage? {
         if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "MedievalArt") {
             return UIImage(contentsOfFile: url.path)

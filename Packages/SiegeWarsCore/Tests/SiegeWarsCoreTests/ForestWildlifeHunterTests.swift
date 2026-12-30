@@ -142,7 +142,7 @@ final class ForestWildlifeHunterTests: XCTestCase {
         var sawHunt = false
         var sawReturn = false
         var sawProcess = false
-        for _ in 0..<240 {
+        for _ in 0..<720 {
             engine.tick(realDelta: 1)
             if let outing = engine.state.hunterOutings.first {
                 if outing.phase == .leavingLodge || outing.phase == .stalking { sawLeave = true }

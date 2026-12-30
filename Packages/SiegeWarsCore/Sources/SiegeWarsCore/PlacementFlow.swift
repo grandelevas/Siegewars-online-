@@ -92,6 +92,23 @@ public enum PlacementFlow {
         return next
     }
 
+    public static func grabOffset(origin: GridPoint, finger: GridPoint) -> GridPoint {
+        GridPoint(origin.x - finger.x, origin.y - finger.y)
+    }
+
+    public static func origin(finger: GridPoint, grabOffset: GridPoint) -> GridPoint {
+        GridPoint(finger.x + grabOffset.x, finger.y + grabOffset.y)
+    }
+
+    public static func footprintContains(
+        kind: BuildingKind,
+        origin: GridPoint,
+        rotation: Int,
+        tile: GridPoint
+    ) -> Bool {
+        Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation).contains(tile)
+    }
+
     public static func rotate(_ draft: PlacementDraft) -> PlacementDraft {
         var next = draft
         next.rotation = Relocation.normalizedRotation(draft.rotation + 1)

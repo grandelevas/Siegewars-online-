@@ -22,15 +22,33 @@ final class Castle3DScene: Scene3DWorld {
     private var modelsReady = false
     private var unitNodes: [Int: SCNNode] = [:]
     private var unitClips: [Int: String] = [:]
+    private var unitMotion: [Int: (x: Double, y: Double, time: TimeInterval)] = [:]
     private var pendingFocus: (x: Double, z: Double)?
     private var centeredOnCastle = false
     private var heightfield: Heightfield3D.Field?
     private var heightfieldSeed: UInt64?
     private var cullTile = GridPoint(50, 50)
 
-    var locksOneFingerPan: Bool {
+    var locksOneFingerPan: Bool { false }
+
+    func capturesBuildingDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) -> Bool {
         guard let session = sessionProvider?() else { return false }
-        return ghostIsActive(session)
+        let field = cachedField(for: session.state.map)
+        if ghostIsActive(session), hitsGhost(session: session, at: viewPoint, viewSize: viewSize, pose: pose, lookAtY: lookAtY, field: field) {
+            return true
+        }
+        if session.layoutEditMode {
+            guard let hit = Scene3DHit.village(
+                at: viewPoint,
+                viewSize: viewSize,
+                pose: pose,
+                lookAtY: lookAtY,
+                state: session.state,
+                field: field
+            ) else { return false }
+            return hit.buildingID != nil
+        }
+        return false
     }
 
     init() {
@@ -147,16 +165,19 @@ final class Castle3DScene: Scene3DWorld {
     func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {
         guard let session = sessionProvider?() else { return }
         let field = cachedField(for: session.state.map)
-        if ghostIsActive(session) {
-            guard let tile = Scene3DHit.terrainTile(
+        if session.layoutEditMode {
+            guard let hit = Scene3DHit.village(
                 at: viewPoint,
                 viewSize: viewSize,
                 pose: pose,
                 lookAtY: lookAtY,
-                map: session.state.map,
+                state: session.state,
                 field: field
             ) else { return }
-            session.updatePreview(tile)
+            session.tapTile(hit.tile)
+            return
+        }
+        if ghostIsActive(session) {
             return
         }
         guard let hit = Scene3DHit.village(
@@ -171,7 +192,7 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     func handleDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double, began: Bool, ended: Bool) {
-        guard let session = sessionProvider?(), ghostIsActive(session) else { return }
+        guard let session = sessionProvider?() else { return }
         let field = cachedField(for: session.state.map)
         guard let tile = Scene3DHit.terrainTile(
             at: viewPoint,
@@ -181,9 +202,73 @@ final class Castle3DScene: Scene3DWorld {
             map: session.state.map,
             field: field
         ) else { return }
-        session.updatePreview(tile)
-        _ = began
-        _ = ended
+        if began {
+            var hitID: Int?
+            if session.layoutEditMode {
+                hitID = Scene3DHit.village(
+                    at: viewPoint,
+                    viewSize: viewSize,
+                    pose: pose,
+                    lookAtY: lookAtY,
+                    state: session.state,
+                    field: field
+                )?.buildingID
+            }
+            session.beginBuildingDrag(fingerTile: tile, hitBuildingID: hitID)
+        } else if ended {
+            session.dragBuilding(to: tile)
+            session.endBuildingDrag()
+        } else {
+            session.dragBuilding(to: tile)
+        }
+    }
+
+    private func hitsGhost(
+        session: GameSession,
+        at viewPoint: CGPoint,
+        viewSize: CGSize,
+        pose: Camera3DMath.Pose,
+        lookAtY: Double,
+        field: Heightfield3D.Field
+    ) -> Bool {
+        guard let origin = session.previewOrigin else { return false }
+        let kind: BuildingKind
+        let rotation: Int
+        if session.layoutEditMode, let building = session.relocatingBuilding {
+            kind = building.kind
+            rotation = session.relocatingRotation
+        } else if let placing = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
+            kind = placing
+            rotation = placing == .castle ? 0 : session.placingRotation
+        } else {
+            return false
+        }
+        let size = Catalog.definition(for: kind).footprint.rotated(rotation)
+        if MapPicking.hitsBuildingVolume(
+            viewX: Double(viewPoint.x),
+            viewY: Double(viewPoint.y),
+            viewWidth: Double(viewSize.width),
+            viewHeight: Double(viewSize.height),
+            pose: pose,
+            focusY: lookAtY,
+            origin: origin,
+            size: size,
+            kind: kind,
+            field: field
+        ) {
+            return true
+        }
+        if let tile = Scene3DHit.terrainTile(
+            at: viewPoint,
+            viewSize: viewSize,
+            pose: pose,
+            lookAtY: lookAtY,
+            map: session.state.map,
+            field: field
+        ) {
+            return session.ghostContains(tile: tile)
+        }
+        return false
     }
 
     func syncCamera(_ pose: Camera3DMath.Pose, gesturing: Bool) {
@@ -491,12 +576,21 @@ final class Castle3DScene: Scene3DWorld {
             }
             let node = unitNodes[agent.id] ?? makeUnitNode(agent: agent, session: session)
             unitNodes[agent.id] = node
-            node.position = World3D.position(map: session.state.map, gridX: agent.x + 0.5, gridY: agent.y + 0.5)
+            let gridX = agent.x + 0.5
+            let gridY = agent.y + 0.5
+            node.position = World3D.groundedPosition(
+                map: session.state.map,
+                gridX: gridX,
+                gridY: gridY,
+                node: node,
+                field: cachedField(for: session.state.map)
+            )
             if agent.moving {
                 node.eulerAngles.y = World3D.yawFacing(dx: cos(agent.facing), dy: sin(agent.facing))
             }
             node.opacity = agent.hidden ? 0.38 : 1
-            playClip(for: agent, on: node)
+            let tilesPerSecond = measuredSpeed(id: agent.id, x: agent.x, y: agent.y, time: time, moving: agent.moving)
+            playClip(for: agent, on: node, tilesPerSecond: tilesPerSecond)
             if agent.selected {
                 attachSelection(to: node)
             } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
@@ -510,8 +604,19 @@ final class Castle3DScene: Scene3DWorld {
                 seen.insert(donkeyID)
                 let donkey = unitNodes[donkeyID] ?? makeAnimalNode(key: "animals/donkey", id: donkeyID)
                 unitNodes[donkeyID] = donkey
-                donkey.position = World3D.position(map: session.state.map, gridX: agent.x + 0.28, gridY: agent.y + 0.42)
-                library.playEmbeddedClip(agent.moving ? "Walk" : "Idle", asset: "animals/donkey", on: donkey)
+                donkey.position = World3D.groundedPosition(
+                    map: session.state.map,
+                    gridX: agent.x + 0.28,
+                    gridY: agent.y + 0.42,
+                    node: donkey,
+                    field: cachedField(for: session.state.map)
+                )
+                library.playEmbeddedClip(
+                    agent.moving ? "Walk" : "Idle",
+                    asset: "animals/donkey",
+                    on: donkey,
+                    speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: Catalog.carrierSpeedDonkey))
+                )
             }
         }
 
@@ -523,7 +628,13 @@ final class Castle3DScene: Scene3DWorld {
                 let node = unitNodes[sid] ?? makeSoldierNode(kind: soldier.kind, id: sid)
                 unitNodes[sid] = node
                 if let defenseID = soldier.assignedDefenseBuildingID, let defense = session.state.building(id: defenseID) {
-                    node.position = World3D.tileCenter(map: session.state.map, defense.origin, lift: 0.05)
+                    node.position = World3D.groundedPosition(
+                        map: session.state.map,
+                        gridX: Double(defense.origin.x) + 0.5,
+                        gridY: Double(defense.origin.y) + 0.5,
+                        node: node,
+                        field: cachedField(for: session.state.map)
+                    )
                     agent.x = Double(defense.origin.x)
                     agent.y = Double(defense.origin.y)
                 } else {
@@ -531,7 +642,13 @@ final class Castle3DScene: Scene3DWorld {
                     let row = index / 6
                     let gx = Double(castle.origin.x + 1 + col) + 0.5
                     let gy = Double(castle.origin.y - 1 - row) + 0.5
-                    node.position = World3D.position(map: session.state.map, gridX: gx, gridY: gy)
+                    node.position = World3D.groundedPosition(
+                        map: session.state.map,
+                        gridX: gx,
+                        gridY: gy,
+                        node: node,
+                        field: cachedField(for: session.state.map)
+                    )
                 }
                 library.playCharacterClip(idleClip(for: soldier.kind), on: node, female: false)
             }
@@ -541,8 +658,21 @@ final class Castle3DScene: Scene3DWorld {
             node.removeFromParentNode()
             unitNodes.removeValue(forKey: id)
             unitClips.removeValue(forKey: id)
+            unitMotion.removeValue(forKey: id)
         }
-        _ = time
+    }
+
+    private func measuredSpeed(id: Int, x: Double, y: Double, time: TimeInterval, moving: Bool) -> Double {
+        defer { unitMotion[id] = (x, y, time) }
+        guard moving, let previous = unitMotion[id] else {
+            return moving ? Catalog.carrierSpeedFoot : 0
+        }
+        let dt = max(1.0 / 120.0, time - previous.time)
+        let tiles = hypot(x - previous.x, y - previous.y) / dt
+        if tiles.isFinite, tiles > 0.02 {
+            return tiles
+        }
+        return moving ? Catalog.carrierSpeedFoot : 0
     }
 
     private func makeUnitNode(agent: VisualAgent, session: GameSession) -> SCNNode {
@@ -551,6 +681,8 @@ final class Castle3DScene: Scene3DWorld {
         node.name = "unit-\(agent.id)"
         node.castsShadow = true
         unitRoot.addChildNode(node)
+        let female = key.contains("female")
+        library.playCharacterClip("Idle", on: node, female: female)
         return node
     }
 
@@ -596,7 +728,7 @@ final class Castle3DScene: Scene3DWorld {
         }
     }
 
-    private func playClip(for agent: VisualAgent, on node: SCNNode) {
+    private func playClip(for agent: VisualAgent, on node: SCNNode, tilesPerSecond: Double) {
         let clip: String
         switch agent.kind {
         case .deer, .rabbit, .donkey:
@@ -625,12 +757,12 @@ final class Castle3DScene: Scene3DWorld {
         case .walk: clip = agent.cargo != nil ? "Carry" : "Walk"
         case .idle, .graze, .hop: clip = agent.cargo != nil ? "Carry" : "Idle"
         }
-        if unitClips[agent.id] != clip {
-            guard let session = sessionProvider?() else { return }
-            let female = characterKey(for: agent, session: session).contains("female")
-            library.playCharacterClip(clip, on: node, female: female)
-            unitClips[agent.id] = clip
-        }
+        guard let session = sessionProvider?() else { return }
+        let female = characterKey(for: agent, session: session).contains("female")
+        let walking = clip == "Walk" || clip == "Carry" || clip == "CrouchWalk"
+        let speed = walking ? CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: max(tilesPerSecond, 0.2))) : 1
+        library.playCharacterClip(clip, on: node, female: female, speed: speed)
+        unitClips[agent.id] = clip
     }
 
     private func idleClip(for kind: UnitKind) -> String {

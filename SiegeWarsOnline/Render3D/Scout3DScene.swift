@@ -101,6 +101,16 @@ final class Scout3DScene: Scene3DWorld {
         ) ?? Heightfield3D.waterLevel
     }
 
+    private func cachedField(for map: GameMap) -> Heightfield3D.Field {
+        if let heightfield, heightfieldSeed == map.seed, heightfield.mapSize == map.size {
+            return heightfield
+        }
+        let field = Heightfield3D.Field(map: map)
+        heightfield = field
+        heightfieldSeed = map.seed
+        return field
+    }
+
     func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) {
         _ = viewPoint
         _ = viewSize
@@ -206,10 +216,22 @@ final class Scout3DScene: Scene3DWorld {
         seen.insert(scoutID)
         let scoutNode = unitNodes[scoutID] ?? makeScoutNode()
         unitNodes[scoutID] = scoutNode
-        scoutNode.position = World3D.position(map: map, gridX: scout.x + 0.5, gridY: scout.y + 0.5)
+        scoutNode.position = World3D.groundedPosition(
+            map: map,
+            gridX: scout.x + 0.5,
+            gridY: scout.y + 0.5,
+            node: scoutNode,
+            field: cachedField(for: map)
+        )
         scoutNode.eulerAngles.y = World3D.yawFacing(dx: cos(scout.facing), dy: sin(scout.facing))
         scoutNode.opacity = scout.hiddenInForest || scout.stealth ? 0.55 : 1
-        library.playCharacterClip(scout.stealth ? "CrouchWalk" : "Walk", on: scoutNode, female: false)
+        let scoutSpeed = scout.stealth ? Catalog.scoutStealthSpeed : Catalog.scoutWalkSpeed
+        library.playCharacterClip(
+            scout.stealth ? "CrouchWalk" : "Walk",
+            on: scoutNode,
+            female: false,
+            speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: scoutSpeed))
+        )
 
         for patrol in ScoutEngine.patrols(state: scout) {
             let visible = scout.fog.isVisible(x: patrol.x, y: patrol.y)
@@ -218,9 +240,20 @@ final class Scout3DScene: Scene3DWorld {
             seen.insert(pid)
             let node = unitNodes[pid] ?? makePatrolNode(kind: patrol.kind, id: pid)
             unitNodes[pid] = node
-            node.position = World3D.position(map: map, gridX: patrol.x + 0.5, gridY: patrol.y + 0.5)
+            node.position = World3D.groundedPosition(
+                map: map,
+                gridX: patrol.x + 0.5,
+                gridY: patrol.y + 0.5,
+                node: node,
+                field: cachedField(for: map)
+            )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(patrol.facing), dy: sin(patrol.facing))
-            library.playCharacterClip("Walk", on: node, female: false)
+            library.playCharacterClip(
+                "Walk",
+                on: node,
+                female: false,
+                speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: Catalog.soldierWalkSpeed))
+            )
         }
 
         for (id, node) in unitNodes where !seen.contains(id) {

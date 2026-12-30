@@ -168,6 +168,30 @@ public enum MapPicking {
         return nil
     }
 
+    public static func hitsBuildingVolume(
+        viewX: Double,
+        viewY: Double,
+        viewWidth: Double,
+        viewHeight: Double,
+        pose: Camera3DMath.Pose,
+        focusY: Double,
+        origin: GridPoint,
+        size: GridSize,
+        kind: BuildingKind,
+        field: Heightfield3D.Field
+    ) -> Bool {
+        guard let ray = Camera3DMath.screenRay(
+            viewX: viewX,
+            viewY: viewY,
+            viewWidth: viewWidth,
+            viewHeight: viewHeight,
+            pose: pose,
+            focusY: focusY
+        ) else { return false }
+        let volume = buildingVolume(origin: origin, size: size, kind: kind, field: field)
+        return rayAABB(origin: ray.origin, direction: ray.direction, volume: volume) != nil
+    }
+
     public static func pickTerrain(
         viewX: Double,
         viewY: Double,

@@ -262,7 +262,13 @@ final class Battle3DScene: Scene3DWorld {
             seen.insert(unit.id)
             let node = unitNodes[unit.id] ?? makeUnit(unit)
             unitNodes[unit.id] = node
-            node.position = World3D.position(map: battle.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5)
+            node.position = World3D.groundedPosition(
+                map: battle.map,
+                gridX: unit.x + 0.5,
+                gridY: unit.y + 0.5,
+                node: node,
+                field: cachedField(for: battle.map)
+            )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(unit.facing), dy: sin(unit.facing))
             let moving = unit.destX != nil || unit.destY != nil
             let clip: String
@@ -273,14 +279,14 @@ final class Battle3DScene: Scene3DWorld {
                 case .archer: clip = "BowShoot"
                 }
             } else if moving {
-                clip = "Run"
+                clip = "Walk"
             } else {
                 clip = unit.kind == .swordsman ? "ShieldIdle" : "CombatIdle"
             }
-            if unitClips[unit.id] != clip {
-                library.playCharacterClip(clip, on: node, female: false)
-                unitClips[unit.id] = clip
-            }
+            let tiles = unit.kind == .archer ? Catalog.battleArcherSpeed : Catalog.battleMeleeSpeed
+            let speed = clip == "Walk" ? CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: tiles)) : 1
+            library.playCharacterClip(clip, on: node, female: false, speed: speed)
+            unitClips[unit.id] = clip
             if unit.selected {
                 if node.childNode(withName: "selectRing", recursively: false) == nil {
                     let ring = SCNTorus(ringRadius: 0.55, pipeRadius: 0.045)
@@ -313,6 +319,7 @@ final class Battle3DScene: Scene3DWorld {
         let node = library.instantiateSkinned("characters/\(unit.kind.rawValue)") ?? SCNNode(geometry: SCNCapsule(capRadius: 0.22, height: 1.5))
         node.name = "battle-unit-\(unit.id)"
         unitRoot.addChildNode(node)
+        library.playCharacterClip(unit.kind == .swordsman ? "ShieldIdle" : "CombatIdle", on: node, female: false)
         return node
     }
 }

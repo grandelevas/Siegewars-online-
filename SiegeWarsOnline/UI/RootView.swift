@@ -69,6 +69,7 @@ struct PlayScreen: View {
             }
         }
         .sheet(isPresented: $session.showBuildMenu) { BuildMenuView() }
+        .sheet(isPresented: $session.showBuildQueue) { BuildQueueView() }
         .sheet(isPresented: $session.showWarehouse) { WarehouseView() }
         .sheet(isPresented: $session.showBarracks) { BarracksView() }
         .sheet(isPresented: $session.showSettings) { SettingsView() }
@@ -101,7 +102,7 @@ struct HUDBar: View {
             .minimumScaleFactor(0.75)
             Spacer(minLength: 4)
             if state.phase != .mapSelect {
-                Button(session.layoutEditMode ? "Gotowe" : "Układ") {
+                Button(session.layoutEditMode ? "Gotowe" : "Edycja układu") {
                     session.toggleLayoutEdit()
                 }
                 .font(.caption.bold())
@@ -112,7 +113,7 @@ struct HUDBar: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(session.layoutEditMode ? MedievalTheme.gold : MedievalTheme.woodDark.opacity(0.55))
                 )
-                .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edytuj układ wioski")
+                .accessibilityLabel(session.layoutEditMode ? "Zakończ edycję układu" : "Edycja układu")
             }
             RankingEmblemView(ranking: state.progress.ranking)
         }
@@ -145,7 +146,7 @@ struct MapSelectBar: View {
                 .font(.caption.bold())
                 .foregroundStyle(MedievalTheme.gold)
             Spacer()
-            Text("Przesuń zamek, obróć i zatwierdź miejsce 6×6")
+            Text("Złap zamek palcem, przesuń, obróć i zatwierdź miejsce 6×6")
                 .font(.caption)
                 .clashText()
         }
@@ -164,7 +165,7 @@ struct PlacementBar: View {
                     .font(.caption.bold())
                     .clashText()
                 Spacer()
-                Text(session.placementPreviewIsValid ? "Miejsce wolne" : "Niedozwolone miejsce")
+                Text(session.placementPreviewIsValid ? "Miejsce wolne — złap cień i przesuń" : "Niedozwolone miejsce")
                     .font(.caption2.bold())
                     .foregroundStyle(session.placementPreviewIsValid ? MedievalTheme.moss : MedievalTheme.crimson)
             }
@@ -236,17 +237,6 @@ struct LayoutEditBar: View {
             Text(hint)
                 .font(.caption.bold())
                 .clashText()
-            HStack(spacing: 10) {
-                if session.relocatingBuildingID != nil {
-                    Button("Obróć 90°") { session.rotatePlacement() }
-                    Button("Postaw") { session.confirmRelocation() }
-                    Button("Anuluj") { session.cancelRelocation() }
-                }
-                Spacer()
-                Button("Zakończ edycję") { session.toggleLayoutEdit() }
-            }
-            .font(.caption.bold())
-            .foregroundStyle(MedievalTheme.gold)
         }
         .padding(10)
         .medievalPanel(corner: 10)
@@ -254,9 +244,9 @@ struct LayoutEditBar: View {
 
     private var hint: String {
         if let building = session.relocatingBuilding {
-            return "Przesuń: \(building.kind.polishName). Przeciągnij podgląd, obróć i zatwierdź."
+            return "Przesuń: \(building.kind.polishName). Złap zielony cień palcem, obróć i zatwierdź."
         }
-        return "Wybierz zamek, budynek albo mur. Podgląd pojawi się od razu."
+        return "Złap zamek, budynek albo mur palcem i przesuń. Pusty teren przesuwa kamerę."
     }
 }
 
@@ -266,7 +256,7 @@ struct BottomBar: View {
     var body: some View {
         HStack(spacing: 6) {
             barButton("Buduj", tint: MedievalTheme.moss) { session.showBuildMenu = true }
-            barButton(session.layoutEditMode ? "Gotowe" : "Układ", tint: MedievalTheme.goldSoft) { session.toggleLayoutEdit() }
+            barButton("Kolejka", tint: MedievalTheme.goldSoft) { session.showBuildQueue = true }
             barButton("Zamek", tint: MedievalTheme.goldSoft) { session.showWarehouse = true }
             barButton("Wojsko", tint: MedievalTheme.royal) { session.showBarracks = true }
             barButton("Atakuj", tint: MedievalTheme.crimson) { session.showAttack = true }
@@ -299,12 +289,6 @@ struct TutorialOverlay: View {
                     if session.placingKind != nil || session.relocatingBuildingID != nil {
                         Button("Obróć 90°") { session.rotatePlacement() }
                             .foregroundStyle(MedievalTheme.gold)
-                    }
-                    if session.state.phase != .mapSelect {
-                        Button(session.layoutEditMode ? "Zakończ edycję" : "Układ") {
-                            session.toggleLayoutEdit()
-                        }
-                        .foregroundStyle(MedievalTheme.gold)
                     }
                     Spacer()
                     Button("Pomiń samouczek") {

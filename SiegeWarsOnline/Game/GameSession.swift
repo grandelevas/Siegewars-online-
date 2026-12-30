@@ -12,6 +12,8 @@ final class GameSession: ObservableObject {
     @Published var layoutEditMode = false
     @Published var relocatingBuildingID: Int?
     @Published var relocatingRotation: Int = 0
+    @Published var draggingBuilding = false
+    var dragGrabOffset = GridPoint(0, 0)
     @Published var selectedFieldUnitID: Int?
     @Published var selectedHunterID: Int?
     @Published var waypoint: GridPoint?
@@ -23,6 +25,7 @@ final class GameSession: ObservableObject {
     var scoutCameraYaw: Double = Camera3DMath.defaultYaw
     @Published var placementHint: String?
     @Published var showBuildMenu = false
+    @Published var showBuildQueue = false
     @Published var showWarehouse = false
     @Published var showBarracks = false
     @Published var showSettings = false
@@ -87,7 +90,9 @@ final class GameSession: ObservableObject {
 
     func tapTile(_ point: GridPoint) {
         if state.phase == .mapSelect {
-            previewOrigin = point
+            if previewOrigin == nil {
+                previewOrigin = point
+            }
             placingKind = .castle
             revision += 1
             return
@@ -109,7 +114,6 @@ final class GameSession: ObservableObject {
         }
 
         if placingKind != nil {
-            previewOrigin = point
             revision += 1
             return
         }
@@ -280,6 +284,7 @@ final class GameSession: ObservableObject {
         placingKind = nil
         previewOrigin = nil
         placementHint = nil
+        draggingBuilding = false
         revision += 1
     }
 
@@ -310,6 +315,7 @@ final class GameSession: ObservableObject {
         previewOrigin = nil
         selectedBuildingID = nil
         relocatingBuildingID = nil
+        draggingBuilding = false
         layoutEditMode = true
         bump()
     }
@@ -320,6 +326,7 @@ final class GameSession: ObservableObject {
         relocatingRotation = 0
         previewOrigin = nil
         selectedBuildingID = nil
+        draggingBuilding = false
     }
 
     func cancelRelocation() {
@@ -327,6 +334,7 @@ final class GameSession: ObservableObject {
         relocatingRotation = 0
         previewOrigin = nil
         selectedBuildingID = nil
+        draggingBuilding = false
         revision += 1
     }
 
@@ -356,6 +364,7 @@ final class GameSession: ObservableObject {
         relocatingRotation = 0
         previewOrigin = nil
         selectedBuildingID = nil
+        draggingBuilding = false
         bump()
     }
 
@@ -379,7 +388,6 @@ final class GameSession: ObservableObject {
         }
 
         if relocatingBuildingID != nil {
-            previewOrigin = point
             revision += 1
             return
         }
@@ -393,6 +401,51 @@ final class GameSession: ObservableObject {
             selectedBuildingID = nil
         }
         bump()
+    }
+
+    func beginBuildingDrag(fingerTile: GridPoint, hitBuildingID: Int?) {
+        if layoutEditMode, relocatingBuildingID == nil, let hitBuildingID {
+            beginRelocate(hitBuildingID)
+        }
+        guard let origin = previewOrigin, ghostIsMovable else { return }
+        draggingBuilding = true
+        dragGrabOffset = PlacementFlow.grabOffset(origin: origin, finger: fingerTile)
+        revision += 1
+    }
+
+    func dragBuilding(to fingerTile: GridPoint) {
+        guard draggingBuilding, ghostIsMovable else { return }
+        previewOrigin = PlacementFlow.origin(finger: fingerTile, grabOffset: dragGrabOffset)
+        revision += 1
+    }
+
+    func endBuildingDrag() {
+        draggingBuilding = false
+        revision += 1
+    }
+
+    var ghostIsMovable: Bool {
+        placingKind != nil || state.phase == .mapSelect || relocatingBuildingID != nil
+    }
+
+    func ghostContains(tile: GridPoint) -> Bool {
+        guard let origin = previewOrigin else { return false }
+        if layoutEditMode, let building = relocatingBuilding {
+            return PlacementFlow.footprintContains(
+                kind: building.kind,
+                origin: origin,
+                rotation: relocatingRotation,
+                tile: tile
+            )
+        }
+        let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
+        guard let kind else { return false }
+        return PlacementFlow.footprintContains(
+            kind: kind,
+            origin: origin,
+            rotation: kind == .castle ? 0 : placingRotation,
+            tile: tile
+        )
     }
 
     func save() {

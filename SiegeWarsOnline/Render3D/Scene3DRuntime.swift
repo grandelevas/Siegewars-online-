@@ -7,6 +7,7 @@ protocol Scene3DWorld: AnyObject {
     var scnScene: SCNScene { get }
     var locksOneFingerPan: Bool { get }
     var followsFocus: Bool { get }
+    func capturesBuildingDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) -> Bool
     func attach(sessionProvider: @escaping () -> GameSession?)
     func tick(time: TimeInterval, viewSize: CGSize)
     func handleTap(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double)
@@ -19,6 +20,13 @@ protocol Scene3DWorld: AnyObject {
 
 extension Scene3DWorld {
     var followsFocus: Bool { false }
+    func capturesBuildingDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) -> Bool {
+        _ = viewPoint
+        _ = viewSize
+        _ = pose
+        _ = lookAtY
+        return false
+    }
 }
 
 @MainActor
@@ -32,6 +40,7 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     private var gestureCount = 0
     private var dragMoved = false
     private var lastDrag: CGPoint?
+    private var draggingBuilding = false
     private var smoothedLookY: Double?
     private weak var oneFingerPan: UIPanGestureRecognizer?
     nonisolated private let renderGate = RenderStepGate()
@@ -207,7 +216,7 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === oneFingerPan {
             if world.followsFocus { return false }
-            return !world.locksOneFingerPan
+            return true
         }
         if world.followsFocus, gestureRecognizer is UIPanGestureRecognizer {
             return false
@@ -235,8 +244,8 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
     }
 
     @objc private func handleOneFingerPan(_ gesture: UIPanGestureRecognizer) {
+        let point = gesture.location(in: view)
         if world.locksOneFingerPan {
-            let point = gesture.location(in: view)
             switch gesture.state {
             case .began:
                 dragMoved = false
@@ -273,6 +282,58 @@ final class Scene3DRuntime: NSObject, SCNSceneRendererDelegate, UIGestureRecogni
                 break
             }
             return
+        }
+
+        switch gesture.state {
+        case .began:
+            draggingBuilding = world.capturesBuildingDrag(
+                at: point,
+                viewSize: view.bounds.size,
+                pose: pose,
+                lookAtY: currentLookAtY()
+            )
+            if draggingBuilding {
+                dragMoved = false
+                lastDrag = point
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: true,
+                    ended: false
+                )
+                return
+            }
+        case .changed:
+            if draggingBuilding {
+                dragMoved = true
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: false,
+                    ended: false
+                )
+                return
+            }
+        case .ended, .cancelled, .failed:
+            if draggingBuilding {
+                world.handleDrag(
+                    at: point,
+                    viewSize: view.bounds.size,
+                    pose: pose,
+                    lookAtY: currentLookAtY(),
+                    began: false,
+                    ended: true
+                )
+                draggingBuilding = false
+                lastDrag = nil
+                return
+            }
+        default:
+            break
         }
         handlePan(gesture, allowInertia: true)
     }

@@ -9,8 +9,9 @@ public enum Catalog {
     public static let foodIntervalSeconds: Double = 2 * 60 * 60
     public static let houseGrowthSeconds: Double = 60
     public static let trainingSeconds: Double = 5 * 60
-    public static let carrierSpeedFoot: Double = 2.0
-    public static let carrierSpeedDonkey: Double = 3.2
+    /// Realistic village walking pace in tiles/second. One tile is 3 m, so 0.48 ≈ 1.44 m/s.
+    public static let carrierSpeedFoot: Double = 0.48
+    public static let carrierSpeedDonkey: Double = 0.70
     public static let carrierCapacityFoot = 1
     public static let carrierCapacityDonkey = 4
     public static let startingCivilians = 6
@@ -23,14 +24,20 @@ public enum Catalog {
     public static let wildlifePerForestCluster = 2
     public static let hunterProcessSeconds: Double = 12
     public static let hunterHuntSeconds: Double = 6
-    public static let scoutWalkSpeed: Double = 2.6
-    public static let scoutStealthSpeed: Double = 1.5
-    public static let scoutDashSpeed: Double = 5.4
+    public static let hunterWalkSpeed: Double = 0.45
+    public static let scoutWalkSpeed: Double = 0.50
+    public static let scoutStealthSpeed: Double = 0.32
+    public static let scoutDashSpeed: Double = 1.20
     public static let scoutDashSeconds: Double = 1.15
     public static let scoutDashCooldown: Double = 6.5
     public static let scoutReconCooldown: Double = 9
     public static let scoutReconRadius: Double = 16
-    public static let soldierWalkSpeed: Double = 2.2
+    public static let soldierWalkSpeed: Double = 0.46
+    public static let battleMeleeSpeed: Double = 0.44
+    public static let battleArcherSpeed: Double = 0.48
+    /// Quaternius Walk clip length and the ground distance one cycle should cover.
+    public static let walkClipSeconds: Double = 1.33
+    public static let walkCycleMeters: Double = 1.40
     public static let scoutDetectRadius: Double = 8
     public static let scoutStealthDetectRadius: Double = 3.2
     public static let scoutHiddenDetectRadius: Double = 1.15
@@ -120,6 +127,17 @@ public enum Catalog {
 
     public static func experienceSpeedMultiplier(level: Int) -> Double {
         1.0 + 0.10 * Double(max(0, min(5, level) - 1))
+    }
+
+    public static func metersPerSecond(tilesPerSecond: Double) -> Double {
+        max(0, tilesPerSecond) * Heightfield3D.metersPerTile
+    }
+
+    /// Playback rate that plants feet to the Walk clip instead of skating.
+    public static func walkPlaybackSpeed(tilesPerSecond: Double) -> Double {
+        let clipMetersPerSecond = walkCycleMeters / max(0.2, walkClipSeconds)
+        let ratio = metersPerSecond(tilesPerSecond: tilesPerSecond) / clipMetersPerSecond
+        return min(2.4, max(0.35, ratio))
     }
 
     public static func hungerEfficiency(missedMeals: Int) -> Double {

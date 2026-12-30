@@ -25,7 +25,7 @@ final class UnitOrdersAndTerrainTests: XCTestCase {
         XCTAssertEqual(engine.commandFieldUnit(id: scout.id, to: forest!), forest)
 
         var reached = false
-        for _ in 0..<400 {
+        for _ in 0..<1600 {
             engine.tick(realDelta: 0.25)
             let unit = engine.state.fieldUnits.first { $0.id == scout.id }!
             if GridPoint(Int(unit.x.rounded()), Int(unit.y.rounded())) == forest {

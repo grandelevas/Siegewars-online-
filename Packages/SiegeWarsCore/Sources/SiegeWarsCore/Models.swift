@@ -20,6 +20,8 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
     public var recipeIndex: Int
     public var workerIDs: [Int]
     public var buildOrder: Int
+    /// Higher values are served first by builders and material deliveries.
+    public var buildPriority: Int
     public var hp: Int
     public var maxHP: Int
     public var reservedInputs: Inventory
@@ -38,7 +40,8 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         neededStone: Int,
         investedPlanks: Int = 0,
         investedStone: Int = 0,
-        buildOrder: Int
+        buildOrder: Int,
+        buildPriority: Int = 0
     ) {
         self.id = id
         self.kind = kind
@@ -59,6 +62,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         self.recipeIndex = 0
         self.workerIDs = []
         self.buildOrder = buildOrder
+        self.buildPriority = buildPriority
         let hp = Catalog.battleHP(for: kind, level: max(1, level))
         self.hp = hp
         self.maxHP = hp
@@ -95,6 +99,72 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
 
     public var isOperational: Bool {
         phase == .active
+    }
+
+    public var isQueuedConstruction: Bool {
+        phase == .constructing || phase == .upgrading
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, origin, rotation, level, phase, progress
+        case deliveredPlanks, deliveredStone, neededPlanks, neededStone
+        case investedPlanks, investedStone, inputBuffer, outputBuffer
+        case productionProgress, recipeIndex, workerIDs, buildOrder, buildPriority
+        case hp, maxHP, reservedInputs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        kind = try c.decode(BuildingKind.self, forKey: .kind)
+        origin = try c.decode(GridPoint.self, forKey: .origin)
+        rotation = try c.decode(Int.self, forKey: .rotation)
+        level = try c.decode(Int.self, forKey: .level)
+        phase = try c.decode(BuildingPhase.self, forKey: .phase)
+        progress = try c.decode(Double.self, forKey: .progress)
+        deliveredPlanks = try c.decode(Int.self, forKey: .deliveredPlanks)
+        deliveredStone = try c.decode(Int.self, forKey: .deliveredStone)
+        neededPlanks = try c.decode(Int.self, forKey: .neededPlanks)
+        neededStone = try c.decode(Int.self, forKey: .neededStone)
+        investedPlanks = try c.decode(Int.self, forKey: .investedPlanks)
+        investedStone = try c.decode(Int.self, forKey: .investedStone)
+        inputBuffer = try c.decode(Inventory.self, forKey: .inputBuffer)
+        outputBuffer = try c.decode(Inventory.self, forKey: .outputBuffer)
+        productionProgress = try c.decode(Double.self, forKey: .productionProgress)
+        recipeIndex = try c.decode(Int.self, forKey: .recipeIndex)
+        workerIDs = try c.decode([Int].self, forKey: .workerIDs)
+        buildOrder = try c.decode(Int.self, forKey: .buildOrder)
+        buildPriority = try c.decodeIfPresent(Int.self, forKey: .buildPriority) ?? 0
+        hp = try c.decode(Int.self, forKey: .hp)
+        maxHP = try c.decode(Int.self, forKey: .maxHP)
+        reservedInputs = try c.decode(Inventory.self, forKey: .reservedInputs)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(origin, forKey: .origin)
+        try c.encode(rotation, forKey: .rotation)
+        try c.encode(level, forKey: .level)
+        try c.encode(phase, forKey: .phase)
+        try c.encode(progress, forKey: .progress)
+        try c.encode(deliveredPlanks, forKey: .deliveredPlanks)
+        try c.encode(deliveredStone, forKey: .deliveredStone)
+        try c.encode(neededPlanks, forKey: .neededPlanks)
+        try c.encode(neededStone, forKey: .neededStone)
+        try c.encode(investedPlanks, forKey: .investedPlanks)
+        try c.encode(investedStone, forKey: .investedStone)
+        try c.encode(inputBuffer, forKey: .inputBuffer)
+        try c.encode(outputBuffer, forKey: .outputBuffer)
+        try c.encode(productionProgress, forKey: .productionProgress)
+        try c.encode(recipeIndex, forKey: .recipeIndex)
+        try c.encode(workerIDs, forKey: .workerIDs)
+        try c.encode(buildOrder, forKey: .buildOrder)
+        try c.encode(buildPriority, forKey: .buildPriority)
+        try c.encode(hp, forKey: .hp)
+        try c.encode(maxHP, forKey: .maxHP)
+        try c.encode(reservedInputs, forKey: .reservedInputs)
     }
 }
 
