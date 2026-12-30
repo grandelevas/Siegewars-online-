@@ -155,20 +155,33 @@ enum SceneKitClone {
     static func cloneSkinned(_ root: SCNNode) -> SCNNode {
         let clone = root.clone()
         var map: [ObjectIdentifier: SCNNode] = [:]
+        var clonedByName: [String: SCNNode] = [:]
         func pair(_ original: SCNNode, _ cloned: SCNNode) {
             map[ObjectIdentifier(original)] = cloned
-            let count = min(original.childNodes.count, cloned.childNodes.count)
-            for index in 0..<count {
-                pair(original.childNodes[index], cloned.childNodes[index])
+            if let name = cloned.name, clonedByName[name] == nil {
+                clonedByName[name] = cloned
+            }
+            var unused = cloned.childNodes
+            for child in original.childNodes {
+                if let name = child.name, let index = unused.firstIndex(where: { $0.name == name }) {
+                    pair(child, unused.remove(at: index))
+                } else if !unused.isEmpty {
+                    pair(child, unused.removeFirst())
+                }
             }
         }
         pair(root, clone)
 
         func remap(_ node: SCNNode) {
             if let skinner = node.skinner {
-                let bones = skinner.bones.map { map[ObjectIdentifier($0)] ?? $0 }
-                let geometry = skinner.baseGeometry ?? node.geometry
-                if let geometry {
+                let bones = skinner.bones.map { bone -> SCNNode in
+                    if let mapped = map[ObjectIdentifier(bone)] { return mapped }
+                    if let name = bone.name, let named = clonedByName[name] { return named }
+                    return bone
+                }
+                let sourceGeometry = skinner.baseGeometry ?? node.geometry
+                if let sourceGeometry {
+                    let geometry = (sourceGeometry.copy() as? SCNGeometry) ?? sourceGeometry
                     let rebuilt = SCNSkinner(
                         baseGeometry: geometry,
                         bones: bones,
@@ -177,12 +190,14 @@ enum SceneKitClone {
                         boneIndices: skinner.boneIndices
                     )
                     if let skeleton = skinner.skeleton {
-                        rebuilt.skeleton = map[ObjectIdentifier(skeleton)] ?? clone
+                        rebuilt.skeleton = map[ObjectIdentifier(skeleton)]
+                            ?? skeleton.name.flatMap { clonedByName[$0] }
+                            ?? clone
                     } else {
                         rebuilt.skeleton = clone
                     }
+                    node.geometry = geometry
                     node.skinner = rebuilt
-                    node.geometry = geometry.copy() as? SCNGeometry ?? geometry
                 }
             }
             node.childNodes.forEach(remap)

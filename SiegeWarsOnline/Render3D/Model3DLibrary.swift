@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import SceneKit
 import SiegeWarsCore
 
@@ -28,6 +29,10 @@ final class Model3DLibrary: @unchecked Sendable {
     private var manifestCache: Model3DManifest?
     private var modelsRootCache: URL?
     private var loadRevision = 0
+    private var cloneSerial = 0
+    private var clipsReady = false
+    private var cloneRenames: [ObjectIdentifier: [String: String]] = [:]
+    private var fallbackNodes: Set<ObjectIdentifier> = []
 
     var isReady: Bool {
         lock.lock()
@@ -91,6 +96,7 @@ final class Model3DLibrary: @unchecked Sendable {
             return nil
         }
         let clone = SceneKitClone.cloneSkinned(root)
+        uniquifyClonedRig(clone)
         Material3D.prepareLoadedMaterials(on: clone, wind: false)
         return clone
     }
@@ -101,20 +107,11 @@ final class Model3DLibrary: @unchecked Sendable {
         let oneshot = oneShot.contains(name)
         lock.unlock()
         guard let clip else { return }
-        let target = animationRoot(on: node)
-        attach(clip: clip, named: name, on: target, loop: loop ?? !oneshot, speed: speed)
-        if target !== node {
-            for key in node.animationKeys where key != name {
-                node.removeAnimation(forKey: key, blendOutDuration: 0.08)
-            }
-        }
+        attach(clip: clip, named: name, on: node, loop: loop ?? !oneshot, speed: speed)
     }
 
     func animationRoot(on node: SCNNode) -> SCNNode {
-        if let armature = node.childNode(withName: "Armature", recursively: true) {
-            return armature
-        }
-        return node
+        node
     }
 
     func playEmbeddedClip(_ name: String, asset key: String, on node: SCNNode, loop: Bool = true, speed: CGFloat = 1) {
@@ -122,7 +119,7 @@ final class Model3DLibrary: @unchecked Sendable {
         let clip = embeddedAnimations[key]?[name]
         lock.unlock()
         guard let clip else { return }
-        attach(clip: clip, named: name, on: animationRoot(on: node), loop: loop, speed: speed)
+        attach(clip: clip, named: name, on: node, loop: loop, speed: speed)
     }
 
     func pauseAnimations(on node: SCNNode, paused: Bool) {
@@ -142,6 +139,18 @@ final class Model3DLibrary: @unchecked Sendable {
         return oneShot.contains(name)
     }
 
+    func markFallbackPerson(_ node: SCNNode) {
+        lock.lock()
+        fallbackNodes.insert(ObjectIdentifier(node))
+        lock.unlock()
+    }
+
+    func isFallbackPerson(_ node: SCNNode) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return fallbackNodes.contains(ObjectIdentifier(node))
+    }
+
     private func attach(clip: SCNAnimation, named: String, on node: SCNNode, loop: Bool, speed: CGFloat = 1) {
         if let existing = node.animationPlayer(forKey: named) {
             existing.speed = speed
@@ -151,16 +160,68 @@ final class Model3DLibrary: @unchecked Sendable {
         for key in node.animationKeys where key != named {
             node.removeAnimation(forKey: key, blendOutDuration: 0.12)
         }
-        let animation = clip.copy() as? SCNAnimation ?? clip
+        let animation = retarget(clip: clip, onto: node)
         animation.usesSceneTimeBase = false
         animation.repeatCount = loop ? .greatestFiniteMagnitude : 1
         animation.blendInDuration = 0.12
         animation.blendOutDuration = 0.12
         animation.isRemovedOnCompletion = false
+        animation.isAppliedOnCompletion = true
         let player = SCNAnimationPlayer(animation: animation)
         player.speed = speed
         node.addAnimationPlayer(player, forKey: named)
         player.play()
+    }
+
+    /// Give every cloned bone a unique name, then rewrite GLTFKit2 `/bone.orientation`
+    /// tracks so SceneKit binds the clip to this instance instead of the first match.
+    private func uniquifyClonedRig(_ root: SCNNode) {
+        lock.lock()
+        cloneSerial += 1
+        let prefix = "c\(cloneSerial)_"
+        lock.unlock()
+        var rename: [String: String] = [:]
+        func walk(_ node: SCNNode) {
+            if let name = node.name, !name.isEmpty {
+                let unique = SkeletalAnimationBinding.uniquedName(name, prefix: prefix)
+                rename[name] = unique
+                node.name = unique
+            }
+            node.childNodes.forEach(walk)
+        }
+        walk(root)
+        lock.lock()
+        cloneRenames[ObjectIdentifier(root)] = rename
+        lock.unlock()
+    }
+
+    private func renameMap(on node: SCNNode) -> [String: String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cloneRenames[ObjectIdentifier(node)] ?? [:]
+    }
+
+    private func retarget(clip: SCNAnimation, onto node: SCNNode) -> SCNAnimation {
+        let rename = renameMap(on: node)
+        let source = CAAnimation(scnAnimation: clip)
+        guard let copied = source.copy() as? CAAnimation else {
+            return (clip.copy() as? SCNAnimation) ?? clip
+        }
+        rewriteKeyPaths(copied, rename: rename)
+        return SCNAnimation(caAnimation: copied)
+    }
+
+    private func rewriteKeyPaths(_ animation: CAAnimation, rename: [String: String]) {
+        if let group = animation as? CAAnimationGroup {
+            group.animations = (group.animations ?? []).map { sub in
+                let copy = (sub.copy() as? CAAnimation) ?? sub
+                rewriteKeyPaths(copy, rename: rename)
+                return copy
+            }
+            return
+        }
+        guard let property = animation as? CAPropertyAnimation, let keyPath = property.keyPath else { return }
+        property.keyPath = SkeletalAnimationBinding.retargetKeyPath(keyPath, rename: rename)
     }
 
     private func loadPriorityThenRest() async {
@@ -176,17 +237,21 @@ final class Model3DLibrary: @unchecked Sendable {
         modelsRootCache = root
         lock.unlock()
 
+        let male = await loadAnimations(root.appendingPathComponent("characters/anims_male.glb"))
+        let female = await loadAnimations(root.appendingPathComponent("characters/anims_female.glb"))
+        lock.lock()
+        maleClips = male
+        femaleClips = female
+        clipsReady = !male.isEmpty || !female.isEmpty
+        lock.unlock()
+
         let keys = manifest?.assets.keys.sorted() ?? fallbackKeys(root: root)
         let priority = keys.filter(isPriorityKey)
         for key in priority {
             await loadOne(key)
         }
 
-        let male = await loadAnimations(root.appendingPathComponent("characters/anims_male.glb"))
-        let female = await loadAnimations(root.appendingPathComponent("characters/anims_female.glb"))
         lock.lock()
-        maleClips = male
-        femaleClips = female
         loaded = !staticRoots.isEmpty || !skinnedRoots.isEmpty
         loadRevision += 1
         lock.unlock()
