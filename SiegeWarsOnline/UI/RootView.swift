@@ -72,6 +72,11 @@ struct RootView: View {
 struct PlayScreen: View {
     @EnvironmentObject var session: GameSession
 
+    /// Keep inspectors and command bars clear of the leading menu rail.
+    private var villageRailClearance: CGFloat {
+        session.state.phase == .mapSelect ? 0 : 72
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             Map3DCanvasView()
@@ -93,19 +98,14 @@ struct PlayScreen: View {
                     PlacementBar()
                     PlacementConfirmBar(confirmTitle: "Buduj")
                 }
-                HStack(alignment: .bottom, spacing: 6) {
-                    if session.state.phase != .mapSelect {
-                        SideMenuRail()
-                    }
-                    VStack(spacing: 4) {
-                        Spacer(minLength: 0)
-                        if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
-                            UnitCommandBar(unit: unit)
-                        }
-                        if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
-                            BuildingPanel(building: building)
-                        }
-                    }
+                Spacer(minLength: 0)
+                if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
+                    UnitCommandBar(unit: unit)
+                        .padding(.leading, villageRailClearance)
+                }
+                if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
+                    BuildingPanel(building: building)
+                        .padding(.leading, villageRailClearance)
                 }
             }
             .padding(.horizontal, 8)
@@ -113,6 +113,13 @@ struct PlayScreen: View {
             .padding(.bottom, 4)
             if Catalog.tutorialEnabled && !session.state.tutorial.dismissed {
                 TutorialOverlay()
+            }
+        }
+        .overlay(alignment: .leading) {
+            if session.state.phase != .mapSelect {
+                SideMenuRail()
+                    .padding(.leading, 8)
+                    .padding(.vertical, 10)
             }
         }
         .overlay(alignment: .topTrailing) {

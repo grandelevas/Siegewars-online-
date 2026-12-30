@@ -221,7 +221,7 @@ final class Scout3DScene: Scene3DWorld {
         let map = scout.opponent.map
         let scoutID = 1
         seen.insert(scoutID)
-        let scoutNode = unitNodes[scoutID] ?? makeScoutNode()
+        let scoutNode = resolvedScoutNode()
         unitNodes[scoutID] = scoutNode
         scoutNode.position = World3D.groundedPosition(
             map: map,
@@ -233,11 +233,20 @@ final class Scout3DScene: Scene3DWorld {
         scoutNode.eulerAngles.y = World3D.yawFacing(dx: cos(scout.facing), dy: sin(scout.facing))
         scoutNode.opacity = scout.hiddenInForest || scout.stealth ? 0.55 : 1
         let scoutSpeed = scout.stealth ? Catalog.scoutStealthSpeed : Catalog.scoutWalkSpeed
+        let stickX = sessionProvider?()?.scoutStickX ?? 0
+        let stickY = sessionProvider?()?.scoutStickY ?? 0
+        let moving = hypot(stickX, stickY) > 0.08
+        let scoutClip: String
+        if scout.stealth {
+            scoutClip = moving ? "CrouchWalk" : "CrouchIdle"
+        } else {
+            scoutClip = moving ? "Walk" : "Idle"
+        }
         library.playCharacterClip(
-            scout.stealth ? "CrouchWalk" : "Walk",
+            scoutClip,
             on: scoutNode,
             female: false,
-            speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: scoutSpeed))
+            speed: moving ? CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: scoutSpeed)) : 1
         )
 
         for patrol in ScoutEngine.patrols(state: scout) {
@@ -245,7 +254,7 @@ final class Scout3DScene: Scene3DWorld {
             guard visible else { continue }
             let pid = 1000 + patrol.id
             seen.insert(pid)
-            let node = unitNodes[pid] ?? makePatrolNode(kind: patrol.kind, id: pid)
+            let node = resolvedPatrolNode(kind: patrol.kind, id: pid)
             unitNodes[pid] = node
             node.position = World3D.groundedPosition(
                 map: map,
@@ -276,6 +285,22 @@ final class Scout3DScene: Scene3DWorld {
         Fog3DOverlay.apply(scout.fog, to: fogNode)
     }
 
+    private func resolvedScoutNode() -> SCNNode {
+        if let existing = unitNodes[1], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        unitNodes[1]?.removeFromParentNode()
+        return makeScoutNode()
+    }
+
+    private func resolvedPatrolNode(kind: UnitKind, id: Int) -> SCNNode {
+        if let existing = unitNodes[id], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        unitNodes[id]?.removeFromParentNode()
+        return makePatrolNode(kind: kind, id: id)
+    }
+
     private func makeScoutNode() -> SCNNode {
         let node = library.instantiateSkinned("characters/scout") ?? fallbackPerson()
         node.name = "scout-unit"
@@ -298,6 +323,7 @@ final class Scout3DScene: Scene3DWorld {
         capsule.firstMaterial?.diffuse.contents = UIColor(red: 0.45, green: 0.32, blue: 0.22, alpha: 1)
         let node = SCNNode(geometry: capsule)
         node.position.y = 0.75
+        library.markFallbackPerson(node)
         return node
     }
 }

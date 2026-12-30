@@ -290,7 +290,7 @@ final class Battle3DScene: Scene3DWorld {
                 continue
             }
             seen.insert(unit.id)
-            let node = unitNodes[unit.id] ?? makeUnit(unit)
+            let node = resolvedUnit(unit)
             unitNodes[unit.id] = node
             node.position = World3D.groundedPosition(
                 map: battle.map,
@@ -344,8 +344,22 @@ final class Battle3DScene: Scene3DWorld {
         }
     }
 
+    private func resolvedUnit(_ unit: BattleUnit) -> SCNNode {
+        if let existing = unitNodes[unit.id], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        unitNodes[unit.id]?.removeFromParentNode()
+        return makeUnit(unit)
+    }
+
     private func makeUnit(_ unit: BattleUnit) -> SCNNode {
-        let node = library.instantiateSkinned("characters/\(unit.kind.rawValue)") ?? SCNNode(geometry: SCNCapsule(capRadius: 0.22, height: 1.5))
+        let node: SCNNode
+        if let skinned = library.instantiateSkinned("characters/\(unit.kind.rawValue)") {
+            node = skinned
+        } else {
+            node = SCNNode(geometry: SCNCapsule(capRadius: 0.22, height: 1.5))
+            library.markFallbackPerson(node)
+        }
         node.name = "battle-unit-\(unit.id)"
         GroundMarkers3D.attachContactShadow(to: node, radius: 0.58, y: 0.03)
         unitRoot.addChildNode(node)

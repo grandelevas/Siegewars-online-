@@ -583,7 +583,7 @@ final class Castle3DScene: Scene3DWorld {
             if session.selectedHunterID != nil, agent.id == session.selectedHunterID {
                 agent.selected = true
             }
-            let node = unitNodes[agent.id] ?? makeUnitNode(agent: agent, session: session)
+            let node = resolvedUnitNode(agent: agent, session: session)
             unitNodes[agent.id] = node
             let gridX = agent.x + 0.5
             let gridY = agent.y + 0.5
@@ -611,7 +611,7 @@ final class Castle3DScene: Scene3DWorld {
             if agent.hasDonkey {
                 let donkeyID = agent.id + 100_000
                 seen.insert(donkeyID)
-                let donkey = unitNodes[donkeyID] ?? makeAnimalNode(key: "animals/donkey", id: donkeyID)
+                let donkey = resolvedAnimalNode(key: "animals/donkey", id: donkeyID)
                 unitNodes[donkeyID] = donkey
                 donkey.position = World3D.groundedPosition(
                     map: session.state.map,
@@ -634,7 +634,7 @@ final class Castle3DScene: Scene3DWorld {
                 let sid = 50_000 + soldier.id
                 seen.insert(sid)
                 var agent = VisualAgent(id: sid, x: 0, y: 0, kind: .soldier)
-                let node = unitNodes[sid] ?? makeSoldierNode(kind: soldier.kind, id: sid)
+                let node = resolvedSoldierNode(kind: soldier.kind, id: sid)
                 unitNodes[sid] = node
                 if let defenseID = soldier.assignedDefenseBuildingID, let defense = session.state.building(id: defenseID) {
                     node.position = World3D.groundedPosition(
@@ -682,6 +682,32 @@ final class Castle3DScene: Scene3DWorld {
             return tiles
         }
         return moving ? Catalog.carrierSpeedFoot : 0
+    }
+
+    private func resolvedUnitNode(agent: VisualAgent, session: GameSession) -> SCNNode {
+        if let existing = unitNodes[agent.id], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        if let existing = unitNodes[agent.id] {
+            existing.removeFromParentNode()
+        }
+        return makeUnitNode(agent: agent, session: session)
+    }
+
+    private func resolvedSoldierNode(kind: UnitKind, id: Int) -> SCNNode {
+        if let existing = unitNodes[id], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        unitNodes[id]?.removeFromParentNode()
+        return makeSoldierNode(kind: kind, id: id)
+    }
+
+    private func resolvedAnimalNode(key: String, id: Int) -> SCNNode {
+        if let existing = unitNodes[id], !library.isFallbackPerson(existing) {
+            return existing
+        }
+        unitNodes[id]?.removeFromParentNode()
+        return makeAnimalNode(key: key, id: id)
     }
 
     private func makeUnitNode(agent: VisualAgent, session: GameSession) -> SCNNode {
@@ -789,6 +815,7 @@ final class Castle3DScene: Scene3DWorld {
         capsule.firstMaterial?.diffuse.contents = UIColor(red: 0.45, green: 0.32, blue: 0.22, alpha: 1)
         let node = SCNNode(geometry: capsule)
         node.position.y = 0.75
+        library.markFallbackPerson(node)
         return node
     }
 
