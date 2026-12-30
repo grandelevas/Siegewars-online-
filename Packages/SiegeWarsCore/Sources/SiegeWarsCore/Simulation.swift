@@ -141,16 +141,21 @@ enum Simulation {
         return false
     }
 
+    /// Houses fill to capacity immediately. Soldiers use the separate barracks
+    /// cap and never consume a civilian housing slot.
     static func growPopulation(_ state: inout GameState, dt: Double) {
-        if state.people.count >= state.civilianCap { return }
-        if !hasFood(state) { return }
+        _ = dt
+        fillHousing(&state)
+    }
 
-        for building in state.buildings where building.isOperational && Catalog.housing(for: building.kind, level: building.level) > 0 {
-            state.houseGrowth[building.id, default: 0] += dt
-            while state.houseGrowth[building.id, default: 0] >= Catalog.houseGrowthSeconds && state.people.count < state.civilianCap {
-                state.houseGrowth[building.id, default: 0] -= Catalog.houseGrowthSeconds
-                spawnPerson(&state)
-            }
+    static func fillHousing(_ state: inout GameState) {
+        let cap = state.civilianCap
+        guard cap > 0 else { return }
+        while state.people.count < cap {
+            spawnPerson(&state)
+        }
+        if state.people.count >= cap {
+            state.houseGrowth.removeAll()
         }
     }
 
@@ -1025,6 +1030,7 @@ enum Simulation {
         let hp = Catalog.battleHP(for: state.buildings[index].kind, level: state.buildings[index].level)
         state.buildings[index].maxHP = hp
         state.buildings[index].hp = hp
+        fillHousing(&state)
         TutorialLogic.refresh(&state)
     }
 

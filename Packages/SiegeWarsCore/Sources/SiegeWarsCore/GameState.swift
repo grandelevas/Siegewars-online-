@@ -246,6 +246,15 @@ public struct GameState: Codable, Equatable, Sendable {
         people.filter(\.isIdleCivilian)
     }
 
+    /// Villagers currently assigned to a workplace. The rest are free carriers/builders.
+    public var assignedWorkerCount: Int {
+        people.reduce(0) { $0 + ($1.isIdleCivilian ? 0 : 1) }
+    }
+
+    public var freeCarrierCount: Int {
+        idleCivilians.count
+    }
+
     public var hasFreeCarriers: Bool {
         !idleCivilians.isEmpty
     }

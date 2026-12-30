@@ -215,6 +215,10 @@ public enum DayNightCycle {
         return Int(age / cycleSeconds) + 1
     }
 
+    public static func villageDayText(ageSeconds: Double) -> String {
+        "Dzień \(villageDayNumber(ageSeconds: ageSeconds))"
+    }
+
     public static func villageAgeText(ageSeconds: Double) -> String {
         let age = ageSeconds.isFinite ? max(0, ageSeconds) : 0
         let day = villageDayNumber(ageSeconds: age)

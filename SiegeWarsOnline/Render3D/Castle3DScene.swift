@@ -587,6 +587,8 @@ final class Castle3DScene: Scene3DWorld {
             unitNodes[agent.id] = node
             let gridX = agent.x + 0.5
             let gridY = agent.y + 0.5
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
                 map: session.state.map,
                 gridX: gridX,
@@ -598,6 +600,7 @@ final class Castle3DScene: Scene3DWorld {
                 node.eulerAngles.y = World3D.yawFacing(dx: cos(agent.facing), dy: sin(agent.facing))
             }
             node.opacity = agent.hidden ? 0.38 : 1
+            SCNTransaction.commit()
             let tilesPerSecond = measuredSpeed(id: agent.id, x: agent.x, y: agent.y, time: time, moving: agent.moving)
             playClip(for: agent, on: node, tilesPerSecond: tilesPerSecond)
             if agent.selected {
@@ -613,6 +616,8 @@ final class Castle3DScene: Scene3DWorld {
                 seen.insert(donkeyID)
                 let donkey = resolvedAnimalNode(key: "animals/donkey", id: donkeyID)
                 unitNodes[donkeyID] = donkey
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
                 donkey.position = World3D.groundedPosition(
                     map: session.state.map,
                     gridX: agent.x + 0.28,
@@ -620,6 +625,7 @@ final class Castle3DScene: Scene3DWorld {
                     node: donkey,
                     field: cachedField(for: session.state.map)
                 )
+                SCNTransaction.commit()
                 library.playEmbeddedClip(
                     agent.moving ? "Walk" : "Idle",
                     asset: "animals/donkey",
@@ -636,6 +642,8 @@ final class Castle3DScene: Scene3DWorld {
                 var agent = VisualAgent(id: sid, x: 0, y: 0, kind: .soldier)
                 let node = resolvedSoldierNode(kind: soldier.kind, id: sid)
                 unitNodes[sid] = node
+                SCNTransaction.begin()
+                SCNTransaction.disableActions = true
                 if let defenseID = soldier.assignedDefenseBuildingID, let defense = session.state.building(id: defenseID) {
                     node.position = World3D.groundedPosition(
                         map: session.state.map,
@@ -659,6 +667,7 @@ final class Castle3DScene: Scene3DWorld {
                         field: cachedField(for: session.state.map)
                     )
                 }
+                SCNTransaction.commit()
                 library.playCharacterClip(idleClip(for: soldier.kind), on: node, female: false)
             }
         }

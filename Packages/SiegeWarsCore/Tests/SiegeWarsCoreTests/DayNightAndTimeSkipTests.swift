@@ -48,6 +48,7 @@ final class DayNightAndTimeSkipTests: XCTestCase {
         XCTAssertEqual(engine.state.villageAgeSeconds, 3600, accuracy: 1)
         XCTAssertEqual(engine.state.gameTime, 3600, accuracy: 1)
         XCTAssertEqual(DayNightCycle.villageAgeText(ageSeconds: engine.state.villageAgeSeconds), "Dzień 1 · 01:00")
+        XCTAssertEqual(DayNightCycle.villageDayText(ageSeconds: engine.state.villageAgeSeconds), "Dzień 1")
         XCTAssertEqual(DayNightCycle.villageDayNumber(ageSeconds: 12 * 3600), 2)
         XCTAssertEqual(DayNightCycle.compactAgeText(ageSeconds: 28 * 3600), "Wiek: 1d 4h")
     }
