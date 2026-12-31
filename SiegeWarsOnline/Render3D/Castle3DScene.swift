@@ -28,7 +28,6 @@ final class Castle3DScene: Scene3DWorld {
     private var unitClips: [Int: String] = [:]
     private var unitMotion: [Int: (x: Double, y: Double, time: TimeInterval)] = [:]
     private var unitMinY: [Int: Float] = [:]
-    private var unitCargo: [Int: String] = [:]
     private var lastCullTime: TimeInterval = 0
     private var pendingFocus: (x: Double, z: Double)?
     private var centeredOnCastle = false
@@ -624,7 +623,6 @@ final class Castle3DScene: Scene3DWorld {
             }
             CarriedGood3D.attach(good: agent.cargo, to: node, donkey: false)
             CarriedGood3D.attachFishingRod(to: node, visible: agent.action == .fish && !agent.moving)
-            unitCargo[agent.id] = agent.cargo?.rawValue ?? ""
             if agent.selected {
                 attachSelection(to: node)
             } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
@@ -718,7 +716,6 @@ final class Castle3DScene: Scene3DWorld {
             unitClips.removeValue(forKey: id)
             unitMotion.removeValue(forKey: id)
             unitMinY.removeValue(forKey: id)
-            unitCargo.removeValue(forKey: id)
         }
     }
 

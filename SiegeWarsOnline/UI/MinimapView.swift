@@ -19,6 +19,7 @@ struct MinimapView: View {
         }
     }
 
+    @ViewBuilder
     private var minimapBody: some View {
         let snapshot = MinimapSnapshot.make(session: session, mode: mode)
         let terrainImage = MinimapTerrainCache.image(for: snapshot)
