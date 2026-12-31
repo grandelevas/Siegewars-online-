@@ -142,7 +142,7 @@ final class Scout3DScene: Scene3DWorld {
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         fogRoot.childNodes.forEach { $0.removeFromParentNode() }
         let terrain = Terrain3DBuilder.build(map: map, buildings: scout.opponent.buildings)
-        terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
+        terrainRoot.addChildNode(terrain)
         waterRoot.addChildNode(Water3DBuilder.build(map: map))
         let fog = Fog3DOverlay.build(map: map)
         fogRoot.addChildNode(fog)
@@ -212,6 +212,7 @@ final class Scout3DScene: Scene3DWorld {
                 node.addChildNode(marker)
             }
             GroundMarkers3D.attachContactShadow(to: node, radius: CGFloat(max(size.width, size.height)) * 1.2, y: 0.05)
+            BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
             buildingRoot.addChildNode(node)
         }
     }

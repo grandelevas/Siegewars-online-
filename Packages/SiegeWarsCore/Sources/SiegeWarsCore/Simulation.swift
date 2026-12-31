@@ -270,7 +270,8 @@ enum Simulation {
                     speed += Catalog.experienceSpeedMultiplier(level: level) * person.efficiency
                 }
             }
-            speed *= 1.0 + 0.15 * Double(state.buildings[i].level - 1)
+            speed *= Catalog.productionMultiplier(level: state.buildings[i].level)
+            speed *= state.castleProductionMultiplier
             if speed <= 0 { continue }
 
             var cycle = recipe.cycleSeconds
@@ -337,6 +338,7 @@ enum Simulation {
 
     static func plantTree(_ state: inout GameState, near building: Building) {
         var candidates: [GridPoint] = []
+        let roads = VillagePaths.tiles(map: state.map, buildings: state.buildings)
         if let zone = state.plantingZone(for: building.id) {
             for dy in -zone.radius...zone.radius {
                 for dx in -zone.radius...zone.radius {
@@ -344,6 +346,7 @@ enum Simulation {
                     guard zone.contains(point), state.map.inBounds(point) else { continue }
                     if (state.map.terrain(at: point) == .plains || state.map.terrain(at: point) == .forest)
                         && state.building(at: point) == nil
+                        && !roads.contains(point)
                         && ForestEcology.livingTrees(on: state.map, at: point).count < 3 {
                         candidates.append(point)
                     }
@@ -355,7 +358,9 @@ enum Simulation {
                 for dx in -16...16 {
                     let point = GridPoint(origin.x + dx, origin.y + dy)
                     guard state.map.inBounds(point) else { continue }
-                    if state.map.terrain(at: point) == .plains && state.building(at: point) == nil {
+                    if state.map.terrain(at: point) == .plains
+                        && state.building(at: point) == nil
+                        && !roads.contains(point) {
                         let adjacentForest = point.neighbors8.contains { state.map.inBounds($0) && (state.map.terrain(at: $0) == .forest || state.map.hasTree(at: $0)) }
                         if adjacentForest || building.center.manhattan(to: point) <= 12 {
                             candidates.append(point)

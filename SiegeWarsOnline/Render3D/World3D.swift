@@ -78,8 +78,18 @@ enum World3D {
     }
 
     static func loadMedievalTexture(_ name: String) -> UIImage? {
-        if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "MedievalArt") {
-            return UIImage(contentsOfFile: url.path)
+        let bundle = Bundle.main
+        let candidates: [URL?] = [
+            bundle.url(forResource: name, withExtension: "png", subdirectory: "MedievalArt"),
+            bundle.url(forResource: name, withExtension: "png"),
+            bundle.url(forResource: name, withExtension: "jpg", subdirectory: "MedievalArt"),
+            bundle.url(forResource: name, withExtension: "jpg", subdirectory: "Models3D/nature/textures"),
+            bundle.url(forResource: name, withExtension: "jpg")
+        ]
+        for url in candidates {
+            if let url, let image = UIImage(contentsOfFile: url.path) ?? (try? Data(contentsOf: url)).flatMap(UIImage.init(data:)) {
+                return image
+            }
         }
         return UIImage(named: name)
     }

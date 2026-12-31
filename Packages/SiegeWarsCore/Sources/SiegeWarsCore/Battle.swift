@@ -29,6 +29,43 @@ public struct BattleBuilding: Codable, Equatable, Identifiable, Sendable {
     public var hp: Int
     public var maxHP: Int
     public var tiles: [GridPoint]
+    public var level: Int
+
+    public init(
+        id: Int,
+        kind: BuildingKind,
+        origin: GridPoint,
+        rotation: Int,
+        hp: Int,
+        maxHP: Int,
+        tiles: [GridPoint],
+        level: Int = 1
+    ) {
+        self.id = id
+        self.kind = kind
+        self.origin = origin
+        self.rotation = rotation
+        self.hp = hp
+        self.maxHP = maxHP
+        self.tiles = tiles
+        self.level = max(1, level)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, origin, rotation, hp, maxHP, tiles, level
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        kind = try c.decode(BuildingKind.self, forKey: .kind)
+        origin = try c.decode(GridPoint.self, forKey: .origin)
+        rotation = try c.decode(Int.self, forKey: .rotation)
+        hp = try c.decode(Int.self, forKey: .hp)
+        maxHP = try c.decode(Int.self, forKey: .maxHP)
+        tiles = try c.decode([GridPoint].self, forKey: .tiles)
+        level = try c.decodeIfPresent(Int.self, forKey: .level) ?? 1
+    }
 }
 
 public struct BattleState: Codable, Equatable, Sendable {
@@ -65,7 +102,8 @@ public enum BattleEngine {
                 rotation: building.rotation,
                 hp: building.maxHP,
                 maxHP: building.maxHP,
-                tiles: building.tiles
+                tiles: building.tiles,
+                level: building.level
             )
         }
         var units: [BattleUnit] = []
@@ -88,6 +126,35 @@ public enum BattleEngine {
                     selected: false,
                     attackCooldown: 0,
                     experience: defender.experience,
+                    facing: -.pi / 2,
+                    destX: nil,
+                    destY: nil,
+                    lastAspect: .front,
+                    ambushReady: true,
+                    lastAmbush: false
+                )
+            )
+            nextID += 1
+        }
+        let garrison = Catalog.castleGarrisonCount(level: castle?.level ?? 1)
+        for i in 0..<garrison {
+            let kinds: [UnitKind] = [.swordsman, .spearman, .archer]
+            let kind = kinds[i % kinds.count]
+            let soldier = Soldier(id: 10_000 + i, kind: kind)
+            units.append(
+                BattleUnit(
+                    id: nextID,
+                    kind: kind,
+                    isAttacker: false,
+                    x: cx + Double((i % 3) - 1),
+                    y: cy + 2 + Double(i % 2),
+                    hp: soldier.maxHP,
+                    maxHP: soldier.maxHP,
+                    targetUnitID: nil,
+                    targetBuildingID: nil,
+                    selected: false,
+                    attackCooldown: 0,
+                    experience: 0,
                     facing: -.pi / 2,
                     destX: nil,
                     destY: nil,

@@ -76,6 +76,16 @@ final class CameraVisibilityTests: XCTestCase {
         XCTAssertTrue(terrain.contains("Camera3DMath.terrainTextureSize"))
         XCTAssertTrue(terrain.contains("DispatchQueue.main.async"))
         XCTAssertFalse(terrain.contains("chunkTextureSize = 512"))
+        XCTAssertTrue(terrain.contains("terrain_meadow"))
+        XCTAssertTrue(terrain.contains("roadOverlays"))
+        XCTAssertFalse(terrain.contains("SCNShaderModifier"))
+
+        let castleScene = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(castleScene.contains("terrainRoot.addChildNode(terrain)"))
+        XCTAssertFalse(castleScene.contains("terrain.childNodes.forEach { terrainRoot.addChildNode($0) }"))
 
         let lighting = try String(
             contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Lighting3DRig.swift"),

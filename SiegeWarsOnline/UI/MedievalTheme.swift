@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum MedievalTheme {
     static let void = Color(red: 0.42, green: 0.72, blue: 0.38)
@@ -68,6 +69,7 @@ extension View {
 struct MedievalTileButton: View {
     var title: String
     var systemImage: String
+    var assetIcon: String? = nil
     var tint: Color = MedievalTheme.goldSoft
     var enabled: Bool = true
     var selected: Bool = false
@@ -78,8 +80,15 @@ struct MedievalTileButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: compact ? 3 : 5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: compact ? 15 : 18, weight: .bold))
+                if let assetIcon {
+                    Image(uiImage: MedievalArtCache.shared.uiImage(assetIcon))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: compact ? 16 : 20, height: compact ? 16 : 20)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: compact ? 15 : 18, weight: .bold))
+                }
                 Text(title)
                     .font(.system(size: compact ? 10 : 11, weight: .heavy))
                     .lineLimit(1)

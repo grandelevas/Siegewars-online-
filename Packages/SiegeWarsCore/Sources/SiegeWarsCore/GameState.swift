@@ -229,8 +229,24 @@ public struct GameState: Codable, Equatable, Sendable {
         buildings.first { $0.kind == .castle }
     }
 
+    /// Houses plus the castle's own quarters. Castle housing scales with level
+    /// so a fresh keep already shelters the starting settlers.
     public var civilianCap: Int {
         buildings.filter { $0.isOperational }.reduce(0) { $0 + Catalog.housing(for: $1.kind, level: $1.level) }
+    }
+
+    public var castleLevel: Int {
+        castle?.level ?? 1
+    }
+
+    public var castleProductionMultiplier: Double {
+        guard let castle, castle.isOperational else { return 1 }
+        return Catalog.castleProductionMultiplier(level: castle.level)
+    }
+
+    public var castleGarrisonCount: Int {
+        guard let castle, castle.isOperational else { return 0 }
+        return Catalog.castleGarrisonCount(level: castle.level)
     }
 
     public var militaryCap: Int {

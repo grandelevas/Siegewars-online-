@@ -89,6 +89,28 @@ public enum Catalog {
         return caps[min(max(level, 1), caps.count) - 1]
     }
 
+    /// Workplace cycle speed already used by Simulation: +15% per level above 1.
+    public static func productionMultiplier(level: Int) -> Double {
+        1.0 + 0.15 * Double(max(0, level - 1))
+    }
+
+    /// Castle levels speed up every workplace in the village.
+    public static func castleProductionMultiplier(level: Int) -> Double {
+        1.0 + 0.05 * Double(max(0, min(5, level) - 1))
+    }
+
+    /// Extra militia spawned from the castle during a siege.
+    public static func castleGarrisonCount(level: Int) -> Int {
+        let table = [2, 3, 4, 6, 8]
+        return table[min(max(level, 1), table.count) - 1]
+    }
+
+    public static func defenderSlots(for kind: BuildingKind, level: Int) -> Int {
+        let slots = definition(for: kind).defenderSlotsByLevel
+        guard !slots.isEmpty else { return 0 }
+        return slots[min(max(level, 1), slots.count) - 1]
+    }
+
     public static func warehouseCapacity(for kind: BuildingKind, level: Int) -> Int {
         let caps = definition(for: kind).warehouseCapacityByLevel
         guard !caps.isEmpty else { return 0 }
@@ -103,6 +125,15 @@ public enum Catalog {
         let hp = definition(for: kind).battleHPByLevel
         guard !hp.isEmpty else { return 80 }
         return hp[min(max(level, 1), hp.count) - 1]
+    }
+
+    /// Primary output shown on multi-recipe workplace buttons.
+    public static func recipeOutputGood(_ recipe: Recipe) -> Good? {
+        Good.allCases.first { (recipe.outputs[$0] ?? 0) > 0 }
+    }
+
+    public static func recipeButtonTitle(_ recipe: Recipe) -> String {
+        recipeOutputGood(recipe)?.polishName ?? "Produkt"
     }
 
     public static func upgradeCost(for kind: BuildingKind, toLevel: Int) -> (planks: Int, stone: Int, seconds: Double) {
@@ -217,7 +248,10 @@ public enum Catalog {
         var map: [BuildingKind: BuildingDefinition] = [:]
         let items: [BuildingDefinition] = [
             def(.castle, "Zamek", .castle, GridSize(6, 6), maxLevel: 5, planks: 0, stone: 0, build: 0,
-                warehouse: [1000, 1250, 1500, 1750, 2000], hp: [800, 1100, 1450, 1850, 2300]),
+                housing: [6, 10, 14, 20, 28],
+                warehouse: [1000, 1250, 1500, 1750, 2000],
+                hp: [800, 1100, 1450, 1850, 2300],
+                slots: [4, 6, 8, 10, 14]),
             def(.granary, "Spichlerz", .large, large, planks: 100, stone: 60, build: 20 * 60,
                 warehouse: [1000, 1300, 1600], hp: [220, 300, 390]),
             def(.smallHouse, "Mały dom", .small, small, planks: 20, stone: 10, build: 3 * 60,

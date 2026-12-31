@@ -117,8 +117,8 @@ final class EconomyTests: XCTestCase {
         let before = engine.state.people.count
         finishConstruction(engine, kind: .smallHouse)
         XCTAssertGreaterThan(engine.state.people.count, before)
-        XCTAssertEqual(engine.state.civilianCap, 10)
-        XCTAssertEqual(engine.state.people.count, 10)
+        XCTAssertEqual(engine.state.civilianCap, 16)
+        XCTAssertEqual(engine.state.people.count, 16)
     }
 
     func testHungerLowersEfficiencyWithoutKilling() {

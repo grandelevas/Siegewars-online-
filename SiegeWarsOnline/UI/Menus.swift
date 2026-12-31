@@ -663,6 +663,18 @@ struct BuildingPanel: View {
                     Text(statusText)
                         .font(.caption)
                         .foregroundStyle(MedievalTheme.parchment)
+                    if let preview = Catalog.upgradePreview(for: building.kind, fromLevel: building.level), building.phase == .active {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ulepszenie na poziom \(preview.nextLevel)")
+                                .font(.caption.bold())
+                                .foregroundStyle(MedievalTheme.goldSoft)
+                            ForEach(preview.lines, id: \.self) { line in
+                                Text(line)
+                                    .font(.caption2)
+                                    .foregroundStyle(MedievalTheme.parchment)
+                            }
+                        }
+                    }
                 }
                 Spacer(minLength: 8)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -731,9 +743,12 @@ struct BuildingPanel: View {
             }
             if building.definition.recipes.count > 1 {
                 ForEach(building.definition.recipes.indices, id: \.self) { index in
+                    let recipe = building.definition.recipes[index]
+                    let good = Catalog.recipeOutputGood(recipe)
                     MedievalTileButton(
-                        title: "Rec. \(index + 1)",
-                        systemImage: "fork.knife",
+                        title: Catalog.recipeButtonTitle(recipe),
+                        systemImage: recipeSymbol(for: good),
+                        assetIcon: good.map(recipeAssetIcon(for:)),
                         tint: MedievalTheme.goldSoft,
                         selected: building.recipeIndex == index,
                         compact: true
@@ -760,6 +775,32 @@ struct BuildingPanel: View {
                 return "Wstrzymano. Pracownicy zwolnieni. Bufor \(building.inputBuffer.total)/\(building.outputBuffer.total)."
             }
             return "Pracownicy \(building.workerIDs.count). Bufor \(building.inputBuffer.total)/\(building.outputBuffer.total)."
+        }
+    }
+
+    private func recipeAssetIcon(for good: Good) -> String {
+        switch good {
+        case .sword: return "icon_sword"
+        case .spear: return "icon_spear"
+        case .bow: return "icon_bow"
+        case .arrows: return "icon_arrows"
+        case .shield: return "icon_shield"
+        case .armor: return "icon_armor"
+        case .lightArmor: return "icon_lightArmor"
+        default: return "icon_\(good.rawValue)"
+        }
+    }
+
+    private func recipeSymbol(for good: Good?) -> String {
+        switch good {
+        case .sword: return "shield.lefthalf.filled"
+        case .spear: return "line.diagonal"
+        case .bow: return "arrow.up.right"
+        case .arrows: return "arrow.up.forward"
+        case .shield: return "shield.fill"
+        case .armor: return "shield.checkered"
+        case .lightArmor: return "shield"
+        default: return "hammer.fill"
         }
     }
 }

@@ -156,7 +156,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.12\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.13\""))
     }
 
     private func repoRoot() -> URL {
