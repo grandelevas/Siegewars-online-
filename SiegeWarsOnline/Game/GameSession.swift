@@ -9,6 +9,9 @@ final class GameSession: ObservableObject {
     @Published var placingKind: BuildingKind?
     @Published var placingRotation: Int = 0
     @Published var previewOrigin: GridPoint?
+    @Published var wallLineStart: GridPoint?
+    @Published var wallLineEnd: GridPoint?
+    @Published var wallLineAwaitingEnd = false
     @Published var layoutEditMode = false
     @Published var relocatingBuildingID: Int?
     @Published var relocatingRotation: Int = 0
@@ -206,19 +209,26 @@ final class GameSession: ObservableObject {
             return
         }
 
+        if placingKind == .wall {
+            tapWallLine(point)
+            return
+        }
+
         if placingKind != nil {
             revision += 1
             return
         }
 
-        if let unit = fieldUnit(near: point) {
-            selectFieldUnit(unit.id)
+        let target = VillageSelection.resolve(tile: point, state: state)
+
+        if case .fieldUnit(let id) = target {
+            selectFieldUnit(id)
             bump()
             return
         }
 
-        if let hunter = hunter(near: point) {
-            selectHunter(hunter.id)
+        if case .hunter(let id) = target {
+            selectHunter(id)
             bump()
             return
         }
@@ -239,16 +249,17 @@ final class GameSession: ObservableObject {
             }
         }
 
-        if let person = person(near: point) {
-            selectPerson(person.id)
+        switch target {
+        case .person(let id):
+            selectPerson(id)
             bump()
             return
-        }
-
-        if let soldier = soldier(near: point) {
-            selectSoldier(soldier.id)
+        case .soldier(let id):
+            selectSoldier(id)
             bump()
             return
+        default:
+            break
         }
 
         if let deposit = engine.state.map.terrain(at: point).depositKind {
@@ -258,15 +269,16 @@ final class GameSession: ObservableObject {
             inspectedDeposit = nil
         }
 
-        if let building = state.building(at: point) {
-            selectedBuildingID = building.id
+        switch target {
+        case .building(let id):
+            selectedBuildingID = id
             selectedPathTile = nil
             deselectUnits(keepWaypoint: false)
-        } else if DesirePaths.isEstablished(state, at: point) {
-            selectedPathTile = point
+        case .path(let pathTile):
+            selectedPathTile = pathTile
             selectedBuildingID = nil
             deselectUnits(keepWaypoint: false)
-        } else {
+        default:
             selectedBuildingID = nil
             selectedPathTile = nil
             if !hasSelectedMovableUnit {
@@ -455,9 +467,17 @@ final class GameSession: ObservableObject {
         placingRotation = 0
         showBuildMenu = false
         deselectUnits()
+        wallLineStart = nil
+        wallLineEnd = nil
+        wallLineAwaitingEnd = false
         let draft = PlacementFlow.beginConstruct(kind: kind, cameraTile: cameraCenterTile, state: state)
         previewOrigin = draft.origin
-        if let deposit = DepositKind.matching(building: kind) {
+        if kind == .wall {
+            wallLineStart = draft.origin
+            wallLineEnd = draft.origin
+            wallLineAwaitingEnd = true
+            placementHint = "Wskaż początek muru, potem koniec. Możesz też przeciągnąć linię."
+        } else if let deposit = DepositKind.matching(building: kind) {
             let tiles = Deposits.highlightTiles(for: kind, on: state.map)
             if tiles.isEmpty {
                 placementHint = "Brak złóż: \(deposit.polishName)."
@@ -468,6 +488,73 @@ final class GameSession: ObservableObject {
             placementHint = nil
         }
         revision += 1
+    }
+
+    var wallLinePlan: WallLine.Plan? {
+        guard placingKind == .wall, let start = wallLineStart ?? previewOrigin else { return nil }
+        let end = wallLineEnd ?? start
+        return WallLine.plan(from: start, to: end, state: state)
+    }
+
+    func tapWallLine(_ point: GridPoint) {
+        if wallLineStart == nil || !wallLineAwaitingEnd {
+            wallLineStart = point
+            wallLineEnd = point
+            previewOrigin = point
+            wallLineAwaitingEnd = true
+            placementHint = "Wskaż koniec muru albo przeciągnij linię."
+        } else {
+            wallLineEnd = point
+            previewOrigin = wallLineStart
+            wallLineAwaitingEnd = false
+            placementHint = wallLineSummary
+        }
+        revision += 1
+    }
+
+    func beginWallLineDrag(at point: GridPoint) {
+        wallLineStart = point
+        wallLineEnd = point
+        previewOrigin = point
+        wallLineAwaitingEnd = true
+        placementHint = "Przeciągnij do końca muru."
+        revision += 1
+    }
+
+    func dragWallLine(to point: GridPoint) {
+        guard placingKind == .wall else { return }
+        if wallLineStart == nil {
+            wallLineStart = point
+        }
+        wallLineEnd = point
+        previewOrigin = wallLineStart
+        wallLineAwaitingEnd = true
+        placementHint = wallLineSummary
+        revision += 1
+    }
+
+    func endWallLineDrag() {
+        wallLineAwaitingEnd = false
+        placementHint = wallLineSummary
+        revision += 1
+    }
+
+    var wallLineSummary: String {
+        guard let plan = wallLinePlan else { return "Wskaż początek i koniec muru." }
+        if plan.segmentCount == 0 {
+            return "Brak wolnych pól na tej linii."
+        }
+        var parts = ["\(plan.segmentCount) odc. muru"]
+        if plan.neededStone > 0 {
+            parts.append("\(plan.neededStone) kamienia")
+        }
+        if plan.neededPlanks > 0 {
+            parts.append("\(plan.neededPlanks) desek")
+        }
+        if !plan.blockedTiles.isEmpty {
+            parts.append("\(plan.blockedTiles.count) zajętych")
+        }
+        return parts.joined(separator: " · ")
     }
 
     func beginCastlePreviewIfNeeded() {
@@ -487,6 +574,9 @@ final class GameSession: ObservableObject {
         }
         let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
         guard let kind else { return false }
+        if kind == .wall {
+            return wallLinePlan?.isValid == true
+        }
         return Placement.validate(kind: kind, origin: origin, rotation: kind == .castle ? 0 : placingRotation, state: state) == nil
     }
 
@@ -507,15 +597,35 @@ final class GameSession: ObservableObject {
             return
         }
         guard let kind = placingKind, let origin = previewOrigin else { return }
+        if kind == .wall {
+            let start = wallLineStart ?? origin
+            let end = wallLineEnd ?? start
+            if let error = engine.placeWallLine(from: start, to: end) {
+                alertText = polish(error)
+                revision += 1
+            } else {
+                clearPlacement()
+                bump()
+            }
+            return
+        }
         if let error = engine.placeBuilding(kind: kind, origin: origin, rotation: placingRotation) {
             alertText = polish(error)
             revision += 1
         } else {
-            placingKind = nil
-            previewOrigin = nil
-            placementHint = nil
+            clearPlacement()
             bump()
         }
+    }
+
+    private func clearPlacement() {
+        placingKind = nil
+        previewOrigin = nil
+        placementHint = nil
+        wallLineStart = nil
+        wallLineEnd = nil
+        wallLineAwaitingEnd = false
+        draggingBuilding = false
     }
 
     func cancelPlacement() {
@@ -528,10 +638,7 @@ final class GameSession: ObservableObject {
             revision += 1
             return
         }
-        placingKind = nil
-        previewOrigin = nil
-        placementHint = nil
-        draggingBuilding = false
+        clearPlacement()
         revision += 1
     }
 
@@ -558,8 +665,7 @@ final class GameSession: ObservableObject {
             alertText = reason
             return
         }
-        placingKind = nil
-        previewOrigin = nil
+        clearPlacement()
         selectedBuildingID = nil
         relocatingBuildingID = nil
         draggingBuilding = false
@@ -651,6 +757,11 @@ final class GameSession: ObservableObject {
     }
 
     func beginBuildingDrag(fingerTile: GridPoint, hitBuildingID: Int?) {
+        if placingKind == .wall {
+            beginWallLineDrag(at: fingerTile)
+            draggingBuilding = true
+            return
+        }
         if layoutEditMode, relocatingBuildingID == nil, let hitBuildingID {
             beginRelocate(hitBuildingID)
         }
@@ -661,12 +772,21 @@ final class GameSession: ObservableObject {
     }
 
     func dragBuilding(to fingerTile: GridPoint) {
+        if placingKind == .wall {
+            dragWallLine(to: fingerTile)
+            return
+        }
         guard draggingBuilding, ghostIsMovable else { return }
         previewOrigin = PlacementFlow.origin(finger: fingerTile, grabOffset: dragGrabOffset)
         revision += 1
     }
 
     func endBuildingDrag() {
+        if placingKind == .wall {
+            draggingBuilding = false
+            endWallLineDrag()
+            return
+        }
         draggingBuilding = false
         revision += 1
     }
@@ -687,6 +807,9 @@ final class GameSession: ObservableObject {
         }
         let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
         guard let kind else { return false }
+        if kind == .wall, let plan = wallLinePlan {
+            return plan.tiles.contains(tile)
+        }
         return PlacementFlow.footprintContains(
             kind: kind,
             origin: origin,
@@ -719,7 +842,7 @@ final class GameSession: ObservableObject {
     func newGame() {
         engine.replaceState(.newGame())
         exitLayoutEdit()
-        placingKind = nil
+        clearPlacement()
         deselectUnits()
         selectedPathTile = nil
         waypoint = nil

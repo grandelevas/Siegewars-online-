@@ -29,6 +29,7 @@
 - Budynki mają rozmiary na siatce i można je obracać: małe 2 na 2, średnie 3 na 3, duże 4 na 4, zamek 6 na 6.
 - Edycja układu ma jedno wejście w HUD. W tym trybie oraz przy stawianiu nowego budynku gracz łapie budynek palcem i przesuwa go po mapie. Zielony cień podąża za palcem, a na zajętym albo złym polu robi się czerwony. Przeciąganie pustego terenu nadal przesuwa kamerę. Obrót, potwierdzenie i anulowanie zostają na pasku.
 - Segment muru zajmuje 1 na 1, brama 3 na 1, a wieża obronna 2 na 2.
+- Mur stawia się linią od początku do końca. Podgląd pokazuje prosty albo narożny ciąg, wolne pola na zielono i zajęte na czerwono, a zatwierdzenie kolejkuje wszystkie wolne odcinki. Koszt kamienia rośnie z liczbą segmentów.
 - Spichlerz, baraki, farma, hodowle i huty są dużymi budynkami. Większość budynków produkcyjnych jest średnia, a małe chaty i domy są małe.
 - Robocza lista budynków ekonomicznych: zamek, spichlerz, budynki mieszkalne, baraki, leśniczówka, chata drwala, tartak, chata myśliwego, kamieniołom, kopalnia węgla, kopalnia żelaza, kopalnia złota, farma pszenicy, młyn, piekarnia, ujęcie wody, hodowla świń, rzeźnia, chata rybaka, huta żelaza, huta złota, mennica, kuźnia broni, płatnerz, łuczarz i hodowla osłów.
 - Kuźnia broni robi miecze i włócznie. Płatnerz robi tarcze, zbroje i lekkie zbroje. Łuczarz robi łuki i strzały.
@@ -83,7 +84,7 @@
 - Ludzie wydeptują ścieżki: częsty ruch zostawia ślad w trawie, a stała ścieżka staje się `Wydeptaną ścieżką`. Gracz może ulepszyć odcinek ścieżki za kamień do `Brukowanej drogi`. Ulepszenie zamku brukuje ustalone ścieżki w promieniu około 7 pól, a ulepszenie innego budynku w promieniu około 4 pól. Ścieżka daje +10% prędkości, bruk +35%. Drogi nie powstają na stromych ścianach gór.
 - Budynki, mury, las, góry i woda blokują przejście.
 - Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku. Na mapie 3D widać marsz i pracę: drwal rąbie tylko stojąc przy drzewie, rybak łowi przy brzegu, a budowniczowie pracują na placu po dostawie materiałów.
-- W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Nad domami i budynkami unosi się animowane Zzz. Wojsko, zwiad i bitwy działają bez zmian.
+- W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Nad domami i budynkami unosi się animowane Zzz. Śpiący pracownicy nie przechwytują stuknięcia — budynek da się zaznaczyć dniem i nocą. Wojsko, zwiad i bitwy działają bez zmian.
 - Gdy posadzone przez leśniczego drzewa dorosną, w nowym lesie pojawiają się jelenie i króliki, z limitem na skupisko.
 - Tragarz bez osła niesie jeden towar. Tragarz z osłem niesie cztery towary i porusza się szybciej.
 - Osły nie jedzą, nie mają limitu i są automatycznie przydzielane tragarzom.

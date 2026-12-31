@@ -863,10 +863,6 @@ struct PathPanel: View {
                         session.upgradeSelectedPath()
                     }
                 }
-                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, compact: true) {
-                    session.deselectPath()
-                    session.bump()
-                }
                 MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
                     session.deselectPath()
                     session.bump()

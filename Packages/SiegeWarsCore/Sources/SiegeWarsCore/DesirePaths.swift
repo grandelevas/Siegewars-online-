@@ -59,6 +59,11 @@ public struct PathInspection: Equatable, Sendable {
 
 /// Foot-traffic wear, established dirt paths, and cobbled upgrades.
 public enum DesirePaths {
+    private static let allowedLock = NSLock()
+    private static var allowedSeed: UInt64?
+    private static var allowedSize = 0
+    private static var allowedMask: [Bool] = []
+
     public static func tileCount(for map: GameMap) -> Int {
         max(0, map.size * map.size)
     }
@@ -66,6 +71,36 @@ public enum DesirePaths {
     /// Gentle walkable ground and carved mountain passes may hold a path.
     /// Steep unwalkable mountain faces and water never can.
     public static func canHoldPath(on map: GameMap, at point: GridPoint) -> Bool {
+        guard map.inBounds(point) else { return false }
+        return pathAllowedMask(for: map)[map.index(point)]
+    }
+
+    public static func pathAllowedMask(for map: GameMap) -> [Bool] {
+        allowedLock.lock()
+        if allowedSeed == map.seed, allowedSize == map.size, allowedMask.count == tileCount(for: map) {
+            let cached = allowedMask
+            allowedLock.unlock()
+            return cached
+        }
+        allowedLock.unlock()
+
+        let count = tileCount(for: map)
+        var mask = Array(repeating: false, count: count)
+        if map.size > 0 {
+            for i in 0..<count {
+                mask[i] = computeCanHoldPath(on: map, at: map.point(at: i))
+            }
+        }
+
+        allowedLock.lock()
+        allowedSeed = map.seed
+        allowedSize = map.size
+        allowedMask = mask
+        allowedLock.unlock()
+        return mask
+    }
+
+    private static func computeCanHoldPath(on map: GameMap, at point: GridPoint) -> Bool {
         guard map.inBounds(point) else { return false }
         switch map.terrain(at: point) {
         case .water, .mountains:
@@ -179,12 +214,13 @@ public enum DesirePaths {
     }
 
     public static func surface(on state: GameState, at point: GridPoint) -> PathSurface {
-        guard canHoldPath(on: state.map, at: point) else { return .none }
-        if state.pathGrade.count == tileCount(for: state.map) {
-            if let stored = PathSurface(rawValue: state.pathGrade[state.map.index(point)]), stored != .none {
-                return stored
-            }
+        guard state.map.inBounds(point) else { return .none }
+        let count = tileCount(for: state.map)
+        if state.pathGrade.count == count {
+            let stored = PathSurface(rawValue: state.pathGrade[state.map.index(point)]) ?? .none
+            if stored != .none { return stored }
         }
+        guard canHoldPath(on: state.map, at: point) else { return .none }
         let value = wear(on: state, at: point)
         if value >= Catalog.pathEstablishedWear { return .dirt }
         if value >= Catalog.pathFaintWear { return .faint }
@@ -223,16 +259,15 @@ public enum DesirePaths {
 
     /// Compact signature of visible path tiers so the atlas rebakes only when a
     /// trail appears, a path becomes permanent, or a road is upgraded.
+    /// Hashes stored grades only — never samples height or rebuilds a texture.
     public static func visualSignature(_ state: GameState) -> String {
-        var hasher = 0
-        let count = tileCount(for: state.map)
-        for i in 0..<count {
-            let point = state.map.point(at: i)
-            let kind = surface(on: state, at: point)
-            if kind == .none { continue }
-            hasher = hasher &* 16777619 &+ point.x &* 73856093 &+ point.y &* 19349663 &+ Int(kind.rawValue)
+        var hasher = 2_166_136_261
+        let grades = state.pathGrade
+        for i in grades.indices where grades[i] != 0 {
+            hasher = hasher &* 16_777_619 &+ i &+ Int(grades[i])
         }
-        return "\(count):\(hasher)"
+        hasher = hasher &* 16_777_619 &+ grades.count
+        return "\(grades.count):\(hasher)"
     }
 
     public static func speedMultiplier(on state: GameState, at point: GridPoint) -> Double {

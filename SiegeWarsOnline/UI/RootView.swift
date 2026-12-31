@@ -268,7 +268,7 @@ struct PlacementBar: View {
                     .font(.caption.bold())
                     .clashText()
                 Spacer()
-                Text(session.placementPreviewIsValid ? "Miejsce wolne — złap cień i przesuń" : "Niedozwolone miejsce")
+                Text(placementStatusText)
                     .font(.caption2.bold())
                     .foregroundStyle(session.placementPreviewIsValid ? MedievalTheme.moss : MedievalTheme.crimson)
             }
@@ -281,6 +281,13 @@ struct PlacementBar: View {
         .padding(10)
         .medievalPanel(corner: 10)
     }
+
+    private var placementStatusText: String {
+        if session.placingKind == .wall {
+            return session.wallLineSummary
+        }
+        return session.placementPreviewIsValid ? "Miejsce wolne — złap cień i przesuń" : "Niedozwolone miejsce"
+    }
 }
 
 struct PlacementConfirmBar: View {
@@ -289,8 +296,10 @@ struct PlacementConfirmBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, compact: true) {
-                session.rotatePlacement()
+            if session.placingKind != .wall {
+                MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, compact: true) {
+                    session.rotatePlacement()
+                }
             }
             MedievalTileButton(title: confirmTitle, systemImage: "checkmark", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, compact: true) {
                 session.confirmPlacement()
@@ -320,10 +329,6 @@ struct UnitCommandBar: View {
                         .clashText()
                 }
                 Spacer(minLength: 8)
-                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, compact: true) {
-                    session.deselectUnits()
-                    session.bump()
-                }
                 MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
                     session.deselectUnits()
                     session.bump()

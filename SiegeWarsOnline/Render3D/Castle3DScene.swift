@@ -11,6 +11,7 @@ final class Castle3DScene: Scene3DWorld {
     private let terrainRoot = SCNNode()
     private let waterRoot = SCNNode()
     private let natureRoot = SCNNode()
+    private let wheatRoot = SCNNode()
     private let buildingRoot = SCNNode()
     private let unitRoot = SCNNode()
     private let overlayRoot = SCNNode()
@@ -23,6 +24,8 @@ final class Castle3DScene: Scene3DWorld {
     private var statusSignature = ""
     private var markerSignature = ""
     private var pathSignature = ""
+    private var wheatSignature = ""
+    private var wheatStages: [Int: WheatStage] = [:]
     private var lastPathBakeAt = Date.distantPast
     private var modelsReady = false
     private var unitNodes: [Int: SCNNode] = [:]
@@ -41,6 +44,9 @@ final class Castle3DScene: Scene3DWorld {
     func capturesBuildingDrag(at viewPoint: CGPoint, viewSize: CGSize, pose: Camera3DMath.Pose, lookAtY: Double) -> Bool {
         guard let session = sessionProvider?() else { return false }
         let field = cachedField(for: session.state.map)
+        if session.placingKind == .wall {
+            return true
+        }
         if ghostIsActive(session), hitsGhost(session: session, at: viewPoint, viewSize: viewSize, pose: pose, lookAtY: lookAtY, field: field) {
             return true
         }
@@ -60,7 +66,7 @@ final class Castle3DScene: Scene3DWorld {
 
     init() {
         lighting.install(in: scnScene)
-        [terrainRoot, waterRoot, natureRoot, buildingRoot, unitRoot, overlayRoot, statusRoot, markerRoot].forEach {
+        [terrainRoot, waterRoot, natureRoot, wheatRoot, buildingRoot, unitRoot, overlayRoot, statusRoot, markerRoot].forEach {
             scnScene.rootNode.addChildNode($0)
         }
         terrainRoot.name = "terrain3D"
@@ -82,6 +88,7 @@ final class Castle3DScene: Scene3DWorld {
         guard let session = sessionProvider?() else { return }
         if library.isReady { modelsReady = true }
         rebuildWorldIfNeeded(session)
+        refreshWheat(session)
         recenterOnVillageIfNeeded(session)
         refreshBuildings(session, time: time)
         refreshUnits(session, time: time)
@@ -190,6 +197,18 @@ final class Castle3DScene: Scene3DWorld {
             session.tapTile(hit.tile)
             return
         }
+        if session.placingKind == .wall {
+            guard let tile = Scene3DHit.terrainTile(
+                at: viewPoint,
+                viewSize: viewSize,
+                pose: pose,
+                lookAtY: lookAtY,
+                map: session.state.map,
+                field: field
+            ) else { return }
+            session.tapWallLine(tile)
+            return
+        }
         if ghostIsActive(session) {
             return
         }
@@ -293,6 +312,7 @@ final class Castle3DScene: Scene3DWorld {
         let map = session.state.map
         let signature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
         let pathSig = DesirePaths.visualSignature(session.state)
+            + "|" + session.state.wheatPatches.map { "\($0.tile.x),\($0.tile.y)" }.joined(separator: ",")
         if mapSeed != map.seed || terrainRoot.childNodes.isEmpty {
             mapSeed = map.seed
             terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
@@ -303,7 +323,7 @@ final class Castle3DScene: Scene3DWorld {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             treeSignature = ""
-        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 0.7 {
+        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 1.0 {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             if let built = terrainRoot.childNode(withName: "terrain3D", recursively: false) {
@@ -321,7 +341,6 @@ final class Castle3DScene: Scene3DWorld {
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         let map = session.state.map
         treeSignature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
-            + "|" + session.state.wheatPatches.map { "\($0.id):\($0.stage.rawValue)" }.joined(separator: ",")
         guard library.isReady else { return }
 
         for tree in map.treeEntities {
@@ -330,13 +349,6 @@ final class Castle3DScene: Scene3DWorld {
                 node.name = "tree-\(tree.id)"
                 natureRoot.addChildNode(node)
             }
-        }
-
-        for patch in session.state.wheatPatches {
-            let node = wheatNode(patch)
-            node.position = World3D.tileCenter(map: map, patch.tile, lift: 0.02)
-            node.name = "wheat-\(patch.id)"
-            natureRoot.addChildNode(node)
         }
 
         for y in 0..<map.size {
@@ -360,38 +372,99 @@ final class Castle3DScene: Scene3DWorld {
         scatterGroundCover(map: map)
     }
 
-    private func wheatNode(_ patch: WheatPatch) -> SCNNode {
-        let root = SCNNode()
+    private func refreshWheat(_ session: GameSession) {
+        let patches = session.state.wheatPatches
+        let signature = patches.map {
+            "\($0.id):\($0.stage.rawValue):\($0.tile.x),\($0.tile.y)"
+        }.joined(separator: ",")
+        guard signature != wheatSignature else { return }
+        wheatSignature = signature
+        let map = session.state.map
+        var seen = Set<Int>()
+        for patch in patches {
+            seen.insert(patch.id)
+            if wheatStages[patch.id] == patch.stage,
+               wheatRoot.childNode(withName: "wheat-\(patch.id)", recursively: false) != nil {
+                continue
+            }
+            wheatRoot.childNode(withName: "wheat-\(patch.id)", recursively: false)?.removeFromParentNode()
+            let node = wheatNode(patch)
+            node.position = World3D.tileCenter(map: map, patch.tile, lift: 0.02)
+            node.name = "wheat-\(patch.id)"
+            wheatRoot.addChildNode(node)
+            wheatStages[patch.id] = patch.stage
+        }
+        for node in wheatRoot.childNodes {
+            guard let name = node.name, name.hasPrefix("wheat-"),
+                  let id = Int(name.dropFirst(6)),
+                  !seen.contains(id) else { continue }
+            node.removeFromParentNode()
+            wheatStages[id] = nil
+        }
+    }
+
+    private static let wheatSoilGeometry: SCNBox = {
         let soil = SCNBox(width: 2.2, height: 0.06, length: 2.2, chamferRadius: 0.04)
-        soil.firstMaterial?.diffuse.contents = UIColor(red: 0.42, green: 0.30, blue: 0.16, alpha: 1)
-        soil.firstMaterial?.lightingModel = .lambert
-        let soilNode = SCNNode(geometry: soil)
-        soilNode.position.y = 0.03
-        root.addChildNode(soilNode)
-        let stalkCount: Int
+        let material = SCNMaterial()
+        material.diffuse.contents = UIColor(red: 0.42, green: 0.30, blue: 0.16, alpha: 1)
+        material.lightingModel = .lambert
+        soil.materials = [material]
+        return soil
+    }()
+
+    private static func wheatStalkGeometry(for stage: WheatStage) -> SCNCylinder {
         let height: CGFloat
         let color: UIColor
+        switch stage {
+        case .sown:
+            height = 0.18
+            color = UIColor(red: 0.55, green: 0.62, blue: 0.28, alpha: 1)
+        case .sprouts:
+            height = 0.55
+            color = UIColor(red: 0.38, green: 0.68, blue: 0.22, alpha: 1)
+        case .ripe:
+            height = 1.05
+            color = UIColor(red: 0.86, green: 0.70, blue: 0.22, alpha: 1)
+        }
+        let stalk = SCNCylinder(radius: 0.035, height: height)
+        let material = SCNMaterial()
+        material.diffuse.contents = color
+        material.lightingModel = .lambert
+        stalk.materials = [material]
+        return stalk
+    }
+
+    private static let wheatSownStalk = wheatStalkGeometry(for: .sown)
+    private static let wheatSproutStalk = wheatStalkGeometry(for: .sprouts)
+    private static let wheatRipeStalk = wheatStalkGeometry(for: .ripe)
+
+    private func wheatNode(_ patch: WheatPatch) -> SCNNode {
+        let root = SCNNode()
+        let soilNode = SCNNode(geometry: Self.wheatSoilGeometry)
+        soilNode.position.y = 0.03
+        soilNode.castsShadow = false
+        root.addChildNode(soilNode)
+        let stalkCount: Int
+        let height: Float
+        let geometry: SCNGeometry
         switch patch.stage {
         case .sown:
             stalkCount = 3
             height = 0.18
-            color = UIColor(red: 0.55, green: 0.62, blue: 0.28, alpha: 1)
+            geometry = Self.wheatSownStalk
         case .sprouts:
             stalkCount = 6
             height = 0.55
-            color = UIColor(red: 0.38, green: 0.68, blue: 0.22, alpha: 1)
+            geometry = Self.wheatSproutStalk
         case .ripe:
             stalkCount = 8
             height = 1.05
-            color = UIColor(red: 0.86, green: 0.70, blue: 0.22, alpha: 1)
+            geometry = Self.wheatRipeStalk
         }
         for i in 0..<stalkCount {
-            let stalk = SCNCylinder(radius: 0.035, height: height)
-            stalk.firstMaterial?.diffuse.contents = color
-            stalk.firstMaterial?.lightingModel = .lambert
-            let node = SCNNode(geometry: stalk)
+            let node = SCNNode(geometry: geometry)
             let angle = Float(i) / Float(max(stalkCount, 1)) * Float.pi * 2
-            node.position = SCNVector3(cos(angle) * 0.55, Float(height) * 0.5, sin(angle) * 0.55)
+            node.position = SCNVector3(cos(angle) * 0.55, height * 0.5, sin(angle) * 0.55)
             node.castsShadow = false
             root.addChildNode(node)
         }
@@ -931,6 +1004,9 @@ final class Castle3DScene: Scene3DWorld {
             "\(session.placingKind?.rawValue ?? "-")",
             "\(session.placingRotation)",
             "\(session.previewOrigin?.x ?? -1),\(session.previewOrigin?.y ?? -1)",
+            "\(session.wallLineStart?.x ?? -1),\(session.wallLineStart?.y ?? -1)",
+            "\(session.wallLineEnd?.x ?? -1),\(session.wallLineEnd?.y ?? -1)",
+            "\(session.wallLinePlan?.segmentCount ?? -1)",
             "\(session.selectedBuildingID ?? -1)",
             "\(session.relocatingBuildingID ?? -1)",
             "\(session.relocatingRotation)",
@@ -964,10 +1040,51 @@ final class Castle3DScene: Scene3DWorld {
             SCNTransaction.commit()
             return
         }
-        if let origin = session.previewOrigin, let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
+        if session.placingKind == .wall, let plan = session.wallLinePlan {
+            addWallLineGhost(session: session, plan: plan)
+        } else if let origin = session.previewOrigin, let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
             addGhost(session: session, kind: kind, origin: origin, rotation: kind == .castle ? 0 : session.placingRotation, valid: session.placementPreviewIsValid)
         }
         SCNTransaction.commit()
+    }
+
+    private func addWallLineGhost(session: GameSession, plan: WallLine.Plan) {
+        let validSet = Set(plan.validTiles)
+        for tile in plan.tiles where session.state.map.inBounds(tile) {
+            let valid = validSet.contains(tile)
+            let ghost = library.instantiateStatic("buildings/wall") ?? SCNNode(geometry: SCNBox(width: 2.2, height: 2.4, length: 0.7, chamferRadius: 0.04))
+            fit(ghost, footprint: GridSize(1, 1))
+            Material3D.applyGhost(ghost, valid: valid)
+            ghost.position = World3D.tileCenter(map: session.state.map, tile)
+            if let next = neighborAlongWall(tile, in: plan.tiles) {
+                let dx = Float(next.x - tile.x)
+                let dz = Float(next.y - tile.y)
+                ghost.eulerAngles.y = atan2(dx, dz)
+            }
+            ghost.name = "ghost"
+            overlayRoot.addChildNode(ghost)
+            overlayRoot.addChildNode(
+                tileMarker(
+                    map: session.state.map,
+                    tile: tile,
+                    color: valid ? UIColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 0.4) : UIColor(red: 0.85, green: 0.2, blue: 0.18, alpha: 0.4),
+                    radius: 1.15
+                )
+            )
+        }
+        if session.state.map.inBounds(plan.start) {
+            overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: plan.start, color: UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 0.55), radius: 0.72))
+        }
+        if session.state.map.inBounds(plan.end) {
+            overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: plan.end, color: UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 0.55), radius: 0.72))
+        }
+    }
+
+    private func neighborAlongWall(_ tile: GridPoint, in tiles: [GridPoint]) -> GridPoint? {
+        guard let index = tiles.firstIndex(of: tile) else { return nil }
+        if index + 1 < tiles.count { return tiles[index + 1] }
+        if index > 0 { return tiles[index - 1] }
+        return nil
     }
 
     private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {
@@ -1004,7 +1121,7 @@ final class Castle3DScene: Scene3DWorld {
         let signature = session.state.buildings.map { building in
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
             let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
-            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(session.state.idleCivilians.count):\(building.origin.x),\(building.origin.y)"
+            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(building.origin.x),\(building.origin.y)"
         }.joined(separator: "|") + "|night:\(night)"
         guard signature != statusSignature else { return }
         statusSignature = signature
