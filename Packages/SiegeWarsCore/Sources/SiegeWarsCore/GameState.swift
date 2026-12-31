@@ -44,6 +44,10 @@ public struct GameState: Codable, Equatable, Sendable {
     public var pathWear: [UInt8]
     /// Per-tile path surface (`PathSurface` raw values). Empty on older saves.
     public var pathGrade: [UInt8]
+    /// Seconds since a unit last walked the tile. Empty on older saves until migration.
+    public var pathIdle: [Float]
+    /// Accumulated game time toward the next coarse path-decay pass.
+    public var pathDecayElapsed: Double
     public var wheatPatches: [WheatPatch]
     public var nextWheatID: Int
     public struct NextIDs: Codable, Equatable, Sendable {
@@ -66,7 +70,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case tick, gameTime, villageAgeSeconds, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
-        case hunterOrders, scoutIntel, pathWear, pathGrade, wheatPatches, nextWheatID
+        case hunterOrders, scoutIntel, pathWear, pathGrade, pathIdle, pathDecayElapsed, wheatPatches, nextWheatID
     }
 
     public init(
@@ -110,6 +114,8 @@ public struct GameState: Codable, Equatable, Sendable {
         scoutIntel: [String: ScoutIntel] = [:],
         pathWear: [UInt8] = [],
         pathGrade: [UInt8] = [],
+        pathIdle: [Float] = [],
+        pathDecayElapsed: Double = 0,
         wheatPatches: [WheatPatch] = [],
         nextWheatID: Int = 1
     ) {
@@ -153,6 +159,8 @@ public struct GameState: Codable, Equatable, Sendable {
         self.scoutIntel = scoutIntel
         self.pathWear = pathWear
         self.pathGrade = pathGrade
+        self.pathIdle = pathIdle
+        self.pathDecayElapsed = pathDecayElapsed
         self.wheatPatches = wheatPatches
         self.nextWheatID = nextWheatID
     }
@@ -199,6 +207,8 @@ public struct GameState: Codable, Equatable, Sendable {
         scoutIntel = try c.decodeIfPresent([String: ScoutIntel].self, forKey: .scoutIntel) ?? [:]
         pathWear = try c.decodeIfPresent([UInt8].self, forKey: .pathWear) ?? []
         pathGrade = try c.decodeIfPresent([UInt8].self, forKey: .pathGrade) ?? []
+        pathIdle = try c.decodeIfPresent([Float].self, forKey: .pathIdle) ?? []
+        pathDecayElapsed = try c.decodeIfPresent(Double.self, forKey: .pathDecayElapsed) ?? 0
         wheatPatches = try c.decodeIfPresent([WheatPatch].self, forKey: .wheatPatches) ?? []
         nextWheatID = try c.decodeIfPresent(Int.self, forKey: .nextWheatID) ?? 1
     }
@@ -241,6 +251,8 @@ public struct GameState: Codable, Equatable, Sendable {
             scoutIntel: [:],
             pathWear: [],
             pathGrade: [],
+            pathIdle: [],
+            pathDecayElapsed: 0,
             wheatPatches: [],
             nextWheatID: 1
         )

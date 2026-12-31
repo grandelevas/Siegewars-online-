@@ -7,7 +7,7 @@ Grywalny prototyp natywnej gry iOS: gospodarka zamku, mapa 100×100, transport t
 - Losowanie mapy 100×100 i postawienie zamku 6×6. Po postawieniu mapa zostaje na stałe.
 - Katalog budynków z GDD, obrót o 90°, place budowy, ulepszenia, anulowanie i wyburzanie.
 - 23 towary, osły, łańcuchy produkcji, magazyny, populacja, żywność i głód.
-- Tragarze z wyszukiwaniem ścieżki A*, wydeptywane ścieżki, brukowanie po ulepszeniu budynków, zapis JSON i nadrabianie offline.
+- Tragarze z wyszukiwaniem ścieżki A*, wydeptywane ścieżki, brukowanie po ulepszeniu budynków, zapis JSON i nadrabianie offline. Nieużywane drogi z czasem zarastają; bruk niszczeje wolniej niż ziemia.
 - Baraki, szkolenie miecznika / włócznika / łucznika, zwiad 3D z joystickiem i mgłą wojny, bitwa 3D, ranking (miecz + 2 wieńce).
 - Doba wioski trwa 12 godzin: 6 h dnia i 6 h nocy, z zegarem, wiekiem wioski i oświetleniem 3D. W nocy cywile śpią: produkcja, transport i budowa stają, a nad budynkami unosi się animowane **Zzz**. Wojsko, zwiad i bitwy działają bez zmian.
 - Pracownicy wychodzą z budynków do pracy: drwal rąbie tylko przy drzewie, rybak łowi przy brzegu, budowniczowie młotkują na placu, a tragarze i osły niosą widoczny towar.

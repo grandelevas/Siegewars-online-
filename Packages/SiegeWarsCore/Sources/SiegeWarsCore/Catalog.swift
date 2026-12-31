@@ -19,6 +19,16 @@ public enum Catalog {
     public static let pathMaxWear: UInt8 = 80
     public static let pathDirtSpeedBonusPercent = 10
     public static let pathStoneSpeedBonusPercent = 35
+    /// Coarse decay pass so unused roads fade without a per-frame scan.
+    public static let pathDecayIntervalSeconds: Double = 30
+    /// Dirt and faint trails start losing wear after this much unused game time.
+    public static let pathDirtIdleGraceSeconds: Double = 45 * 60
+    /// Wear lost by unused dirt/faint tiles on each decay pass after the grace period.
+    public static let pathDirtWearLossPerPass: UInt8 = 1
+    /// Cobble stays intact through this much unused game time.
+    public static let pathStoneIdleGraceSeconds: Double = 3 * 3600
+    /// After this much unused game time, cobble falls back to a dirt path.
+    public static let pathStoneToDirtSeconds: Double = 6 * 3600
     public static let pathUpgradeStonePerTile = 1
     /// Castle upgrades pave established dirt paths in this tile radius.
     public static let castlePathPaveRadius = 7
