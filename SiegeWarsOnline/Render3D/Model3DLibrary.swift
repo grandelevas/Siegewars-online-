@@ -32,6 +32,8 @@ final class Model3DLibrary: @unchecked Sendable {
     private var clipsReady = false
     private var playingClips: [ObjectIdentifier: String] = [:]
     private var fallbackNodes: Set<ObjectIdentifier> = []
+    private var lodPaused: Set<ObjectIdentifier> = []
+    private var cachedMinY: [ObjectIdentifier: Float] = [:]
 
     var isReady: Bool {
         lock.lock()
@@ -96,6 +98,7 @@ final class Model3DLibrary: @unchecked Sendable {
         }
         let clone = SceneKitClone.cloneSkinned(root)
         Material3D.prepareLoadedMaterials(on: clone, wind: false)
+        disableShadows(on: clone)
         applyRelaxedPose(on: clone, asset: key)
         return clone
     }
@@ -118,7 +121,10 @@ final class Model3DLibrary: @unchecked Sendable {
 
     func playEmbeddedClip(_ name: String, asset key: String, on node: SCNNode, loop: Bool = true, speed: CGFloat = 1) {
         lock.lock()
-        let clip = embeddedAnimations[key]?[name]
+        let clips = embeddedAnimations[key] ?? [:]
+        let clip = clips[name]
+            ?? clips.first(where: { $0.key.localizedCaseInsensitiveContains(name) })?.value
+            ?? (name == "Walk" ? (clips["walk"] ?? clips["Walking"] ?? clips["Run"]) : nil)
         lock.unlock()
         guard let clip else {
             applyRelaxedPose(on: node, asset: key)
@@ -128,9 +134,55 @@ final class Model3DLibrary: @unchecked Sendable {
     }
 
     func pauseAnimations(on node: SCNNode, paused: Bool) {
+        let id = ObjectIdentifier(node)
+        lock.lock()
+        if paused {
+            lodPaused.insert(id)
+        } else {
+            lodPaused.remove(id)
+        }
+        lock.unlock()
         setPaused(paused, on: node)
         node.enumerateChildNodes { child, _ in
             setPaused(paused, on: child)
+        }
+    }
+
+    func isLODPaused(_ node: SCNNode) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return lodPaused.contains(ObjectIdentifier(node))
+    }
+
+    func cachedModelMinY(on node: SCNNode) -> Float {
+        let id = ObjectIdentifier(node)
+        lock.lock()
+        if let cached = cachedMinY[id] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let value = World3D.modelMinY(node)
+        lock.lock()
+        cachedMinY[id] = value
+        lock.unlock()
+        return value
+    }
+
+    func forgetNode(_ node: SCNNode) {
+        let id = ObjectIdentifier(node)
+        lock.lock()
+        playingClips.removeValue(forKey: id)
+        lodPaused.remove(id)
+        cachedMinY.removeValue(forKey: id)
+        fallbackNodes.remove(id)
+        lock.unlock()
+    }
+
+    private func disableShadows(on root: SCNNode) {
+        root.castsShadow = false
+        root.enumerateChildNodes { child, _ in
+            child.castsShadow = false
         }
     }
 
@@ -206,14 +258,21 @@ final class Model3DLibrary: @unchecked Sendable {
         }
         lock.lock()
         playingClips[id] = named
+        let paused = lodPaused.contains(id)
         lock.unlock()
+        if paused {
+            pauseAnimations(on: node, paused: true)
+        }
     }
 
     private func setSpeed(_ speed: CGFloat, clip: String, on node: SCNNode) {
+        let paused = isLODPaused(node)
         forEachNode(in: node) { child in
             guard let player = child.animationPlayer(forKey: clip) else { return }
             player.speed = speed
-            if player.paused {
+            if paused {
+                player.paused = true
+            } else if player.paused {
                 player.play()
             }
         }

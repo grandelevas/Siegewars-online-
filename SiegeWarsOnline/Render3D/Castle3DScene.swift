@@ -27,6 +27,8 @@ final class Castle3DScene: Scene3DWorld {
     private var unitNodes: [Int: SCNNode] = [:]
     private var unitClips: [Int: String] = [:]
     private var unitMotion: [Int: (x: Double, y: Double, time: TimeInterval)] = [:]
+    private var unitMinY: [Int: Float] = [:]
+    private var lastCullTime: TimeInterval = 0
     private var pendingFocus: (x: Double, z: Double)?
     private var centeredOnCastle = false
     private var heightfield: Heightfield3D.Field?
@@ -87,7 +89,10 @@ final class Castle3DScene: Scene3DWorld {
         refreshGroundMarkers(session)
         followGroundMarkers(session)
         spinAnimatedParts(time: time)
-        cullAndPause(session)
+        if time - lastCullTime >= 0.12 {
+            lastCullTime = time
+            cullAndPause(session)
+        }
         if session.state.phase == .mapSelect && session.previewOrigin == nil {
             session.beginCastlePreviewIfNeeded()
         }
@@ -405,8 +410,7 @@ final class Castle3DScene: Scene3DWorld {
                     let oy = 0.2 + Double(rng.int(in: 0..<60)) / 100
                     node.position = World3D.position(map: map, gridX: Double(x) + ox, gridY: Double(y) + oy)
                     node.eulerAngles.y = Float(rng.int(in: 0..<12)) * Float(0.5)
-                    let tiny = key.contains("flower") || key.contains("grass") || key.contains("clover") || key.contains("pebble")
-                    node.castsShadow = !tiny
+                    node.castsShadow = false
                     chunk.addChildNode(node)
                 }
                 natureRoot.addChildNode(chunk)
@@ -419,13 +423,13 @@ final class Castle3DScene: Scene3DWorld {
         node.position = World3D.tileCenter(map: map, point)
         node.scale = SCNVector3(scale, scale, scale)
         node.eulerAngles.y = yaw
-        node.castsShadow = true
+        node.castsShadow = false
         natureRoot.addChildNode(node)
     }
 
     private func refreshBuildings(_ session: GameSession, time: TimeInterval) {
         let signature = session.state.buildings.map {
-            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\(Int($0.progress * 20)):\($0.origin.x),\($0.origin.y)"
+            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\($0.origin.x),\($0.origin.y)"
         }.joined(separator: "|") + " reloc:\(session.relocatingBuildingID ?? -1) ready:\(library.isReady) rev:\(library.revision)"
         guard signature != buildingSignature else { return }
         buildingSignature = signature
@@ -559,7 +563,7 @@ final class Castle3DScene: Scene3DWorld {
             let angle = Float(seed + index) * 1.7
             prop.position = SCNVector3(cos(angle) * Float(3.4), 0, sin(angle) * Float(3.4))
             prop.eulerAngles.y = angle
-            prop.castsShadow = true
+            prop.castsShadow = false
             node.addChildNode(prop)
         }
     }
@@ -573,6 +577,7 @@ final class Castle3DScene: Scene3DWorld {
         }
         guard let key, let animal = library.instantiateSkinned(key) else { return }
         animal.position = SCNVector3(2.2, 0, -1.6)
+        animal.castsShadow = false
         library.playEmbeddedClip("Idle", asset: key, on: animal, loop: true)
         node.addChildNode(animal)
         _ = map
@@ -595,6 +600,8 @@ final class Castle3DScene: Scene3DWorld {
             unitNodes[agent.id] = node
             let gridX = agent.x + 0.5
             let gridY = agent.y + 0.5
+            let minY = unitMinY[agent.id] ?? library.cachedModelMinY(on: node)
+            unitMinY[agent.id] = minY
             SCNTransaction.begin()
             SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
@@ -602,15 +609,20 @@ final class Castle3DScene: Scene3DWorld {
                 gridX: gridX,
                 gridY: gridY,
                 node: node,
-                field: cachedField(for: session.state.map)
+                field: cachedField(for: session.state.map),
+                cachedMinY: minY
             )
-            if agent.moving {
+            if agent.moving || agent.facing != 0 {
                 node.eulerAngles.y = World3D.yawFacing(dx: cos(agent.facing), dy: sin(agent.facing))
             }
             node.opacity = agent.hidden ? 0.38 : 1
             SCNTransaction.commit()
             let tilesPerSecond = measuredSpeed(id: agent.id, x: agent.x, y: agent.y, time: time, moving: agent.moving)
-            playClip(for: agent, on: node, tilesPerSecond: tilesPerSecond)
+            if !library.isLODPaused(node) {
+                playClip(for: agent, on: node, tilesPerSecond: tilesPerSecond)
+            }
+            CarriedGood3D.attach(good: agent.cargo, to: node, donkey: false)
+            CarriedGood3D.attachFishingRod(to: node, visible: agent.action == .fish && !agent.moving)
             if agent.selected {
                 attachSelection(to: node)
             } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
@@ -624,6 +636,8 @@ final class Castle3DScene: Scene3DWorld {
                 seen.insert(donkeyID)
                 let donkey = resolvedAnimalNode(key: "animals/donkey", id: donkeyID)
                 unitNodes[donkeyID] = donkey
+                let donkeyMinY = unitMinY[donkeyID] ?? library.cachedModelMinY(on: donkey)
+                unitMinY[donkeyID] = donkeyMinY
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
                 donkey.position = World3D.groundedPosition(
@@ -631,15 +645,21 @@ final class Castle3DScene: Scene3DWorld {
                     gridX: agent.x + 0.28,
                     gridY: agent.y + 0.42,
                     node: donkey,
-                    field: cachedField(for: session.state.map)
+                    field: cachedField(for: session.state.map),
+                    cachedMinY: donkeyMinY
                 )
+                donkey.eulerAngles.y = World3D.yawFacing(dx: cos(agent.facing), dy: sin(agent.facing))
+                    + Float(VillageLife.donkeyYawOffset)
                 SCNTransaction.commit()
-                library.playEmbeddedClip(
-                    agent.moving ? "Walk" : "Idle",
-                    asset: "animals/donkey",
-                    on: donkey,
-                    speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: Catalog.carrierSpeedDonkey))
-                )
+                if !library.isLODPaused(donkey) {
+                    library.playEmbeddedClip(
+                        agent.moving ? "Walk" : "Idle",
+                        asset: "animals/donkey",
+                        on: donkey,
+                        speed: CGFloat(Catalog.walkPlaybackSpeed(tilesPerSecond: Catalog.carrierSpeedDonkey))
+                    )
+                }
+                CarriedGood3D.attach(good: agent.cargo, to: donkey, donkey: true)
             }
         }
 
@@ -650,6 +670,8 @@ final class Castle3DScene: Scene3DWorld {
                 var agent = VisualAgent(id: sid, x: 0, y: 0, kind: .soldier)
                 let node = resolvedSoldierNode(kind: soldier.kind, id: sid)
                 unitNodes[sid] = node
+                let soldierMinY = unitMinY[sid] ?? library.cachedModelMinY(on: node)
+                unitMinY[sid] = soldierMinY
                 SCNTransaction.begin()
                 SCNTransaction.disableActions = true
                 if let defenseID = soldier.assignedDefenseBuildingID, let defense = session.state.building(id: defenseID) {
@@ -658,7 +680,8 @@ final class Castle3DScene: Scene3DWorld {
                         gridX: Double(defense.origin.x) + 0.5,
                         gridY: Double(defense.origin.y) + 0.5,
                         node: node,
-                        field: cachedField(for: session.state.map)
+                        field: cachedField(for: session.state.map),
+                        cachedMinY: soldierMinY
                     )
                     agent.x = Double(defense.origin.x)
                     agent.y = Double(defense.origin.y)
@@ -672,7 +695,8 @@ final class Castle3DScene: Scene3DWorld {
                         gridX: gx,
                         gridY: gy,
                         node: node,
-                        field: cachedField(for: session.state.map)
+                        field: cachedField(for: session.state.map),
+                        cachedMinY: soldierMinY
                     )
                 }
                 SCNTransaction.commit()
@@ -686,10 +710,12 @@ final class Castle3DScene: Scene3DWorld {
         }
 
         for (id, node) in unitNodes where !seen.contains(id) {
+            library.forgetNode(node)
             node.removeFromParentNode()
             unitNodes.removeValue(forKey: id)
             unitClips.removeValue(forKey: id)
             unitMotion.removeValue(forKey: id)
+            unitMinY.removeValue(forKey: id)
         }
     }
 
@@ -736,7 +762,7 @@ final class Castle3DScene: Scene3DWorld {
         let key = characterKey(for: agent, session: session)
         let node = library.instantiateSkinned(key) ?? fallbackPerson()
         node.name = "unit-\(agent.id)"
-        node.castsShadow = true
+        node.castsShadow = false
         GroundMarkers3D.attachContactShadow(to: node, radius: 0.55, y: 0.03)
         unitRoot.addChildNode(node)
         let female = key.contains("female")
@@ -747,6 +773,7 @@ final class Castle3DScene: Scene3DWorld {
     private func makeSoldierNode(kind: UnitKind, id: Int) -> SCNNode {
         let node = library.instantiateSkinned("characters/\(kind.rawValue)") ?? fallbackPerson()
         node.name = "unit-\(id)"
+        node.castsShadow = false
         GroundMarkers3D.attachContactShadow(to: node, radius: 0.58, y: 0.03)
         unitRoot.addChildNode(node)
         return node
@@ -755,6 +782,7 @@ final class Castle3DScene: Scene3DWorld {
     private func makeAnimalNode(key: String, id: Int) -> SCNNode {
         let node = library.instantiateSkinned(key) ?? fallbackPerson()
         node.name = "unit-\(id)"
+        node.castsShadow = false
         GroundMarkers3D.attachContactShadow(to: node, radius: key.contains("rabbit") ? 0.32 : 0.62, y: 0.03)
         unitRoot.addChildNode(node)
         return node
@@ -771,6 +799,7 @@ final class Castle3DScene: Scene3DWorld {
         case .hunter: return "characters/archer"
         case .forester: return "characters/villager_female"
         case .worker:
+            if agent.action == .build { return "characters/builder" }
             if let person = session.state.people.first(where: { $0.id == agent.id }) {
                 switch person.profession {
                 case .woodcutter: return "characters/woodcutter"
@@ -779,7 +808,7 @@ final class Castle3DScene: Scene3DWorld {
                 default: return person.id % 2 == 0 ? "characters/villager_male" : "characters/villager_female"
                 }
             }
-            return "characters/villager_male"
+            return "characters/builder"
         case .carrier:
             return agent.id % 3 == 0 ? "characters/villager_male_b" : "characters/villager_male"
         case .donkey: return "animals/donkey"
@@ -808,15 +837,7 @@ final class Castle3DScene: Scene3DWorld {
             break
         }
 
-        switch agent.action {
-        case .stealth: clip = agent.moving ? "CrouchWalk" : "CrouchIdle"
-        case .chop: clip = "Chop"
-        case .plant: clip = "Plant"
-        case .hunt: clip = "BowShoot"
-        case .carryGame: clip = "Carry"
-        case .walk: clip = agent.cargo != nil ? "Carry" : "Walk"
-        case .idle, .graze, .hop: clip = agent.cargo != nil ? "Carry" : "Idle"
-        }
+        clip = VillageLife.clipName(for: agent.action, moving: agent.moving, cargo: agent.cargo)
         guard let session = sessionProvider?() else { return }
         let female = characterKey(for: agent, session: session).contains("female")
         let walking = clip == "Walk" || clip == "Carry" || clip == "CrouchWalk"
@@ -929,15 +950,22 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     private func refreshStatusOverlays(_ session: GameSession) {
+        let night = VillageLife.civiliansAreSleeping(at: session.state.gameTime)
         let signature = session.state.buildings.map { building in
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
             let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
             return "\(building.id):\(building.phase.rawValue):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(session.state.idleCivilians.count):\(building.origin.x),\(building.origin.y)"
-        }.joined(separator: "|")
+        }.joined(separator: "|") + "|night:\(night)"
         guard signature != statusSignature else { return }
         statusSignature = signature
         statusRoot.childNodes.forEach { $0.removeFromParentNode() }
         for building in session.state.buildings {
+            if night, building.phase == .active || building.isQueuedConstruction {
+                let sleep = GroundMarkers3D.sleepBillboard()
+                sleep.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.3)
+                statusRoot.addChildNode(sleep)
+                continue
+            }
             if building.isQueuedConstruction {
                 let caption = BuildingMapStatus.constructionCaption(for: building, in: session.state)
                 let waitingOnCarriers = BuildingMapStatus.constructionWait(for: building, in: session.state) == .missingCarriers
@@ -1073,19 +1101,42 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     private func cullAndPause(_ session: GameSession) {
-        let focus = cullTile
-        natureRoot.enumerateChildNodes { node, _ in
-            guard node.name?.hasPrefix("foliage-") == true else { return }
-            let dx = abs(Int(node.position.x / Float(Heightfield3D.metersPerTile)) / Heightfield3D.chunkTiles - focus.x / Heightfield3D.chunkTiles)
-            node.isHidden = false
-            _ = dx
+        let pose = session.cameraPose
+        let viewSize = session.cameraViewSize
+        let lookAtY = cameraLookAtY(focusX: pose.focusX, focusZ: pose.focusZ)
+        var ranked: [(id: Int, distance: Double, inView: Bool)] = []
+        ranked.reserveCapacity(unitNodes.count)
+        for (id, node) in unitNodes {
+            let dx = Double(node.position.x) - pose.focusX
+            let dz = Double(node.position.z) - pose.focusZ
+            let distance = hypot(dx, dz)
+            let inView = Camera3DMath.groundPointInView(
+                worldX: Double(node.position.x),
+                worldZ: Double(node.position.z),
+                pose: pose,
+                viewWidth: Double(max(viewSize.width, 1)),
+                viewHeight: Double(max(viewSize.height, 1)),
+                groundY: lookAtY,
+                paddingMeters: 10
+            )
+            ranked.append((id, distance, inView))
         }
-        let maxDist: Float = 78
-        unitRoot.enumerateChildNodes { node, _ in
-            let dx = node.position.x - Float(Heightfield3D.worldX(gridX: Double(focus.x)))
-            let dz = node.position.z - Float(Heightfield3D.worldZ(gridY: Double(focus.y)))
-            let far = hypot(Double(dx), Double(dz)) > Double(maxDist)
-            library.pauseAnimations(on: node, paused: far)
+        let visibleNear = ranked
+            .filter { $0.inView && $0.distance <= VillageLife.closeAnimationDistanceMeters }
+            .sorted { $0.distance < $1.distance }
+        var fullIDs = Set(visibleNear.prefix(VillageLife.maxFullSkeletonUnits).map(\.id))
+        for item in ranked where item.inView && item.distance <= VillageLife.closeAnimationDistanceMeters && fullIDs.count < VillageLife.maxFullSkeletonUnits {
+            fullIDs.insert(item.id)
+        }
+        for item in ranked {
+            guard let node = unitNodes[item.id] else { continue }
+            let rank = visibleNear.firstIndex(where: { $0.id == item.id }) ?? VillageLife.maxFullSkeletonUnits
+            let lod = VillageLife.animationLOD(
+                distanceMeters: item.distance,
+                inFrustum: item.inView,
+                rankAmongVisible: fullIDs.contains(item.id) ? rank : VillageLife.maxFullSkeletonUnits
+            )
+            library.pauseAnimations(on: node, paused: lod != .full)
         }
     }
 

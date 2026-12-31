@@ -79,7 +79,9 @@
 - Towary są fizycznie noszone przez tragarzy z populacji.
 - Tragarze chodzą swobodnie najkrótszą drogą, bez budowania dróg, w tempie zwykłego marszu. Stopy trzymają się terenu, a animacja kroków nadąża za prędkością ruchu.
 - Budynki, mury, las, góry i woda blokują przejście.
-- Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku.
+- Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku. Na mapie 3D widać marsz i pracę: drwal rąbie tylko stojąc przy drzewie, rybak łowi przy brzegu, a budowniczowie pracują na placu po dostawie materiałów.
+- W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Nad domami i budynkami unosi się animowane Zzz. Wojsko, zwiad i bitwy działają bez zmian.
+- Gdy posadzone przez leśniczego drzewa dorosną, w nowym lesie pojawiają się jelenie i króliki, z limitem na skupisko.
 - Tragarz bez osła niesie jeden towar. Tragarz z osłem niesie cztery towary i porusza się szybciej.
 - Osły nie jedzą, nie mają limitu i są automatycznie przydzielane tragarzom.
 - Hodowla osłów produkuje ciągle, aż każdy tragarz ma osła.

@@ -116,7 +116,7 @@ final class GameSession: ObservableObject {
             alertText = "Nie można przesuwać budynków podczas ataku wroga."
         }
         let nowStamp = Date()
-        if nowStamp.timeIntervalSince(lastHUDPublish) >= 0.25 {
+        if nowStamp.timeIntervalSince(lastHUDPublish) >= 0.33 {
             revision += 1
             lastHUDPublish = nowStamp
         }

@@ -1,0 +1,357 @@
+import Foundation
+
+/// Civilian village activity used by simulation, visuals, and tests.
+/// Night pauses production, hauling, and construction; military systems stay live.
+public enum VillageLife {
+    public static let buildersPerSite = 3
+    public static let wildlifeCap = 48
+    public static let maxFullSkeletonUnits = 28
+    public static let closeAnimationDistanceMeters = 46.0
+    public static let farAnimationDistanceMeters = 78.0
+    /// Quaternius donkey bind pose faces +Z, matching `World3D.yawFacing`.
+    public static let donkeyYawOffset: Double = 0
+
+    public static func civiliansAreSleeping(at gameTime: Double) -> Bool {
+        DayNightCycle.phase(at: gameTime) == .night
+    }
+
+    public static func civiliansMayWork(_ state: GameState) -> Bool {
+        !civiliansAreSleeping(at: state.gameTime)
+    }
+
+    public static func workAction(for profession: Profession?) -> VisualAction {
+        switch profession {
+        case .woodcutter: return .chop
+        case .forester: return .plant
+        case .fisher: return .fish
+        case .farmer: return .harvest
+        case .waterCarrier: return .water
+        case .stonemason, .coalMiner, .ironMiner, .goldMiner: return .mine
+        case .builder: return .build
+        case .hunter: return .hunt
+        default: return .work
+        }
+    }
+
+    public static func clipName(for action: VisualAction, moving: Bool, cargo: Good?) -> String {
+        if moving {
+            if action == .stealth { return "CrouchWalk" }
+            if cargo != nil || action == .carryGame { return "Carry" }
+            return "Walk"
+        }
+        switch action {
+        case .stealth: return "CrouchIdle"
+        case .chop, .mine: return "Chop"
+        case .plant: return "Plant"
+        case .hunt: return "BowShoot"
+        case .carryGame: return "Carry"
+        case .fish, .harvest: return "Harvest"
+        case .water: return "Water"
+        case .build, .work: return "Build"
+        case .walk: return cargo != nil ? "Carry" : "Walk"
+        case .idle, .graze, .hop, .sleep: return cargo != nil ? "Carry" : "Idle"
+        }
+    }
+
+    public static func carriedGood(for task: CarrierTask) -> Good? {
+        task.phase == .toDropoff ? task.good : nil
+    }
+
+    public static func shorelineTile(near origin: GridPoint, map: GameMap) -> GridPoint? {
+        let water = map.points(of: .water)
+        guard let nearestWater = map.nearestPoint(from: origin, matching: { _ in true }, candidates: water) else {
+            return nil
+        }
+        var best: GridPoint?
+        var bestDistance = Int.max
+        for radius in 0...4 {
+            for dy in -radius...radius {
+                for dx in -radius...radius {
+                    let point = GridPoint(nearestWater.x + dx, nearestWater.y + dy)
+                    guard map.inBounds(point) else { continue }
+                    let terrain = map.terrain(at: point)
+                    guard terrain != .water, terrain.isWalkableForCarrier || terrain == .plains || terrain == .forest else { continue }
+                    let adjacentWater = point.neighbors8.contains { map.inBounds($0) && map.terrain(at: $0) == .water }
+                    guard adjacentWater || radius == 0 else { continue }
+                    let distance = origin.manhattan(to: point)
+                    if distance < bestDistance {
+                        bestDistance = distance
+                        best = point
+                    }
+                }
+            }
+            if best != nil { return best }
+        }
+        return best
+    }
+
+    public static func workerOuting(
+        person: Person,
+        building: Building,
+        map: GameMap
+    ) -> (x: Double, y: Double, facing: Double, moving: Bool, action: VisualAction) {
+        let homeX = Double(building.center.x)
+        let homeY = Double(building.center.y)
+        let progress = min(1, max(0, building.productionProgress))
+        guard let source = workTarget(building: building, map: map) else {
+            return (homeX, homeY, 0, false, workAction(for: person.profession))
+        }
+        let sourceX = Double(source.x)
+        let sourceY = Double(source.y)
+        let outbound = atan2(sourceY - homeY, sourceX - homeX)
+        let inbound = atan2(homeY - sourceY, homeX - sourceX)
+        if progress < 0.42 {
+            let t = progress / 0.42
+            return (
+                homeX + (sourceX - homeX) * t,
+                homeY + (sourceY - homeY) * t,
+                outbound,
+                true,
+                .walk
+            )
+        }
+        if progress < 0.62 {
+            return (sourceX, sourceY, outbound, false, workAction(for: person.profession))
+        }
+        let t = (progress - 0.62) / 0.38
+        return (
+            sourceX + (homeX - sourceX) * t,
+            sourceY + (homeY - sourceY) * t,
+            inbound,
+            true,
+            .walk
+        )
+    }
+
+    public static func workTarget(building: Building, map: GameMap) -> GridPoint? {
+        if building.kind == .fisher || building.kind == .waterworks {
+            return shorelineTile(near: building.center, map: map)
+        }
+        if building.kind == .woodcutter {
+            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        }
+        if building.kind == .forester {
+            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        }
+        let wanted = Catalog.definition(for: building.kind).gatherTerrain
+        guard !wanted.isEmpty else { return nil }
+        let candidates = wanted.flatMap { map.points(of: $0) }
+        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
+    }
+
+    public static func builderAssignments(in state: GameState) -> [BuilderAssignment] {
+        guard civiliansMayWork(state) else { return [] }
+        let busy = Set(state.carrierTasks.map(\.personID))
+        var pool = state.idleCivilians.filter { !busy.contains($0.id) }.map(\.id)
+        var result: [BuilderAssignment] = []
+        for site in BuildQueue.queuedBuildings(state) where site.materialsReady {
+            let assigned = min(buildersPerSite, pool.count)
+            guard assigned > 0 else { break }
+            for slot in 0..<assigned {
+                let personID = pool.removeFirst()
+                let pose = builderPose(personID: personID, slot: slot, site: site, state: state)
+                result.append(
+                    BuilderAssignment(
+                        personID: personID,
+                        buildingID: site.id,
+                        x: pose.x,
+                        y: pose.y,
+                        facing: pose.facing,
+                        moving: pose.moving,
+                        action: pose.moving ? .walk : .build
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    public static func builderPose(
+        personID: Int,
+        slot: Int,
+        site: Building,
+        state: GameState
+    ) -> (x: Double, y: Double, facing: Double, moving: Bool) {
+        let angle = Double((personID + slot * 3) % 8) * (.pi / 4)
+        let radius = 1.15 + Double(slot) * 0.18
+        let targetX = Double(site.center.x) + cos(angle) * radius
+        let targetY = Double(site.center.y) + sin(angle) * radius
+        guard let person = state.people.first(where: { $0.id == personID }) else {
+            return (targetX, targetY, angle, false)
+        }
+        let dx = targetX - person.x
+        let dy = targetY - person.y
+        let distance = hypot(dx, dy)
+        if distance > 0.18 {
+            return (targetX, targetY, atan2(dy, dx), true)
+        }
+        return (targetX, targetY, angle + .pi, false)
+    }
+
+    public static func plantedForestClusters(on map: GameMap) -> [[GridPoint]] {
+        forestClusters(from: Set(map.treeEntities.filter { $0.planted && $0.stage == .mature }.map(\.tile)))
+    }
+
+    public static func forestClusters(on map: GameMap) -> [[GridPoint]] {
+        forestClusters(from: Set(map.treeEntities.filter { $0.stage == .mature }.map(\.tile)))
+    }
+
+    private static func forestClusters(from mature: Set<GridPoint>) -> [[GridPoint]] {
+        var remaining = mature
+        var clusters: [[GridPoint]] = []
+        while let start = remaining.first {
+            var cluster: [GridPoint] = []
+            var queue = [start]
+            remaining.remove(start)
+            var index = 0
+            while index < queue.count {
+                let current = queue[index]
+                index += 1
+                cluster.append(current)
+                for neighbor in current.neighbors8 where remaining.contains(neighbor) {
+                    remaining.remove(neighbor)
+                    queue.append(neighbor)
+                }
+            }
+            clusters.append(cluster)
+        }
+        return clusters
+    }
+
+    public static func wildlifeHomeClusterIndex(animal: Wildlife, clusters: [[GridPoint]]) -> Int? {
+        let home = GridPoint(Int(animal.homeX.rounded()), Int(animal.homeY.rounded()))
+        return clusters.firstIndex { cluster in
+            cluster.contains { $0.manhattan(to: home) <= 3 }
+        }
+    }
+
+    public static func shouldSpawnWildlife(
+        cluster: [GridPoint],
+        wildlife: [Wildlife],
+        clusters: [[GridPoint]],
+        clusterIndex: Int
+    ) -> Bool {
+        guard cluster.count >= 4 else { return false }
+        guard wildlife.count < wildlifeCap else { return false }
+        let local = wildlife.filter { wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == clusterIndex }.count
+        return local < Catalog.wildlifePerForestCluster
+    }
+
+    public static func wildlifeNear(tiles: [GridPoint], wildlife: [Wildlife], radius: Int = 3) -> Int {
+        wildlife.filter { animal in
+            let home = GridPoint(Int(animal.homeX.rounded()), Int(animal.homeY.rounded()))
+            return tiles.contains { $0.manhattan(to: home) <= radius }
+        }.count
+    }
+
+    public static func shouldSpawnWildlifeInPlantedForest(cluster: [GridPoint], wildlife: [Wildlife]) -> Bool {
+        guard cluster.count >= 4 else { return false }
+        return wildlifeNear(tiles: cluster, wildlife: wildlife) < Catalog.wildlifePerForestCluster
+    }
+
+    public static func animationLOD(
+        distanceMeters: Double,
+        inFrustum: Bool,
+        rankAmongVisible: Int
+    ) -> AnimationLOD {
+        if !inFrustum || distanceMeters > farAnimationDistanceMeters {
+            return .frozen
+        }
+        if distanceMeters > closeAnimationDistanceMeters || rankAmongVisible >= maxFullSkeletonUnits {
+            return .throttled
+        }
+        return .full
+    }
+}
+
+public struct BuilderAssignment: Equatable, Sendable {
+    public var personID: Int
+    public var buildingID: Int
+    public var x: Double
+    public var y: Double
+    public var facing: Double
+    public var moving: Bool
+    public var action: VisualAction
+
+    public init(
+        personID: Int,
+        buildingID: Int,
+        x: Double,
+        y: Double,
+        facing: Double,
+        moving: Bool,
+        action: VisualAction
+    ) {
+        self.personID = personID
+        self.buildingID = buildingID
+        self.x = x
+        self.y = y
+        self.facing = facing
+        self.moving = moving
+        self.action = action
+    }
+}
+
+public enum AnimationLOD: String, Sendable, Equatable {
+    case full
+    case throttled
+    case frozen
+}
+
+public enum CarriedGoodVisual {
+    public static func propKey(for good: Good) -> String {
+        switch good {
+        case .logs: return "carry/logs"
+        case .planks: return "carry/planks"
+        case .stone: return "carry/stone"
+        case .wheat: return "carry/wheat"
+        case .flour: return "carry/flour"
+        case .bread: return "carry/bread"
+        case .water: return "carry/water"
+        case .pig: return "carry/pig"
+        case .meat: return "carry/meat"
+        case .fish: return "carry/fish"
+        case .coal: return "carry/coal"
+        case .ironOre: return "carry/ironOre"
+        case .goldOre: return "carry/goldOre"
+        case .iron: return "carry/iron"
+        case .gold: return "carry/gold"
+        case .sword: return "carry/sword"
+        case .spear: return "carry/spear"
+        case .bow: return "carry/bow"
+        case .shield: return "carry/shield"
+        case .armor: return "carry/armor"
+        case .lightArmor: return "carry/lightArmor"
+        case .arrows: return "carry/arrows"
+        case .coins: return "carry/coins"
+        }
+    }
+
+    public static func rgb(for good: Good) -> (r: Double, g: Double, b: Double) {
+        switch good {
+        case .logs: return (0.45, 0.28, 0.12)
+        case .planks: return (0.72, 0.52, 0.28)
+        case .stone: return (0.55, 0.54, 0.50)
+        case .wheat: return (0.86, 0.74, 0.28)
+        case .flour: return (0.92, 0.88, 0.74)
+        case .bread: return (0.78, 0.52, 0.22)
+        case .water: return (0.28, 0.52, 0.82)
+        case .pig: return (0.86, 0.62, 0.62)
+        case .meat: return (0.72, 0.22, 0.22)
+        case .fish: return (0.42, 0.62, 0.78)
+        case .coal: return (0.16, 0.16, 0.18)
+        case .ironOre: return (0.48, 0.32, 0.28)
+        case .goldOre: return (0.72, 0.58, 0.18)
+        case .iron: return (0.62, 0.64, 0.68)
+        case .gold: return (0.92, 0.76, 0.22)
+        case .sword: return (0.78, 0.80, 0.84)
+        case .spear: return (0.62, 0.48, 0.28)
+        case .bow: return (0.52, 0.34, 0.16)
+        case .shield: return (0.42, 0.28, 0.16)
+        case .armor: return (0.50, 0.52, 0.56)
+        case .lightArmor: return (0.66, 0.58, 0.40)
+        case .arrows: return (0.58, 0.42, 0.22)
+        case .coins: return (0.88, 0.72, 0.18)
+        }
+    }
+}

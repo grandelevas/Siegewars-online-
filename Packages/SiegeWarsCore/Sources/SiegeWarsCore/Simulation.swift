@@ -14,7 +14,8 @@ enum Simulation {
         var steps = 0
         while remaining > 0.0001 && steps < maxAdvanceSteps {
             let step = macroStep(remaining: remaining)
-            let dt = min(step, remaining)
+            let untilPhase = DayNightCycle.secondsUntilPhaseChange(at: state.gameTime)
+            let dt = min(step, remaining, untilPhase)
             tick(&state, dt: dt)
             remaining -= dt
             steps += 1
@@ -57,22 +58,32 @@ enum Simulation {
         assignDonkeys(&state)
         ForestEcology.advanceGrowth(&state.map, dt: safeDT)
         tickWildlife(&state, dt: safeDT)
-        spawnWildlifeIfNeeded(&state)
-        runHunters(&state, dt: safeDT)
-        runProduction(&state, dt: safeDT)
+        if state.wildlife.isEmpty || state.tick % 8 == 0 {
+            spawnWildlifeIfNeeded(&state)
+        }
+        let civiliansAwake = VillageLife.civiliansMayWork(state)
+        if civiliansAwake {
+            runHunters(&state, dt: safeDT)
+            runProduction(&state, dt: safeDT)
+        } else {
+            parkCiviliansForNight(&state)
+        }
         tickFieldUnits(&state, dt: safeDT)
-        enqueueHauls(&state)
-        assignCarriers(&state)
-        moveCarriers(&state, dt: safeDT)
-        runConstruction(&state, dt: safeDT)
+        if civiliansAwake {
+            enqueueHauls(&state)
+            assignCarriers(&state)
+            moveCarriers(&state, dt: safeDT)
+            runBuilders(&state, dt: safeDT)
+            runConstruction(&state, dt: safeDT)
+        }
         runTraining(&state, dt: safeDT)
         maybeProduceDonkeysNeed(&state)
         TutorialLogic.refresh(&state)
         if state.haulQueue.count > 400 {
             state.haulQueue = Array(state.haulQueue.prefix(400))
         }
-        if state.wildlife.count > 48 {
-            state.wildlife = Array(state.wildlife.prefix(48))
+        if state.wildlife.count > VillageLife.wildlifeCap {
+            state.wildlife = Array(state.wildlife.prefix(VillageLife.wildlifeCap))
         }
     }
 
@@ -379,18 +390,78 @@ enum Simulation {
         if state.wildlife.isEmpty {
             seedWildlife(&state)
         }
-        let matureTiles = Set(state.map.treeEntities.filter { $0.stage == .mature }.map(\.tile))
-        guard matureTiles.count >= 6 else { return }
-        let forestWildlife = state.wildlife.count
-        let desired = max(4, matureTiles.count / 18)
-        if forestWildlife >= desired { return }
+        let clusters = VillageLife.forestClusters(on: state.map)
+        guard !clusters.isEmpty else { return }
         var rng = SeededRNG(seed: state.map.seed &+ UInt64(state.tick) &+ 17)
-        let tiles = Array(matureTiles)
-        guard !tiles.isEmpty else { return }
-        let tile = tiles[rng.int(in: 0..<tiles.count)]
-        let kind: WildlifeKind = rng.bool() ? .deer : .rabbit
-        let id = state.allocateWildlifeID()
-        state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5))
+        let plantedTiles = Set(state.map.treeEntities.filter { $0.planted && $0.stage == .mature }.map(\.tile))
+        let order = clusters.indices.sorted { lhs, rhs in
+            let leftCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == lhs }.count
+            let rightCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == rhs }.count
+            if leftCount != rightCount { return leftCount < rightCount }
+            let leftPlanted = clusters[lhs].contains { plantedTiles.contains($0) }
+            let rightPlanted = clusters[rhs].contains { plantedTiles.contains($0) }
+            if leftPlanted != rightPlanted { return leftPlanted && !rightPlanted }
+            return lhs < rhs
+        }
+        for index in order {
+            let cluster = clusters[index]
+            if state.wildlife.count >= VillageLife.wildlifeCap {
+                let local = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == index }.count
+                let plantedCluster = cluster.contains { plantedTiles.contains($0) }
+                if plantedCluster && local == 0, cluster.count >= 4 {
+                    if let donor = state.wildlife.indices.max(by: { lhs, rhs in
+                        let left = VillageLife.wildlifeHomeClusterIndex(animal: state.wildlife[lhs], clusters: clusters) ?? -1
+                        let right = VillageLife.wildlifeHomeClusterIndex(animal: state.wildlife[rhs], clusters: clusters) ?? -1
+                        let leftCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == left }.count
+                        let rightCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == right }.count
+                        return leftCount < rightCount
+                    }) {
+                        let tile = cluster[rng.int(in: 0..<cluster.count)]
+                        state.wildlife[donor].x = Double(tile.x) + 0.5
+                        state.wildlife[donor].y = Double(tile.y) + 0.5
+                        state.wildlife[donor].homeX = state.wildlife[donor].x
+                        state.wildlife[donor].homeY = state.wildlife[donor].y
+                    }
+                }
+                continue
+            }
+            guard VillageLife.shouldSpawnWildlife(
+                cluster: cluster,
+                wildlife: state.wildlife,
+                clusters: clusters,
+                clusterIndex: index
+            ) else { continue }
+            let tile = cluster[rng.int(in: 0..<cluster.count)]
+            let kind: WildlifeKind = rng.bool() ? .deer : .rabbit
+            let id = state.allocateWildlifeID()
+            state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5))
+        }
+        spawnWildlifeInPlantedForests(&state, rng: &rng)
+        if state.wildlife.count > VillageLife.wildlifeCap {
+            state.wildlife = Array(state.wildlife.prefix(VillageLife.wildlifeCap))
+        }
+    }
+
+    static func spawnWildlifeInPlantedForests(_ state: inout GameState, rng: inout SeededRNG) {
+        for cluster in VillageLife.plantedForestClusters(on: state.map) {
+            guard VillageLife.shouldSpawnWildlifeInPlantedForest(cluster: cluster, wildlife: state.wildlife) else { continue }
+            let tile = cluster[rng.int(in: 0..<cluster.count)]
+            let kind: WildlifeKind = rng.bool() ? .deer : .rabbit
+            if state.wildlife.count >= VillageLife.wildlifeCap {
+                if let donor = state.wildlife.indices.max(by: { lhs, rhs in
+                    VillageLife.wildlifeNear(tiles: cluster, wildlife: [state.wildlife[lhs]])
+                        < VillageLife.wildlifeNear(tiles: cluster, wildlife: [state.wildlife[rhs]])
+                }) {
+                    state.wildlife[donor].x = Double(tile.x) + 0.5
+                    state.wildlife[donor].y = Double(tile.y) + 0.5
+                    state.wildlife[donor].homeX = state.wildlife[donor].x
+                    state.wildlife[donor].homeY = state.wildlife[donor].y
+                }
+                continue
+            }
+            let id = state.allocateWildlifeID()
+            state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5))
+        }
     }
 
     static func seedWildlife(_ state: inout GameState) {
@@ -630,32 +701,56 @@ enum Simulation {
     }
 
     static func animateWorker(_ state: inout GameState, personIndex: Int, building: Building, dt: Double) {
-        let progress = building.productionProgress
-        let homeX = Double(building.center.x)
-        let homeY = Double(building.center.y)
-        if let source = nearestSourcePoint(building: building, map: state.map) {
-            let t = progress < 0.5 ? progress * 2 : (1 - progress) * 2
-            state.people[personIndex].x = homeX + (Double(source.x) - homeX) * t
-            state.people[personIndex].y = homeY + (Double(source.y) - homeY) * t
-        } else {
-            state.people[personIndex].x = homeX
-            state.people[personIndex].y = homeY
-        }
+        let outing = VillageLife.workerOuting(person: state.people[personIndex], building: building, map: state.map)
+        state.people[personIndex].x = outing.x
+        state.people[personIndex].y = outing.y
         _ = dt
     }
 
     static func nearestSourcePoint(building: Building, map: GameMap) -> GridPoint? {
-        let wanted = Catalog.definition(for: building.kind).gatherTerrain
-        guard !wanted.isEmpty else { return nil }
-        let candidates: [GridPoint]
-        if building.kind == .woodcutter {
-            candidates = map.treeEntities.filter { $0.stage == .mature }.map(\.tile)
-        } else if building.kind == .hunter {
-            candidates = map.treePoints()
-        } else {
-            candidates = wanted.flatMap { map.points(of: $0) }
+        if building.kind == .hunter {
+            let candidates = map.treePoints()
+            return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
         }
-        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
+        return VillageLife.workTarget(building: building, map: map)
+    }
+
+    static func parkCiviliansForNight(_ state: inout GameState) {
+        for i in state.people.indices {
+            if let buildingID = state.people[i].buildingID, let building = state.building(id: buildingID) {
+                state.people[i].x = Double(building.center.x)
+                state.people[i].y = Double(building.center.y)
+            } else if let castle = state.castle {
+                state.people[i].x = Double(castle.center.x)
+                state.people[i].y = Double(castle.center.y)
+            }
+        }
+        for i in state.hunterOutings.indices {
+            state.hunterOutings[i].phase = .atLodge
+            state.hunterOutings[i].phaseTime = 0
+        }
+    }
+
+    static func runBuilders(_ state: inout GameState, dt: Double) {
+        let assignments = VillageLife.builderAssignments(in: state)
+        let speed = Catalog.carrierSpeedFoot
+        for assignment in assignments {
+            guard let index = state.people.firstIndex(where: { $0.id == assignment.personID }) else { continue }
+            guard let site = state.building(id: assignment.buildingID) else { continue }
+            let slot = assignments.filter { $0.buildingID == site.id }.firstIndex(where: { $0.personID == assignment.personID }) ?? 0
+            let pose = VillageLife.builderPose(personID: assignment.personID, slot: slot, site: site, state: state)
+            let dx = pose.x - state.people[index].x
+            let dy = pose.y - state.people[index].y
+            let distance = hypot(dx, dy)
+            if distance <= 0.18 {
+                state.people[index].x = pose.x
+                state.people[index].y = pose.y
+                continue
+            }
+            let step = min(distance, speed * dt)
+            state.people[index].x += dx / distance * step
+            state.people[index].y += dy / distance * step
+        }
     }
 
     static func enqueueHauls(_ state: inout GameState) {

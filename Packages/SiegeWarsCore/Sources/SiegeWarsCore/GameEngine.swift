@@ -414,72 +414,93 @@ public final class GameEngine: @unchecked Sendable {
 
     public func visualAgents() -> [VisualAgent] {
         var agents: [VisualAgent] = []
-        for task in state.carrierTasks {
-            if let person = state.people.first(where: { $0.id == task.personID }) {
-                let pose = Motion.interpolate(path: task.path, pathIndex: task.pathIndex, moveProgress: task.moveProgress)
+        let sleeping = VillageLife.civiliansAreSleeping(at: state.gameTime)
+        if !sleeping {
+            for task in state.carrierTasks {
+                if let person = state.people.first(where: { $0.id == task.personID }) {
+                    let pose = Motion.interpolate(path: task.path, pathIndex: task.pathIndex, moveProgress: task.moveProgress)
+                    let cargo = VillageLife.carriedGood(for: task)
+                    agents.append(
+                        VisualAgent(
+                            id: person.id,
+                            x: person.x,
+                            y: person.y,
+                            kind: .carrier,
+                            cargo: cargo,
+                            hasDonkey: task.hasDonkey,
+                            facing: pose.facing,
+                            moving: pose.moving,
+                            action: pose.moving ? .walk : .idle
+                        )
+                    )
+                }
+            }
+            for assignment in VillageLife.builderAssignments(in: state) {
+                if let person = state.people.first(where: { $0.id == assignment.personID }) {
+                    agents.append(
+                        VisualAgent(
+                            id: person.id,
+                            x: person.x,
+                            y: person.y,
+                            kind: .worker,
+                            facing: assignment.facing,
+                            moving: assignment.moving,
+                            action: assignment.moving ? .walk : .build
+                        )
+                    )
+                }
+            }
+            for person in state.people where person.buildingID != nil {
+                let outing = state.hunterOutings.first { $0.personID == person.id }
+                let kind: VisualAgentKind
+                if person.profession == .hunter {
+                    kind = .hunter
+                } else if person.profession == .forester {
+                    kind = .forester
+                } else {
+                    kind = .worker
+                }
+                var action: VisualAction = .idle
+                var moving = false
+                var facing = 0.0
+                if state.hunterOrders[person.id] != nil {
+                    action = .walk
+                    moving = true
+                } else if let outing {
+                    switch outing.phase {
+                    case .leavingLodge, .stalking, .returning:
+                        action = outing.carryingGame ? .carryGame : .walk
+                        moving = true
+                    case .hunting:
+                        action = .hunt
+                    case .processing, .atLodge:
+                        action = outing.carryingGame ? .carryGame : .idle
+                    }
+                } else if let building = person.buildingID.flatMap({ state.building(id: $0) }),
+                          building.isOperational, !building.isPaused {
+                    let pose = VillageLife.workerOuting(person: person, building: building, map: state.map)
+                    action = pose.action
+                    moving = pose.moving
+                    facing = pose.facing
+                } else {
+                    action = .idle
+                    moving = false
+                }
                 agents.append(
                     VisualAgent(
                         id: person.id,
                         x: person.x,
                         y: person.y,
-                        kind: .carrier,
-                        cargo: task.phase == .toDropoff ? task.good : nil,
-                        hasDonkey: task.hasDonkey,
-                        facing: pose.facing,
-                        moving: pose.moving,
-                        action: pose.moving ? .walk : .idle
+                        kind: kind,
+                        cargo: nil,
+                        hasDonkey: false,
+                        carryingGame: outing?.carryingGame ?? false,
+                        facing: facing,
+                        moving: moving,
+                        action: action
                     )
                 )
             }
-        }
-        for person in state.people where person.buildingID != nil {
-            let outing = state.hunterOutings.first { $0.personID == person.id }
-            let kind: VisualAgentKind
-            if person.profession == .hunter {
-                kind = .hunter
-            } else if person.profession == .forester {
-                kind = .forester
-            } else if person.profession == .woodcutter {
-                kind = .worker
-            } else {
-                kind = .worker
-            }
-            var action: VisualAction = .idle
-            var moving = false
-            if state.hunterOrders[person.id] != nil {
-                action = .walk
-                moving = true
-            } else if let outing {
-                switch outing.phase {
-                case .leavingLodge, .stalking, .returning:
-                    action = outing.carryingGame ? .carryGame : .walk
-                    moving = true
-                case .hunting:
-                    action = .hunt
-                case .processing, .atLodge:
-                    action = outing.carryingGame ? .carryGame : .idle
-                }
-            } else if person.profession == .woodcutter {
-                action = .chop
-            } else if person.profession == .forester {
-                action = .plant
-            } else {
-                action = .idle
-                moving = false
-            }
-            agents.append(
-                VisualAgent(
-                    id: person.id,
-                    x: person.x,
-                    y: person.y,
-                    kind: kind,
-                    cargo: nil,
-                    hasDonkey: false,
-                    carryingGame: outing?.carryingGame ?? false,
-                    moving: moving,
-                    action: action
-                )
-            )
         }
         for unit in state.fieldUnits {
             let hidden = unit.kind == .scout && scoutIsHidden(unit)
