@@ -16,6 +16,8 @@ final class GameSession: ObservableObject {
     var dragGrabOffset = GridPoint(0, 0)
     @Published var selectedFieldUnitID: Int?
     @Published var selectedHunterID: Int?
+    @Published var selectedPersonID: Int?
+    @Published var selectedSoldierID: Int?
     @Published var waypoint: GridPoint?
     @Published var designatingPlantingZone = false
     @Published var inspectedDeposit: GridPoint?
@@ -108,6 +110,7 @@ final class GameSession: ObservableObject {
         if engine.battle?.finished == true {
             _ = engine.finishBattleIfNeeded()
         }
+        clearWaypointIfArrived()
         if layoutEditMode, engine.isEnemyWaveActive {
             exitLayoutEdit()
             alertText = "Nie można przesuwać budynków podczas ataku wroga."
@@ -206,19 +209,13 @@ final class GameSession: ObservableObject {
         }
 
         if let unit = fieldUnit(near: point) {
-            selectedFieldUnitID = unit.id
-            selectedHunterID = nil
-            selectedBuildingID = nil
-            waypoint = nil
+            selectFieldUnit(unit.id)
             bump()
             return
         }
 
         if let hunter = hunter(near: point) {
-            selectedHunterID = hunter.id
-            selectedFieldUnitID = nil
-            selectedBuildingID = nil
-            waypoint = nil
+            selectHunter(hunter.id)
             bump()
             return
         }
@@ -239,6 +236,18 @@ final class GameSession: ObservableObject {
             }
         }
 
+        if let person = person(near: point) {
+            selectPerson(person.id)
+            bump()
+            return
+        }
+
+        if let soldier = soldier(near: point) {
+            selectSoldier(soldier.id)
+            bump()
+            return
+        }
+
         if let deposit = engine.state.map.terrain(at: point).depositKind {
             inspectedDeposit = point
             placementHint = "\(deposit.polishName)"
@@ -248,12 +257,100 @@ final class GameSession: ObservableObject {
 
         if let building = state.building(at: point) {
             selectedBuildingID = building.id
-            selectedFieldUnitID = nil
-            selectedHunterID = nil
+            deselectUnits(keepWaypoint: false)
         } else {
             selectedBuildingID = nil
+            if !hasSelectedMovableUnit {
+                deselectUnits(keepWaypoint: false)
+            }
         }
         bump()
+    }
+
+    var hasSelectedUnit: Bool {
+        selectedFieldUnitID != nil || selectedHunterID != nil || selectedPersonID != nil || selectedSoldierID != nil
+    }
+
+    var hasSelectedMovableUnit: Bool {
+        selectedFieldUnitID != nil || selectedHunterID != nil
+    }
+
+    var selectedUnitInspection: UnitInspection? {
+        if let id = selectedFieldUnitID, let unit = state.fieldUnit(id: id) {
+            return UnitInspectionBuilder.fieldUnit(unit, hiddenInForest: engine.scoutIsHidden(unit))
+        }
+        if let id = selectedHunterID ?? selectedPersonID, let person = state.people.first(where: { $0.id == id }) {
+            return UnitInspectionBuilder.person(person, state: state)
+        }
+        if let id = selectedSoldierID, let soldier = state.soldiers.first(where: { $0.id == id }) {
+            return UnitInspectionBuilder.soldier(soldier)
+        }
+        return nil
+    }
+
+    func deselectUnits(keepWaypoint: Bool = false) {
+        selectedFieldUnitID = nil
+        selectedHunterID = nil
+        selectedPersonID = nil
+        selectedSoldierID = nil
+        if !keepWaypoint {
+            waypoint = nil
+        }
+    }
+
+    private func selectFieldUnit(_ id: Int) {
+        selectedFieldUnitID = id
+        selectedHunterID = nil
+        selectedPersonID = nil
+        selectedSoldierID = nil
+        selectedBuildingID = nil
+        waypoint = nil
+    }
+
+    private func selectHunter(_ id: Int) {
+        selectedHunterID = id
+        selectedPersonID = id
+        selectedFieldUnitID = nil
+        selectedSoldierID = nil
+        selectedBuildingID = nil
+        waypoint = nil
+    }
+
+    private func selectPerson(_ id: Int) {
+        selectedPersonID = id
+        selectedHunterID = nil
+        selectedFieldUnitID = nil
+        selectedSoldierID = nil
+        selectedBuildingID = nil
+        waypoint = nil
+    }
+
+    private func selectSoldier(_ id: Int) {
+        selectedSoldierID = id
+        selectedFieldUnitID = nil
+        selectedHunterID = nil
+        selectedPersonID = nil
+        selectedBuildingID = nil
+        waypoint = nil
+    }
+
+    private func clearWaypointIfArrived() {
+        guard let waypoint else { return }
+        if let id = selectedFieldUnitID, let unit = state.fieldUnit(id: id) {
+            if unit.destination == nil, hypot(unit.x - Double(waypoint.x), unit.y - Double(waypoint.y)) <= 0.9 {
+                self.waypoint = nil
+            }
+            return
+        }
+        if let id = selectedHunterID, let hunter = state.people.first(where: { $0.id == id }) {
+            if state.hunterOrders[id] == nil, hypot(hunter.x - Double(waypoint.x), hunter.y - Double(waypoint.y)) <= 0.9 {
+                self.waypoint = nil
+            }
+            return
+        }
+        if !hasSelectedMovableUnit {
+            self.waypoint = nil
+        }
     }
 
     func fieldUnit(near point: GridPoint) -> FieldUnit? {
@@ -263,6 +360,39 @@ final class GameSession: ObservableObject {
         }.flatMap { unit in
             hypot(unit.x - Double(point.x), unit.y - Double(point.y)) <= 1.35 ? unit : nil
         }
+    }
+
+    func person(near point: GridPoint) -> Person? {
+        let visible = state.people.filter { person in
+            person.buildingID != nil
+                || person.profession == .hunter
+                || state.carrierTasks.contains { $0.personID == person.id }
+        }
+        return visible.min { lhs, rhs in
+            hypot(lhs.x - Double(point.x), lhs.y - Double(point.y))
+                < hypot(rhs.x - Double(point.x), rhs.y - Double(point.y))
+        }.flatMap { person in
+            hypot(person.x - Double(point.x), person.y - Double(point.y)) <= 1.35 ? person : nil
+        }
+    }
+
+    func soldier(near point: GridPoint) -> Soldier? {
+        guard let castle = state.castle else { return nil }
+        return state.soldiers.enumerated().compactMap { index, soldier -> (Soldier, Double)? in
+            let gx: Double
+            let gy: Double
+            if let defenseID = soldier.assignedDefenseBuildingID, let defense = state.building(id: defenseID) {
+                gx = Double(defense.origin.x)
+                gy = Double(defense.origin.y)
+            } else {
+                let col = index % 6
+                let row = index / 6
+                gx = Double(castle.origin.x + 1 + col)
+                gy = Double(castle.origin.y - 1 - row)
+            }
+            let distance = hypot(gx - Double(point.x), gy - Double(point.y))
+            return distance <= 1.45 ? (soldier, distance) : nil
+        }.min { $0.1 < $1.1 }?.0
     }
 
     func hunter(near point: GridPoint) -> Person? {
@@ -293,8 +423,7 @@ final class GameSession: ObservableObject {
         placingKind = kind
         placingRotation = 0
         showBuildMenu = false
-        selectedFieldUnitID = nil
-        selectedHunterID = nil
+        deselectUnits()
         let draft = PlacementFlow.beginConstruct(kind: kind, cameraTile: cameraCenterTile, state: state)
         previewOrigin = draft.origin
         if let deposit = DepositKind.matching(building: kind) {
@@ -560,8 +689,7 @@ final class GameSession: ObservableObject {
         engine.replaceState(.newGame())
         exitLayoutEdit()
         placingKind = nil
-        selectedFieldUnitID = nil
-        selectedHunterID = nil
+        deselectUnits()
         waypoint = nil
         designatingPlantingZone = false
         beginCastlePreviewIfNeeded()

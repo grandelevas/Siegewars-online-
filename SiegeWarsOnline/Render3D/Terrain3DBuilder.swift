@@ -20,6 +20,7 @@ enum Terrain3DBuilder {
                 }
             }
         }
+        addRoadOverlays(to: root, map: map, field: field, dirtTiles: dirtTiles, buildings: buildings)
         scheduleBake(on: root, map: map, field: field, dirtTiles: dirtTiles)
         return root
     }
@@ -36,6 +37,7 @@ enum Terrain3DBuilder {
                 }
             }
         }
+        addRoadOverlays(to: root, map: map, field: field, dirtTiles: dirtTiles, buildings: buildings)
         scheduleBake(on: root, map: map, field: field, dirtTiles: dirtTiles)
     }
 
@@ -131,7 +133,7 @@ enum Terrain3DBuilder {
             ],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
-        geometry.materials = [terrainMaterial(diffuse: fallbackColor)]
+        geometry.materials = [terrainMaterial(diffuse: immediateGrassContents())]
 
         let node = SCNNode(geometry: geometry)
         node.name = "terrainChunk-\(chunkX)-\(chunkY)"
@@ -176,14 +178,12 @@ enum Terrain3DBuilder {
 
     private static func terrainMaterial(diffuse: Any) -> SCNMaterial {
         let material = SCNMaterial()
-        material.lightingModel = .physicallyBased
+        material.lightingModel = .lambert
         material.diffuse.contents = diffuse
         material.diffuse.wrapS = .clamp
         material.diffuse.wrapT = .clamp
         material.diffuse.magnificationFilter = .linear
         material.diffuse.minificationFilter = .linear
-        material.roughness.contents = 0.86
-        material.metalness.contents = 0.02
         material.locksAmbientWithDiffuse = true
         material.isDoubleSided = true
         return material
@@ -212,6 +212,13 @@ enum Terrain3DBuilder {
         root.enumerateChildNodes { node, _ in
             guard node.name?.hasPrefix("terrainChunk-") == true else { return }
             node.geometry?.firstMaterial?.diffuse.contents = texture
+            node.geometry?.firstMaterial?.diffuse.wrapS = .clamp
+            node.geometry?.firstMaterial?.diffuse.wrapT = .clamp
+        }
+        root.childNode(withName: "roadOverlays", recursively: false)?.enumerateChildNodes { node, _ in
+            node.geometry?.firstMaterial?.diffuse.contents = TextureRaster.cached("terrain_dirt_sand").flatMap { _ in
+                World3D.loadMedievalTexture("terrain_dirt_sand")
+            } ?? proceduralDirtImage()
         }
     }
 
@@ -222,8 +229,9 @@ enum Terrain3DBuilder {
     ) -> UIImage {
         let size = fullMapTextureSize
         var pixels = [UInt8](repeating: 255, count: size * size * 4)
-        let meadow = TextureRaster.cached("terrain_meadow")
-        let dirt = TextureRaster.cached("terrain_dirt_sand")
+        let meadow = TextureRaster.cached("terrain_meadow") ?? TextureRaster.proceduralGrass()
+        let dirt = TextureRaster.cached("terrain_dirt_sand") ?? TextureRaster.proceduralDirt()
+        let cobble = TextureRaster.proceduralCobble()
         let mapSize = Double(max(map.size, 1))
 
         for py in 0..<size {
@@ -243,8 +251,9 @@ enum Terrain3DBuilder {
                     sample.sand *= 0.35
                 }
 
-                let meadowRGB = meadow?.sample(u: gx * 0.22, v: gy * 0.22) ?? SIMD3(0.38, 0.58, 0.24)
-                let dirtRGB = dirt?.sample(u: gx * 0.28, v: gy * 0.28) ?? SIMD3(0.62, 0.48, 0.28)
+                let meadowRGB = meadow.sample(u: gx * 0.22, v: gy * 0.22)
+                let dirtRGB = dirt.sample(u: gx * 0.28, v: gy * 0.28)
+                let cobbleRGB = cobble.sample(u: gx * 0.55, v: gy * 0.55)
                 let sandRGB = dirtRGB * SIMD3(1.08, 1.02, 0.82) + SIMD3(0.08, 0.06, 0.02)
                 let rockNoise = Float(field.sample(gridX: gx * 1.7, gridY: gy * 1.7).rock)
                 let granite = SIMD3<Float>(0.40, 0.41, 0.38) + SIMD3(repeating: rockNoise * 0.08)
@@ -265,7 +274,12 @@ enum Terrain3DBuilder {
                 snowW /= sum
 
                 var color = meadowRGB * grassW
-                color += dirtRGB * dirtW
+                if dirtTiles.contains(tile) {
+                    color += mix(dirtRGB, cobbleRGB, 0.55) * max(dirtW, 0.72)
+                    color += meadowRGB * grassW * 0.15
+                } else {
+                    color += dirtRGB * dirtW
+                }
                 color += sandRGB * sandW
                 color += rockRGB * rockW
                 color += snowRGB * snowW
@@ -290,29 +304,55 @@ enum Terrain3DBuilder {
     }
 
     static func pathTiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
-        var tiles = Set<GridPoint>()
-        for building in buildings {
-            for tile in building.tiles {
-                tiles.insert(tile)
-                for neighbor in tile.neighbors8 where map.inBounds(neighbor) {
-                    tiles.insert(neighbor)
-                }
-            }
+        VillagePaths.tiles(map: map, buildings: buildings)
+    }
+
+    private static func immediateGrassContents() -> Any {
+        if let meadow = World3D.loadMedievalTexture("terrain_meadow") {
+            return meadow
         }
-        if let castle = buildings.first(where: { $0.kind == .castle }) {
-            for building in buildings {
-                var x = castle.center.x
-                var y = castle.center.y
-                let tx = building.center.x
-                let ty = building.center.y
-                while x != tx || y != ty {
-                    tiles.insert(GridPoint(x, y))
-                    if x < tx { x += 1 } else if x > tx { x -= 1 }
-                    if y < ty { y += 1 } else if y > ty { y -= 1 }
-                }
-            }
+        return TextureRaster.image(pixels: TextureRaster.proceduralGrass().pixels, size: TextureRaster.proceduralGrass().width)
+            ?? fallbackColor
+    }
+
+    private static func proceduralDirtImage() -> UIImage {
+        let raster = TextureRaster.proceduralDirt()
+        return TextureRaster.image(pixels: raster.pixels, width: raster.width, height: raster.height)
+            ?? UIImage.solid(UIColor(red: 0.55, green: 0.40, blue: 0.22, alpha: 1), size: 64)
+    }
+
+    private static func addRoadOverlays(
+        to root: SCNNode,
+        map: GameMap,
+        field: Heightfield3D.Field,
+        dirtTiles: Set<GridPoint>,
+        buildings: [Building]
+    ) {
+        root.childNode(withName: "roadOverlays", recursively: false)?.removeFromParentNode()
+        let occupied = Set(buildings.flatMap(\.tiles))
+        let overlayRoot = SCNNode()
+        overlayRoot.name = "roadOverlays"
+        let dirtImage = World3D.loadMedievalTexture("terrain_dirt_sand") ?? proceduralDirtImage()
+        for tile in dirtTiles where map.inBounds(tile) && !occupied.contains(tile) {
+            let plane = SCNPlane(
+                width: CGFloat(Heightfield3D.metersPerTile) * 0.92,
+                height: CGFloat(Heightfield3D.metersPerTile) * 0.92
+            )
+            let material = SCNMaterial()
+            material.lightingModel = .lambert
+            material.diffuse.contents = dirtImage
+            material.diffuse.wrapS = .repeat
+            material.diffuse.wrapT = .repeat
+            material.isDoubleSided = true
+            plane.materials = [material]
+            let node = SCNNode(geometry: plane)
+            node.eulerAngles.x = -.pi / 2
+            node.position = World3D.tileCenter(map: map, tile, lift: 0.045)
+            node.castsShadow = false
+            overlayRoot.addChildNode(node)
+            _ = field
         }
-        return tiles
+        root.addChildNode(overlayRoot)
     }
 
     private static func dy_cross(_ a: SCNVector3, _ b: SCNVector3) -> SCNVector3 {
@@ -346,6 +386,12 @@ struct TextureRaster {
         cache[name] = raster
         cacheLock.unlock()
         return raster
+    }
+
+    init(width: Int, height: Int, pixels: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.pixels = pixels
     }
 
     init?(image: UIImage) {
@@ -396,6 +442,64 @@ struct TextureRaster {
             Float(pixels[i + 1]) / 255,
             Float(pixels[i + 2]) / 255
         )
+    }
+
+    static func proceduralGrass() -> TextureRaster {
+        procedural(size: 128) { x, y in
+            let n = hashNoise(x, y)
+            let blade = hashNoise(x * 3, y * 2)
+            return (
+                UInt8(min(255, 58 + n / 4 + blade / 8)),
+                UInt8(min(255, 112 + n / 3 + blade / 6)),
+                UInt8(min(255, 42 + n / 6))
+            )
+        }
+    }
+
+    static func proceduralDirt() -> TextureRaster {
+        procedural(size: 128) { x, y in
+            let n = hashNoise(x, y)
+            return (
+                UInt8(min(255, 138 + n / 4)),
+                UInt8(min(255, 102 + n / 5)),
+                UInt8(min(255, 58 + n / 7))
+            )
+        }
+    }
+
+    static func proceduralCobble() -> TextureRaster {
+        procedural(size: 128) { x, y in
+            let cellX = x / 10
+            let cellY = y / 8
+            let n = hashNoise(cellX, cellY)
+            let grout = (x % 10 == 0 || y % 8 == 0) ? 28 : 0
+            return (
+                UInt8(min(255, 118 + n / 5 - grout)),
+                UInt8(min(255, 108 + n / 6 - grout)),
+                UInt8(min(255, 92 + n / 7 - grout))
+            )
+        }
+    }
+
+    private static func procedural(size: Int, color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> TextureRaster {
+        var pixels = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 0..<size {
+            for x in 0..<size {
+                let rgb = color(x, y)
+                let i = (y * size + x) * 4
+                pixels[i] = rgb.0
+                pixels[i + 1] = rgb.1
+                pixels[i + 2] = rgb.2
+                pixels[i + 3] = 255
+            }
+        }
+        return TextureRaster(width: size, height: size, pixels: pixels)
+    }
+
+    private static func hashNoise(_ x: Int, _ y: Int) -> Int {
+        var n = x &* 374_761_393 &+ y &* 668_265_263
+        n = (n ^ (n >> 13)) &* 1_274_126_177
+        return abs(n % 48)
     }
 
     static func image(pixels: [UInt8], size: Int) -> UIImage? {

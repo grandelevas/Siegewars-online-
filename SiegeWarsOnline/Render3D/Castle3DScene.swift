@@ -292,13 +292,17 @@ final class Castle3DScene: Scene3DWorld {
             terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
             waterRoot.childNodes.forEach { $0.removeFromParentNode() }
             let terrain = Terrain3DBuilder.build(map: map, buildings: session.state.buildings)
-            terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
+            terrainRoot.addChildNode(terrain)
             waterRoot.addChildNode(Water3DBuilder.build(map: map))
             pathSignature = pathSig
             treeSignature = ""
         } else if pathSig != pathSignature {
             pathSignature = pathSig
-            Terrain3DBuilder.refreshPaths(on: terrainRoot, map: map, buildings: session.state.buildings)
+            if let built = terrainRoot.childNode(withName: "terrain3D", recursively: false) {
+                Terrain3DBuilder.refreshPaths(on: built, map: map, buildings: session.state.buildings)
+            } else {
+                Terrain3DBuilder.refreshPaths(on: terrainRoot, map: map, buildings: session.state.buildings)
+            }
         }
         if modelsReady, signature != treeSignature || natureRoot.childNodes.isEmpty {
             rebuildNature(session)
@@ -450,6 +454,7 @@ final class Castle3DScene: Scene3DWorld {
                     addBuildingLife(to: model, kind: building.kind)
                     scatterProps(around: node, kind: building.kind, seed: building.id)
                     addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
+                    BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
                 }
             } else {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
@@ -583,6 +588,9 @@ final class Castle3DScene: Scene3DWorld {
             if session.selectedHunterID != nil, agent.id == session.selectedHunterID {
                 agent.selected = true
             }
+            if session.selectedPersonID != nil, agent.id == session.selectedPersonID {
+                agent.selected = true
+            }
             let node = resolvedUnitNode(agent: agent, session: session)
             unitNodes[agent.id] = node
             let gridX = agent.x + 0.5
@@ -669,6 +677,11 @@ final class Castle3DScene: Scene3DWorld {
                 }
                 SCNTransaction.commit()
                 library.playCharacterClip(idleClip(for: soldier.kind), on: node, female: false)
+                if session.selectedSoldierID == soldier.id {
+                    attachSelection(to: node)
+                } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
+                    ring.removeFromParentNode()
+                }
             }
         }
 
@@ -953,9 +966,10 @@ final class Castle3DScene: Scene3DWorld {
                 let width: CGFloat
                 switch stall {
                 case .paused:
-                    text = "Wstrzymano"
-                    fill = UIColor(red: 0.28, green: 0.32, blue: 0.48, alpha: 0.90)
-                    width = 2.6
+                    let sleep = GroundMarkers3D.sleepBillboard()
+                    sleep.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.3)
+                    statusRoot.addChildNode(sleep)
+                    continue
                 case .missingWorker:
                     text = "Brak pracownika"
                     fill = UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86)
@@ -973,7 +987,7 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     private func refreshGroundMarkers(_ session: GameSession) {
-        let signature = "b:\(session.selectedBuildingID ?? -1)|u:\(session.selectedFieldUnitID ?? -1)|h:\(session.selectedHunterID ?? -1)"
+        let signature = "b:\(session.selectedBuildingID ?? -1)|u:\(session.selectedFieldUnitID ?? -1)|h:\(session.selectedHunterID ?? -1)|p:\(session.selectedPersonID ?? -1)|s:\(session.selectedSoldierID ?? -1)"
         guard signature != markerSignature else { return }
         markerSignature = signature
         markerRoot.childNodes.forEach { $0.removeFromParentNode() }
@@ -993,6 +1007,23 @@ final class Castle3DScene: Scene3DWorld {
             ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
             markerRoot.addChildNode(ring)
         }
+        if let personID = session.selectedPersonID, session.selectedHunterID == nil, let person = session.state.people.first(where: { $0.id == personID }) {
+            let ring = GroundMarkers3D.selectionRing(radius: 0.72)
+            ring.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
+            markerRoot.addChildNode(ring)
+        }
+        if session.hasSelectedUnit, let inspection = session.selectedUnitInspection {
+            let tag = GroundMarkers3D.nameTagBillboard(text: inspection.roleName)
+            tag.name = "unitNameTag"
+            if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
+                tag.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
+            } else if let personID = session.selectedHunterID ?? session.selectedPersonID, let person = session.state.people.first(where: { $0.id == personID }) {
+                tag.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
+            } else {
+                tag.position = World3D.tileCenter(map: session.state.map, session.state.castle?.center ?? GridPoint(50, 50), lift: 2.6)
+            }
+            markerRoot.addChildNode(tag)
+        }
     }
 
     private func followGroundMarkers(_ session: GameSession) {
@@ -1004,6 +1035,18 @@ final class Castle3DScene: Scene3DWorld {
            session.selectedBuildingID == nil, session.selectedFieldUnitID == nil,
            let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" }) {
             ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
+        }
+        if let personID = session.selectedPersonID, session.selectedHunterID == nil, session.selectedFieldUnitID == nil,
+           let person = session.state.people.first(where: { $0.id == personID }),
+           let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" }) {
+            ring.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
+        }
+        if let tag = markerRoot.childNode(withName: "unitNameTag", recursively: false) {
+            if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
+                tag.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
+            } else if let personID = session.selectedHunterID ?? session.selectedPersonID, let person = session.state.people.first(where: { $0.id == personID }) {
+                tag.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
+            }
         }
     }
 

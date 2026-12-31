@@ -61,6 +61,35 @@ enum GroundMarkers3D {
         return node
     }
 
+    /// Animated floating Zzz used for paused workplaces now and reusable for
+    /// nighttime village sleep in a later version.
+    static func sleepBillboard() -> SCNNode {
+        let image = sleepImage()
+        let plane = SCNPlane(width: 1.35, height: 1.05)
+        let material = SCNMaterial()
+        material.diffuse.contents = image
+        material.lightingModel = .constant
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.name = "sleepBillboard"
+        node.constraints = [SCNBillboardConstraint()]
+        node.castsShadow = false
+        node.renderingOrder = 32
+        let up = SCNAction.moveBy(x: 0, y: 0.28, z: 0, duration: 0.9)
+        up.timingMode = .easeInEaseOut
+        let down = SCNAction.moveBy(x: 0, y: -0.28, z: 0, duration: 0.9)
+        down.timingMode = .easeInEaseOut
+        node.runAction(.repeatForever(.sequence([up, down])))
+        return node
+    }
+
+    static func nameTagBillboard(text: String) -> SCNNode {
+        statusBillboard(text: text, fill: UIColor(red: 0.16, green: 0.14, blue: 0.10, alpha: 0.88), width: 2.8)
+    }
+
     static func statusBillboard(text: String, fill: UIColor, width: CGFloat = 3.4) -> SCNNode {
         let image = captionImage(text: text, fill: fill)
         let aspect = image.size.height / max(image.size.width, 1)
@@ -99,6 +128,24 @@ enum GroundMarkers3D {
         }
         captionCache[key] = image
         return image
+    }
+
+    private static func sleepImage() -> UIImage {
+        let size = CGSize(width: 128, height: 96)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { _ in
+            let bubble = UIBezierPath(roundedRect: CGRect(x: 8, y: 10, width: 112, height: 72), cornerRadius: 18)
+            UIColor(red: 0.18, green: 0.22, blue: 0.38, alpha: 0.88).setFill()
+            bubble.fill()
+            UIColor(red: 0.78, green: 0.84, blue: 1.0, alpha: 0.95).setStroke()
+            bubble.lineWidth = 3
+            bubble.stroke()
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 34, weight: .heavy),
+                .foregroundColor: UIColor.white
+            ]
+            ("Zzz" as NSString).draw(at: CGPoint(x: 34, y: 26), withAttributes: attrs)
+        }
     }
 
     private static func makeShadowImage() -> UIImage {

@@ -99,8 +99,8 @@ struct PlayScreen: View {
                     PlacementConfirmBar(confirmTitle: "Buduj")
                 }
                 Spacer(minLength: 0)
-                if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), session.placingKind == nil, !session.layoutEditMode {
-                    UnitCommandBar(unit: unit)
+                if session.hasSelectedUnit, session.placingKind == nil, !session.layoutEditMode {
+                    UnitCommandBar()
                         .padding(.leading, villageRailClearance)
                 }
                 if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
@@ -175,7 +175,7 @@ struct HUDBar: View {
                     session.showSettings = true
                 }
             }
-            RankingEmblemView(ranking: state.progress.ranking)
+            RankingEmblemView(ranking: state.progress.ranking, showsCount: true)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -301,31 +301,42 @@ struct PlacementConfirmBar: View {
 
 struct UnitCommandBar: View {
     @EnvironmentObject var session: GameSession
-    let unit: FieldUnit
 
     var body: some View {
+        let inspection = session.selectedUnitInspection
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(unit.kind.polishName)\(unit.stealth ? "  •  Skradanie" : "")\(session.engine.scoutIsHidden(unit) && unit.kind == .scout ? "  •  Ukrycie w lesie" : "")")
-                .font(.caption.bold())
-                .foregroundStyle(MedievalTheme.gold)
-            Text("Wskaż pole, aby wydać rozkaz ruchu.")
-                .font(.caption2)
-                .clashText()
-            HStack(spacing: 8) {
-                if unit.kind == .scout {
-                    MedievalTileButton(
-                        title: unit.stealth ? "Wstań" : "Skradanie",
-                        systemImage: unit.stealth ? "eye" : "eye.slash",
-                        tint: MedievalTheme.royal,
-                        fillsWidth: true
-                    ) {
-                        session.toggleScoutStealth()
-                    }
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(inspection?.roleName ?? "Jednostka")
+                        .font(.caption.bold())
+                        .foregroundStyle(MedievalTheme.gold)
+                    Text(inspection?.status ?? "Zaznaczona")
+                        .font(.caption2)
+                        .clashText()
                 }
-                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, fillsWidth: true) {
-                    session.selectedFieldUnitID = nil
-                    session.waypoint = nil
+                Spacer(minLength: 8)
+                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, compact: true) {
+                    session.deselectUnits()
                     session.bump()
+                }
+                MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
+                    session.deselectUnits()
+                    session.bump()
+                }
+            }
+            if inspection?.canIssueMove == true {
+                Text("Wskaż pole, aby wydać rozkaz ruchu.")
+                    .font(.caption2)
+                    .clashText()
+            }
+            if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID), unit.kind == .scout {
+                MedievalTileButton(
+                    title: unit.stealth ? "Wstań" : "Skradanie",
+                    systemImage: unit.stealth ? "eye" : "eye.slash",
+                    tint: MedievalTheme.royal,
+                    fillsWidth: true
+                ) {
+                    session.toggleScoutStealth()
                 }
             }
         }

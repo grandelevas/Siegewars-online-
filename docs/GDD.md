@@ -52,8 +52,9 @@
 
 ## Populacja, żywność i pracownicy
 
-- Tylko budynki mieszkalne zwiększają limit populacji cywilnej.
-- Mały dom daje 10 miejsc, średni 25, duży 50.
+- Limit populacji cywilnej dają kwatery zamku oraz budynki mieszkalne.
+- Zamek na poziomie 1 daje 6 miejsc, a kolejne poziomy 10, 14, 20 i 28. Mały dom daje 10 miejsc, średni 25, duży 50.
+- Ulepszenie zamku zwiększa też HP w bitwie, załogę obronną i premię do produkcji wioski.
 - Ukończony dom od razu zapełnia wolne miejsca mieszkalne nowymi mieszkańcami, aż do limitu pojemności.
 - Nowi ludzie pojawiają się automatycznie jako wolni tragarze i budowniczowie.
 - Pasek HUD **Ludzie X/Y** pokazuje liczbę osób przypisanych do budynków oraz całkowitą populację cywilną.
@@ -99,7 +100,8 @@
 - Kolejka budowy ma priorytety. Gracz może przesunąć plac o jedno miejsce w górę albo w dół, wrzucić go na początek albo anulować. Budowniczowie i dostawy materiałów idą najpierw na plac o najwyższym priorytecie.
 - Małe budynki budują się w minutach, duże i ulepszenia zamku w godzinach, a najwyższe poziomy nawet w dniach i tygodniach.
 - Zwykłe budynki mają maksymalnie trzy poziomy. Domy to mały, średni i duży poziom. Zamek ma pięć poziomów.
-- Ulepszać można wszystkie budynki.
+- Ulepszać można wszystkie budynki. Panel budynku pokazuje dokładny przyrost następnego poziomu oraz koszt desek, kamienia i czas budowy.
+- Leśniczy nigdy nie sadzi drzew na drogach i ścieżkach łączących budynki.
 - Ulepszenie budynku produkcyjnego zwiększa szybkość produkcji, pojemność buforów i liczbę pracowników.
 - Ulepszenie domu zwiększa pojemność mieszkalną. Ulepszenie baraku zwiększa limit wojskowy. Ulepszenie spichlerza zwiększa pojemność magazynową. Ulepszenie zamku zwiększa pojemność magazynu i wytrzymałość w bitwie.
 - Podczas ulepszenia budynek nie produkuje, a tragarze donoszą deski i kamień.

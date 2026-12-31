@@ -81,8 +81,8 @@ final class PopulationHousingTests: XCTestCase {
         XCTAssertEqual(engine.state.people.count, Catalog.startingCivilians)
         finishConstruction(engine, kind: .largeHouse)
 
-        XCTAssertEqual(engine.state.civilianCap, 50)
-        XCTAssertEqual(engine.state.people.count, 50)
+        XCTAssertEqual(engine.state.civilianCap, 56)
+        XCTAssertEqual(engine.state.people.count, 56)
         XCTAssertEqual(engine.state.soldiers.count, 0)
         XCTAssertTrue(engine.state.people.suffix(from: Catalog.startingCivilians).allSatisfy(\.isIdleCivilian))
         XCTAssertEqual(engine.state.freeCarrierCount, engine.state.people.count - engine.state.assignedWorkerCount)
@@ -91,21 +91,21 @@ final class PopulationHousingTests: XCTestCase {
     func testLoadingSaveBelowHousingCapTopsUpMissingVillagers() throws {
         let engine = makeEngine()
         finishConstruction(engine, kind: .largeHouse)
-        XCTAssertEqual(engine.state.people.count, 50)
+        XCTAssertEqual(engine.state.people.count, 56)
 
         engine.state.people = Array(engine.state.people.prefix(10))
         XCTAssertEqual(engine.state.people.count, 10)
-        XCTAssertEqual(engine.state.civilianCap, 50)
+        XCTAssertEqual(engine.state.civilianCap, 56)
 
         let data = try engine.exportJSON()
         let restored = GameEngine()
         try restored.importJSON(data)
 
-        XCTAssertEqual(restored.state.civilianCap, 50)
-        XCTAssertEqual(restored.state.people.count, 50)
+        XCTAssertEqual(restored.state.civilianCap, 56)
+        XCTAssertEqual(restored.state.people.count, 56)
         XCTAssertEqual(restored.state.soldiers.count, engine.state.soldiers.count)
         XCTAssertGreaterThanOrEqual(restored.state.freeCarrierCount, 40)
-        XCTAssertEqual(restored.state.assignedWorkerCount + restored.state.freeCarrierCount, 50)
+        XCTAssertEqual(restored.state.assignedWorkerCount + restored.state.freeCarrierCount, 56)
     }
 
     func testHUDPeopleStatIsAssignedWorkersOverTotalPopulation() throws {
@@ -114,8 +114,8 @@ final class PopulationHousingTests: XCTestCase {
         finishConstruction(engine, kind: .largeHouse)
         engine.tick(realDelta: 1)
 
-        XCTAssertEqual(engine.state.people.count, 50)
-        XCTAssertEqual(engine.state.civilianCap, 50)
+        XCTAssertEqual(engine.state.people.count, 56)
+        XCTAssertEqual(engine.state.civilianCap, 56)
         XCTAssertEqual(
             engine.state.assignedWorkerCount + engine.state.freeCarrierCount,
             engine.state.people.count
@@ -124,13 +124,13 @@ final class PopulationHousingTests: XCTestCase {
         let woodcutter = engine.state.buildings.first { $0.kind == .woodcutter && $0.isOperational }!
         XCTAssertEqual(woodcutter.workerIDs.count, 1)
         XCTAssertEqual(engine.state.assignedWorkerCount, 1)
-        XCTAssertEqual(engine.state.freeCarrierCount, 49)
+        XCTAssertEqual(engine.state.freeCarrierCount, 55)
 
         for i in engine.state.people.indices {
             engine.state.people[i].profession = .woodcutter
             engine.state.people[i].buildingID = woodcutter.id
         }
-        XCTAssertEqual(engine.state.assignedWorkerCount, 50)
+        XCTAssertEqual(engine.state.assignedWorkerCount, 56)
         XCTAssertEqual(engine.state.freeCarrierCount, 0)
         XCTAssertEqual(engine.state.assignedWorkerCount, engine.state.people.count)
 
@@ -153,8 +153,8 @@ final class PopulationHousingTests: XCTestCase {
         finishConstruction(engine, kind: .largeHouse)
         engine.state.soldiers = [Soldier(id: 1, kind: .swordsman)]
         engine.tick(realDelta: 1)
-        XCTAssertEqual(engine.state.people.count, 50)
+        XCTAssertEqual(engine.state.people.count, 56)
         XCTAssertEqual(engine.state.soldiers.count, 1)
-        XCTAssertEqual(engine.state.civilianCap, 50)
+        XCTAssertEqual(engine.state.civilianCap, 56)
     }
 }

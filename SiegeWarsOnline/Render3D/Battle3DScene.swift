@@ -193,7 +193,7 @@ final class Battle3DScene: Scene3DWorld {
         waterRoot.childNodes.forEach { $0.removeFromParentNode() }
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         let terrain = Terrain3DBuilder.build(map: battle.map, buildings: [])
-        terrain.childNodes.forEach { terrainRoot.addChildNode($0) }
+        terrainRoot.addChildNode(terrain)
         waterRoot.addChildNode(Water3DBuilder.build(map: battle.map))
         fogRoot.childNodes.forEach { $0.removeFromParentNode() }
         let fog = Fog3DOverlay.build(map: battle.map)
@@ -279,6 +279,7 @@ final class Battle3DScene: Scene3DWorld {
                 model.opacity = 0.55
             }
             GroundMarkers3D.attachContactShadow(to: model, radius: CGFloat(max(size.width, size.height)) * 1.3, y: 0.05)
+            BuildingLevel3D.decorate(model, kind: building.kind, level: building.level, footprint: size)
             buildingRoot.addChildNode(model)
         }
     }

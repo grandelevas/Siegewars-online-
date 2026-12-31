@@ -4,6 +4,7 @@ import SiegeWarsCore
 struct RankingEmblemView: View {
     let ranking: RankingState
     var side: CGFloat = 34
+    var showsCount: Bool = true
 
     var body: some View {
         HStack(spacing: 4) {
@@ -11,16 +12,17 @@ struct RankingEmblemView: View {
                 drawCrest(context: &context, size: size)
             }
             .frame(width: side, height: side)
-            if ranking.completedEmblems > 0 {
+            if showsCount {
                 Text("\(ranking.completedEmblems)")
-                    .font(.system(size: 10, weight: .heavy))
+                    .font(.system(size: 11, weight: .heavy))
                     .foregroundStyle(MedievalTheme.gold)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(
                         Capsule()
                             .fill(Color.black.opacity(0.35))
                     )
+                    .accessibilityLabel("Zebrane herby: \(ranking.completedEmblems)")
             }
         }
         .accessibilityElement(children: .ignore)
