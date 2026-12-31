@@ -364,8 +364,8 @@ struct PathPaint: Sendable {
                 guard surface > 0, allowed[index] else { continue }
                 let cx = (Float(x) + 0.5) * ppt
                 let cy = (Float(y) + 0.5) * ppt
-                let radius = radius(for: surface) * ppt
-                stampDisk(amount: &amount, grade: &grade, size: size, cx: cx, cy: cy, radius: radius, surface: surface)
+                let tileRadius = pathRadius(for: surface) * ppt
+                stampDisk(amount: &amount, grade: &grade, size: size, cx: cx, cy: cy, radius: tileRadius, surface: surface)
                 let connections = [(1, 0), (0, 1), (1, 1), (1, -1)]
                 for (dx, dy) in connections {
                     let nx = x + dx
@@ -383,7 +383,7 @@ struct PathPaint: Sendable {
                         ay: cy,
                         bx: (Float(nx) + 0.5) * ppt,
                         by: (Float(ny) + 0.5) * ppt,
-                        radius: radius(for: linked) * ppt * 0.92,
+                        radius: pathRadius(for: linked) * ppt * 0.92,
                         surface: linked
                     )
                 }
@@ -392,7 +392,7 @@ struct PathPaint: Sendable {
         return Coverage(amount: amount, grade: grade)
     }
 
-    private func radius(for surface: UInt8) -> Float {
+    private func pathRadius(for surface: UInt8) -> Float {
         switch surface {
         case PathSurface.stone.rawValue: return 0.34
         case PathSurface.dirt.rawValue: return 0.30
