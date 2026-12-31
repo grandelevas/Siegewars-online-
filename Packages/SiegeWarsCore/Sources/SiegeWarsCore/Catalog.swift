@@ -12,6 +12,18 @@ public enum Catalog {
     /// Realistic village walking pace in tiles/second. One tile is 3 m, so 0.48 ≈ 1.44 m/s.
     public static let carrierSpeedFoot: Double = 0.48
     public static let carrierSpeedDonkey: Double = 0.70
+    /// Foot-traffic wear needed before a faint trail shows in the grass.
+    public static let pathFaintWear: UInt8 = 6
+    /// Wear that turns a trail into a permanent dirt path (`Ścieżka`).
+    public static let pathEstablishedWear: UInt8 = 18
+    public static let pathMaxWear: UInt8 = 80
+    public static let pathDirtSpeedBonusPercent = 10
+    public static let pathStoneSpeedBonusPercent = 35
+    public static let pathUpgradeStonePerTile = 1
+    /// Castle upgrades pave established dirt paths in this tile radius.
+    public static let castlePathPaveRadius = 7
+    /// Other building upgrades pave established dirt paths in this tile radius.
+    public static let buildingPathPaveRadius = 4
     public static let carrierCapacityFoot = 1
     public static let carrierCapacityDonkey = 4
     public static let startingCivilians = 6
@@ -21,6 +33,9 @@ public enum Catalog {
     public static let growingMatureSeconds: Double = 80
     public static let stumpClearSeconds: Double = 18
     public static let plantingZoneRadius = 6
+    public static let farmZoneRadius = 5
+    public static let wheatSownSeconds: Double = 18
+    public static let wheatSproutSeconds: Double = 28
     public static let wildlifePerForestCluster = 2
     public static let hunterProcessSeconds: Double = 12
     public static let hunterHuntSeconds: Double = 6
@@ -294,7 +309,7 @@ public enum Catalog {
                 workers: 2, profession: .goldMiner,
                 recipes: [Recipe(outputs: [.goldOre: 1], cycleSeconds: 60)],
                 gather: [.gold, .mountains], hp: [150, 200, 250]),
-            def(.wheatFarm, "Farma pszenicy", .large, large, planks: 100, stone: 60, build: 20 * 60,
+            def(.wheatFarm, "Farma pszenicy", .small, small, planks: 100, stone: 60, build: 20 * 60,
                 workers: 2, profession: .farmer,
                 recipes: [Recipe(outputs: [.wheat: 1], cycleSeconds: 60)],
                 gather: [.plains], hp: [180, 240, 310]),

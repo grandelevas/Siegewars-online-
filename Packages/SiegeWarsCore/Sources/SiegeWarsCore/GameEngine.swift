@@ -41,6 +41,7 @@ public final class GameEngine: @unchecked Sendable {
         castle.hp = Catalog.battleHP(for: .castle, level: 1)
         castle.maxHP = castle.hp
         state.buildings.append(castle)
+        DesirePaths.seedBuildingApron(&state, building: castle)
         state.mapLocked = true
         state.phase = .playing
         state.castleStorage = Inventory(Catalog.starterGoods)
@@ -59,6 +60,7 @@ public final class GameEngine: @unchecked Sendable {
         state.lastSavedAt = Date()
         spawnStartingScout()
         Simulation.seedWildlife(&state)
+        DesirePaths.ensureStorage(&state)
         return nil
     }
 
@@ -92,7 +94,7 @@ public final class GameEngine: @unchecked Sendable {
             start = Pathfinding.nearestWalkable(to: start, from: start, map: state.map, blocked: { state.isUnitBlocked($0) }) ?? start
         }
         let mask = state.unitBlockedMask()
-        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+        guard Pathfinding.findPath(from: start, to: resolved, state: state, blockedMask: mask, allowGoalBlocked: true) != nil else {
             return nil
         }
         state.fieldUnits[index].destination = resolved
@@ -109,7 +111,7 @@ public final class GameEngine: @unchecked Sendable {
         }
         let start = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
         let mask = state.unitBlockedMask()
-        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+        guard Pathfinding.findPath(from: start, to: resolved, state: state, blockedMask: mask, allowGoalBlocked: true) != nil else {
             return nil
         }
         state.hunterOrders[id] = resolved
@@ -133,11 +135,16 @@ public final class GameEngine: @unchecked Sendable {
     }
 
     public func setPlantingZone(buildingID: Int, center: GridPoint) -> Bool {
-        guard let building = state.building(id: buildingID), building.kind == .forester else { return false }
+        guard let building = state.building(id: buildingID), building.kind == .forester || building.kind == .wheatFarm else { return false }
         guard state.map.inBounds(center) else { return false }
         state.plantingZones.removeAll { $0.buildingID == buildingID }
-        state.plantingZones.append(PlantingZone(buildingID: buildingID, center: center))
-        state.statusMessage = "Leśniczy posadzi las wokół (\(center.x), \(center.y))."
+        let radius = building.kind == .wheatFarm ? Catalog.farmZoneRadius : Catalog.plantingZoneRadius
+        state.plantingZones.append(PlantingZone(buildingID: buildingID, center: center, radius: radius))
+        if building.kind == .wheatFarm {
+            state.statusMessage = "Rolnik obsieje pole wokół (\(center.x), \(center.y))."
+        } else {
+            state.statusMessage = "Leśniczy posadzi las wokół (\(center.x), \(center.y))."
+        }
         return true
     }
 
@@ -666,6 +673,8 @@ public final class GameEngine: @unchecked Sendable {
             state.tutorial.dismissed = true
             state.tutorial.step = .completed
         }
+        DesirePaths.migrate(&state, seedLegacyIfMissing: true)
+        DesirePaths.seedAllBuildingAprons(&state)
         if state.mapLocked {
             spawnStartingScout()
             if state.wildlife.isEmpty {
@@ -673,6 +682,30 @@ public final class GameEngine: @unchecked Sendable {
             }
             Simulation.fillHousing(&state)
         }
+    }
+
+    public func inspectPath(at point: GridPoint) -> PathInspection? {
+        DesirePaths.inspect(state, at: point)
+    }
+
+    @discardableResult
+    public func upgradePath(at point: GridPoint) -> PathInspection? {
+        DesirePaths.migrate(&state, seedLegacyIfMissing: false)
+        guard let before = DesirePaths.inspect(state, at: point) else {
+            state.statusMessage = "Najpierw wydepcz stałą ścieżkę."
+            return nil
+        }
+        guard before.canUpgrade else {
+            state.statusMessage = before.surface == .stone ? "Ta droga jest już brukowana." : "Tej ścieżki nie można ulepszyć."
+            return before
+        }
+        if state.castleStorage.amount(of: .stone) < before.stoneCost {
+            state.statusMessage = "Brak kamienia: potrzeba \(before.stoneCost)."
+            return before
+        }
+        let after = DesirePaths.upgrade(&state, at: point)
+        state.statusMessage = "Ulepszono \(before.segmentTiles.count) pól ścieżki za \(before.stoneCost) kamienia."
+        return after
     }
 }
 

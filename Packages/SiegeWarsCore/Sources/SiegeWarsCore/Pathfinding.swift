@@ -1,12 +1,18 @@
 import Foundation
 
 public enum Pathfinding {
+    public static let grassOrthoCost = 100
+    public static let faintOrthoCost = 88
+    public static let dirtOrthoCost = 75
+    public static let stoneOrthoCost = 60
+
     public static func findPath(
         from start: GridPoint,
         to goal: GridPoint,
         map: GameMap,
         blocked: (GridPoint) -> Bool,
-        allowGoalBlocked: Bool = false
+        allowGoalBlocked: Bool = false,
+        stepCosts: [Int]? = nil
     ) -> [GridPoint]? {
         var mask = Array(repeating: false, count: map.size * map.size)
         for y in 0..<map.size {
@@ -15,7 +21,14 @@ public enum Pathfinding {
                 mask[map.index(point)] = blocked(point)
             }
         }
-        return findPath(from: start, to: goal, map: map, blockedMask: mask, allowGoalBlocked: allowGoalBlocked)
+        return findPath(
+            from: start,
+            to: goal,
+            map: map,
+            blockedMask: mask,
+            allowGoalBlocked: allowGoalBlocked,
+            stepCosts: stepCosts
+        )
     }
 
     public static func findPath(
@@ -23,7 +36,8 @@ public enum Pathfinding {
         to goal: GridPoint,
         map: GameMap,
         blockedMask: [Bool],
-        allowGoalBlocked: Bool = false
+        allowGoalBlocked: Bool = false,
+        stepCosts: [Int]? = nil
     ) -> [GridPoint]? {
         if start == goal { return [start] }
         guard map.inBounds(start), map.inBounds(goal) else { return nil }
@@ -33,10 +47,11 @@ public enum Pathfinding {
         var gScore = Array(repeating: Int.max, count: count)
         var closed = Array(repeating: false, count: count)
         var heap = MinHeap()
+        let minOrtho = minimumOrthoCost(stepCosts)
 
         let startIndex = map.index(start)
         gScore[startIndex] = 0
-        heap.push(HeapNode(index: startIndex, f: heuristic(start, goal)))
+        heap.push(HeapNode(index: startIndex, f: heuristic(start, goal, minOrtho: minOrtho)))
 
         while let current = heap.pop() {
             if closed[current.index] { continue }
@@ -58,12 +73,13 @@ public enum Pathfinding {
                     let sideB = GridPoint(neighbor.x, point.y)
                     if blockedMask[map.index(sideA)] || blockedMask[map.index(sideB)] { continue }
                 }
-                let step = (neighbor.x != point.x && neighbor.y != point.y) ? 14 : 10
+                let ortho = orthoCost(at: nIndex, stepCosts: stepCosts)
+                let step = (neighbor.x != point.x && neighbor.y != point.y) ? (ortho * 14) / 10 : ortho
                 let tentative = gScore[current.index] + step
                 if tentative < gScore[nIndex] {
                     cameFrom[nIndex] = current.index
                     gScore[nIndex] = tentative
-                    heap.push(HeapNode(index: nIndex, f: tentative + heuristic(neighbor, goal)))
+                    heap.push(HeapNode(index: nIndex, f: tentative + heuristic(neighbor, goal, minOrtho: minOrtho)))
                 }
             }
         }
@@ -102,10 +118,60 @@ public enum Pathfinding {
         state.carrierBlockedMask()
     }
 
-    private static func heuristic(_ a: GridPoint, _ b: GridPoint) -> Int {
+    /// Orthogonal enter-cost per tile. Stone is cheapest, then dirt, faint trail, grass.
+    public static func stepCosts(for state: GameState) -> [Int] {
+        let count = max(0, state.map.size * state.map.size)
+        var costs = Array(repeating: grassOrthoCost, count: count)
+        let grades = state.pathGrade
+        let wear = state.pathWear
+        for i in 0..<count {
+            let grade = grades.indices.contains(i) ? grades[i] : 0
+            let worn = wear.indices.contains(i) ? wear[i] : 0
+            if grade >= PathSurface.stone.rawValue {
+                costs[i] = stoneOrthoCost
+            } else if grade >= PathSurface.dirt.rawValue || worn >= Catalog.pathEstablishedWear {
+                costs[i] = dirtOrthoCost
+            } else if grade >= PathSurface.faint.rawValue || worn >= Catalog.pathFaintWear {
+                costs[i] = faintOrthoCost
+            }
+        }
+        return costs
+    }
+
+    public static func findPath(
+        from start: GridPoint,
+        to goal: GridPoint,
+        state: GameState,
+        blockedMask: [Bool],
+        allowGoalBlocked: Bool = false
+    ) -> [GridPoint]? {
+        findPath(
+            from: start,
+            to: goal,
+            map: state.map,
+            blockedMask: blockedMask,
+            allowGoalBlocked: allowGoalBlocked,
+            stepCosts: stepCosts(for: state)
+        )
+    }
+
+    private static func minimumOrthoCost(_ stepCosts: [Int]?) -> Int {
+        guard let stepCosts, let lowest = stepCosts.min(), lowest > 0 else {
+            return grassOrthoCost
+        }
+        return lowest
+    }
+
+    private static func orthoCost(at index: Int, stepCosts: [Int]?) -> Int {
+        guard let stepCosts, stepCosts.indices.contains(index) else { return grassOrthoCost }
+        return max(1, stepCosts[index])
+    }
+
+    private static func heuristic(_ a: GridPoint, _ b: GridPoint, minOrtho: Int = grassOrthoCost) -> Int {
         let dx = abs(a.x - b.x)
         let dy = abs(a.y - b.y)
-        return 10 * (dx + dy) - 6 * min(dx, dy)
+        let diag = (minOrtho * 14) / 10
+        return minOrtho * (dx + dy) + (diag - 2 * minOrtho) * min(dx, dy)
     }
 
     private static func reconstruct(cameFrom: [Int], map: GameMap, current: Int) -> [GridPoint] {

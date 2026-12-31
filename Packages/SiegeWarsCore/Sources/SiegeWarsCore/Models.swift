@@ -27,6 +27,9 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
     public var hp: Int
     public var maxHP: Int
     public var reservedInputs: Inventory
+    /// Footprint stored at placement so older 4×4 wheat farms keep their tiles
+    /// after the catalog shrinks new farms to 2×2.
+    public var placedSize: GridSize?
 
     public init(
         id: Int,
@@ -71,6 +74,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         self.hp = hp
         self.maxHP = hp
         self.reservedInputs = Inventory()
+        self.placedSize = Catalog.definition(for: kind).footprint
     }
 
     public var definition: BuildingDefinition {
@@ -78,7 +82,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var footprint: GridSize {
-        definition.footprint.rotated(rotation)
+        (placedSize ?? definition.footprint).rotated(rotation)
     }
 
     public var tiles: [GridPoint] {
@@ -122,7 +126,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         case deliveredPlanks, deliveredStone, neededPlanks, neededStone
         case investedPlanks, investedStone, inputBuffer, outputBuffer
         case productionProgress, recipeIndex, workerIDs, buildOrder, buildPriority
-        case isPaused, hp, maxHP, reservedInputs
+        case isPaused, hp, maxHP, reservedInputs, placedSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -151,6 +155,13 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         hp = try c.decode(Int.self, forKey: .hp)
         maxHP = try c.decode(Int.self, forKey: .maxHP)
         reservedInputs = try c.decode(Inventory.self, forKey: .reservedInputs)
+        if let stored = try c.decodeIfPresent(GridSize.self, forKey: .placedSize) {
+            placedSize = stored
+        } else if kind == .wheatFarm {
+            placedSize = GridSize(4, 4)
+        } else {
+            placedSize = Catalog.definition(for: kind).footprint
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -179,6 +190,7 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
         try c.encode(hp, forKey: .hp)
         try c.encode(maxHP, forKey: .maxHP)
         try c.encode(reservedInputs, forKey: .reservedInputs)
+        try c.encodeIfPresent(placedSize, forKey: .placedSize)
     }
 }
 

@@ -18,6 +18,7 @@ final class GameSession: ObservableObject {
     @Published var selectedHunterID: Int?
     @Published var selectedPersonID: Int?
     @Published var selectedSoldierID: Int?
+    @Published var selectedPathTile: GridPoint?
     @Published var waypoint: GridPoint?
     @Published var designatingPlantingZone = false
     @Published var inspectedDeposit: GridPoint?
@@ -193,7 +194,9 @@ final class GameSession: ObservableObject {
                 designatingPlantingZone = false
                 bump()
             } else {
-                alertText = "Wskaż pole, na którym leśniczy ma sadzić las."
+                alertText = state.building(id: buildingID)?.kind == .wheatFarm
+                    ? "Wskaż pole, na którym rolnik ma siać pszenicę."
+                    : "Wskaż pole, na którym leśniczy ma sadzić las."
             }
             return
         }
@@ -257,12 +260,36 @@ final class GameSession: ObservableObject {
 
         if let building = state.building(at: point) {
             selectedBuildingID = building.id
+            selectedPathTile = nil
+            deselectUnits(keepWaypoint: false)
+        } else if DesirePaths.isEstablished(state, at: point) {
+            selectedPathTile = point
+            selectedBuildingID = nil
             deselectUnits(keepWaypoint: false)
         } else {
             selectedBuildingID = nil
+            selectedPathTile = nil
             if !hasSelectedMovableUnit {
                 deselectUnits(keepWaypoint: false)
             }
+        }
+        bump()
+    }
+
+    var selectedPathInspection: PathInspection? {
+        guard let tile = selectedPathTile else { return nil }
+        return engine.inspectPath(at: tile)
+    }
+
+    func deselectPath() {
+        selectedPathTile = nil
+    }
+
+    func upgradeSelectedPath() {
+        guard let tile = selectedPathTile else { return }
+        _ = engine.upgradePath(at: tile)
+        if engine.inspectPath(at: tile) == nil {
+            selectedPathTile = nil
         }
         bump()
     }
@@ -304,6 +331,7 @@ final class GameSession: ObservableObject {
         selectedPersonID = nil
         selectedSoldierID = nil
         selectedBuildingID = nil
+        selectedPathTile = nil
         waypoint = nil
     }
 
@@ -313,6 +341,7 @@ final class GameSession: ObservableObject {
         selectedFieldUnitID = nil
         selectedSoldierID = nil
         selectedBuildingID = nil
+        selectedPathTile = nil
         waypoint = nil
     }
 
@@ -322,6 +351,7 @@ final class GameSession: ObservableObject {
         selectedFieldUnitID = nil
         selectedSoldierID = nil
         selectedBuildingID = nil
+        selectedPathTile = nil
         waypoint = nil
     }
 
@@ -331,6 +361,7 @@ final class GameSession: ObservableObject {
         selectedHunterID = nil
         selectedPersonID = nil
         selectedBuildingID = nil
+        selectedPathTile = nil
         waypoint = nil
     }
 
@@ -511,9 +542,9 @@ final class GameSession: ObservableObject {
     }
 
     func beginPlantingDesignation() {
-        guard let id = selectedBuildingID, state.building(id: id)?.kind == .forester else { return }
+        guard let id = selectedBuildingID, let kind = state.building(id: id)?.kind, kind == .forester || kind == .wheatFarm else { return }
         designatingPlantingZone = true
-        placementHint = "Wskaż środek obszaru sadzenia."
+        placementHint = kind == .wheatFarm ? "Wskaż środek pola pszenicy." : "Wskaż środek obszaru sadzenia."
         revision += 1
     }
 
@@ -690,6 +721,7 @@ final class GameSession: ObservableObject {
         exitLayoutEdit()
         placingKind = nil
         deselectUnits()
+        selectedPathTile = nil
         waypoint = nil
         designatingPlantingZone = false
         beginCastlePreviewIfNeeded()

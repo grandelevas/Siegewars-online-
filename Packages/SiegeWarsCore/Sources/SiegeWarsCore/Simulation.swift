@@ -4,11 +4,13 @@ enum Simulation {
     /// Upper bound so a corrupted save or huge skip cannot spin forever.
     static let maxAdvanceSeconds: Double = 48 * 3600
     static let maxAdvanceSteps: Int = 12_000
+    static var builderPathCache: [String: [GridPoint]] = [:]
 
     static func advance(_ state: inout GameState, delta: Double) {
         guard delta.isFinite, delta > 0 else { return }
         guard state.phase == .playing || state.phase == .mapSelect else { return }
         if !state.mapLocked { return }
+        DesirePaths.migrate(&state, seedLegacyIfMissing: false)
 
         var remaining = min(delta, maxAdvanceSeconds)
         var steps = 0
@@ -65,6 +67,7 @@ enum Simulation {
         if civiliansAwake {
             runHunters(&state, dt: safeDT)
             runProduction(&state, dt: safeDT)
+            WheatFields.tickFarms(&state, dt: safeDT)
         } else {
             parkCiviliansForNight(&state)
         }
@@ -118,6 +121,7 @@ enum Simulation {
         }
         state.treasury = max(0, state.treasury)
         state.donkeys = max(0, state.donkeys)
+        DesirePaths.sanitize(&state)
     }
 
     static func consumeFood(_ state: inout GameState, dt: Double) {
@@ -286,7 +290,7 @@ enum Simulation {
             if speed <= 0 { continue }
 
             var cycle = recipe.cycleSeconds
-            if state.buildings[i].kind == .hunter {
+            if state.buildings[i].kind == .hunter || state.buildings[i].kind == .wheatFarm {
                 continue
             }
             if !def.gatherTerrain.isEmpty {
@@ -349,7 +353,7 @@ enum Simulation {
 
     static func plantTree(_ state: inout GameState, near building: Building) {
         var candidates: [GridPoint] = []
-        let roads = VillagePaths.tiles(map: state.map, buildings: state.buildings)
+        let roads = DesirePaths.establishedTiles(state)
         if let zone = state.plantingZone(for: building.id) {
             for dy in -zone.radius...zone.radius {
                 for dx in -zone.radius...zone.radius {
@@ -615,7 +619,9 @@ enum Simulation {
         if state.hunterOutings[outingIndex].path.last != destination {
             assignHunterPath(&state, outingIndex: outingIndex, to: destination)
         }
-        followHunterPath(&state, outingIndex: outingIndex, personIndex: personIndex, dt: dt, speed: Catalog.hunterWalkSpeed)
+        let hunterTile = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
+        let hunterSpeed = Catalog.hunterWalkSpeed * DesirePaths.speedMultiplier(on: state, at: hunterTile)
+        followHunterPath(&state, outingIndex: outingIndex, personIndex: personIndex, dt: dt, speed: hunterSpeed)
         if hunterArrived(state.hunterOutings[outingIndex]) {
             state.people[personIndex].x = Double(destination.x)
             state.people[personIndex].y = Double(destination.y)
@@ -631,13 +637,14 @@ enum Simulation {
             Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.y.rounded() ?? Double(goal.y))
         )
         let mask = state.unitBlockedMask()
-        if let path = Pathfinding.findPath(from: start, to: goal, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+        if let path = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true) {
             state.hunterOutings[outingIndex].path = path
         } else {
             state.hunterOutings[outingIndex].path = [start, goal]
         }
         state.hunterOutings[outingIndex].pathIndex = 0
         state.hunterOutings[outingIndex].moveProgress = 0
+        DesirePaths.recordStep(&state, at: start)
     }
 
     static func followHunterPath(_ state: inout GameState, outingIndex: Int, personIndex: Int, dt: Double, speed: Double) {
@@ -647,6 +654,8 @@ enum Simulation {
             && state.hunterOutings[outingIndex].pathIndex < state.hunterOutings[outingIndex].path.count - 1 {
             state.hunterOutings[outingIndex].moveProgress -= 1
             state.hunterOutings[outingIndex].pathIndex += 1
+            let stepped = state.hunterOutings[outingIndex].path[state.hunterOutings[outingIndex].pathIndex]
+            DesirePaths.recordStep(&state, at: stepped)
         }
         let pose = Motion.interpolate(
             path: state.hunterOutings[outingIndex].path,
@@ -655,6 +664,46 @@ enum Simulation {
         )
         state.people[personIndex].x = pose.x
         state.people[personIndex].y = pose.y
+    }
+
+    static func followWorldPath(
+        _ state: inout GameState,
+        personIndex: Int,
+        path: [GridPoint],
+        dt: Double,
+        speed: Double
+    ) {
+        guard path.count >= 2 else { return }
+        var remaining = max(0, speed * dt)
+        var x = state.people[personIndex].x
+        var y = state.people[personIndex].y
+        var cursor = 0
+        while cursor < path.count - 1 && remaining > 0.0001 {
+            let next = path[cursor + 1]
+            let dx = Double(next.x) - x
+            let dy = Double(next.y) - y
+            let distance = hypot(dx, dy)
+            if distance <= 0.001 {
+                x = Double(next.x)
+                y = Double(next.y)
+                DesirePaths.recordStep(&state, at: next)
+                cursor += 1
+                continue
+            }
+            if remaining >= distance {
+                x = Double(next.x)
+                y = Double(next.y)
+                remaining -= distance
+                DesirePaths.recordStep(&state, at: next)
+                cursor += 1
+            } else {
+                x += dx / distance * remaining
+                y += dy / distance * remaining
+                remaining = 0
+            }
+        }
+        state.people[personIndex].x = x
+        state.people[personIndex].y = y
     }
 
     static func hunterArrived(_ outing: HunterOuting) -> Bool {
@@ -667,7 +716,7 @@ enum Simulation {
             if state.fieldUnits[i].path.isEmpty {
                 let start = GridPoint(Int(state.fieldUnits[i].x.rounded()), Int(state.fieldUnits[i].y.rounded()))
                 let mask = state.unitBlockedMask()
-                if let path = Pathfinding.findPath(from: start, to: destination, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+                if let path = Pathfinding.findPath(from: start, to: destination, state: state, blockedMask: mask, allowGoalBlocked: true) {
                     state.fieldUnits[i].path = path
                 } else {
                     state.fieldUnits[i].destination = nil
@@ -675,13 +724,18 @@ enum Simulation {
                 }
                 state.fieldUnits[i].pathIndex = 0
                 state.fieldUnits[i].moveProgress = 0
+                DesirePaths.recordStep(&state, at: start)
             }
             let stealth = state.fieldUnits[i].kind == .scout && state.fieldUnits[i].stealth
-            let speed = stealth ? Catalog.scoutStealthSpeed : (state.fieldUnits[i].kind == .scout ? Catalog.scoutWalkSpeed : Catalog.soldierWalkSpeed)
+            let base = stealth ? Catalog.scoutStealthSpeed : (state.fieldUnits[i].kind == .scout ? Catalog.scoutWalkSpeed : Catalog.soldierWalkSpeed)
+            let tile = GridPoint(Int(state.fieldUnits[i].x.rounded()), Int(state.fieldUnits[i].y.rounded()))
+            let speed = base * DesirePaths.speedMultiplier(on: state, at: tile)
             state.fieldUnits[i].moveProgress += speed * dt
             while state.fieldUnits[i].moveProgress >= 1 && state.fieldUnits[i].pathIndex < state.fieldUnits[i].path.count - 1 {
                 state.fieldUnits[i].moveProgress -= 1
                 state.fieldUnits[i].pathIndex += 1
+                let stepped = state.fieldUnits[i].path[state.fieldUnits[i].pathIndex]
+                DesirePaths.recordStep(&state, at: stepped)
             }
             let pose = Motion.interpolate(
                 path: state.fieldUnits[i].path,
@@ -701,9 +755,24 @@ enum Simulation {
     }
 
     static func animateWorker(_ state: inout GameState, personIndex: Int, building: Building, dt: Double) {
-        let outing = VillageLife.workerOuting(person: state.people[personIndex], building: building, map: state.map)
+        let before = GridPoint(
+            Int(state.people[personIndex].x.rounded()),
+            Int(state.people[personIndex].y.rounded())
+        )
+        let outing = VillageLife.workerOuting(
+            person: state.people[personIndex],
+            building: building,
+            map: state.map,
+            state: state
+        )
         state.people[personIndex].x = outing.x
         state.people[personIndex].y = outing.y
+        if outing.moving {
+            let after = GridPoint(Int(outing.x.rounded()), Int(outing.y.rounded()))
+            if after != before {
+                DesirePaths.recordStep(&state, at: after)
+            }
+        }
         _ = dt
     }
 
@@ -733,23 +802,52 @@ enum Simulation {
 
     static func runBuilders(_ state: inout GameState, dt: Double) {
         let assignments = VillageLife.builderAssignments(in: state)
-        let speed = Catalog.carrierSpeedFoot
+        let mask = state.carrierBlockedMask()
         for assignment in assignments {
             guard let index = state.people.firstIndex(where: { $0.id == assignment.personID }) else { continue }
             guard let site = state.building(id: assignment.buildingID) else { continue }
             let slot = assignments.filter { $0.buildingID == site.id }.firstIndex(where: { $0.personID == assignment.personID }) ?? 0
             let pose = VillageLife.builderPose(personID: assignment.personID, slot: slot, site: site, state: state)
-            let dx = pose.x - state.people[index].x
-            let dy = pose.y - state.people[index].y
-            let distance = hypot(dx, dy)
-            if distance <= 0.18 {
-                state.people[index].x = pose.x
-                state.people[index].y = pose.y
-                continue
+            let before = GridPoint(Int(state.people[index].x.rounded()), Int(state.people[index].y.rounded()))
+            let target = GridPoint(Int(pose.x.rounded()), Int(pose.y.rounded()))
+            let walkableStart = nearestWalkable(to: before, mask: mask, map: state.map) ?? before
+            let walkableGoal = nearestWalkable(to: target, mask: mask, map: state.map) ?? target
+            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.buildings.count)"
+            let path: [GridPoint]?
+            if let cached = builderPathCache[cacheKey] {
+                path = cached
+            } else if let found = Pathfinding.findPath(from: walkableStart, to: walkableGoal, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                if builderPathCache.count > 300 {
+                    builderPathCache.removeAll(keepingCapacity: true)
+                }
+                builderPathCache[cacheKey] = found
+                path = found
+            } else {
+                path = nil
             }
-            let step = min(distance, speed * dt)
-            state.people[index].x += dx / distance * step
-            state.people[index].y += dy / distance * step
+            if let path, path.count >= 2 {
+                let tile = GridPoint(Int(state.people[index].x.rounded()), Int(state.people[index].y.rounded()))
+                let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(on: state, at: tile)
+                followWorldPath(&state, personIndex: index, path: path, dt: dt, speed: speed)
+            } else {
+                let dx = pose.x - state.people[index].x
+                let dy = pose.y - state.people[index].y
+                let distance = hypot(dx, dy)
+                if distance <= 0.18 {
+                    state.people[index].x = pose.x
+                    state.people[index].y = pose.y
+                    continue
+                }
+                let tile = GridPoint(Int(state.people[index].x.rounded()), Int(state.people[index].y.rounded()))
+                let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(on: state, at: tile)
+                let step = min(distance, speed * dt)
+                state.people[index].x += dx / distance * step
+                state.people[index].y += dy / distance * step
+            }
+            let after = GridPoint(Int(state.people[index].x.rounded()), Int(state.people[index].y.rounded()))
+            if after != before {
+                DesirePaths.recordStep(&state, at: after)
+            }
         }
     }
 
@@ -895,6 +993,7 @@ enum Simulation {
             }
             let hasDonkey = state.assignedDonkeyPersonIDs.contains(person.id)
             let capacity = hasDonkey ? Catalog.carrierCapacityDonkey : Catalog.carrierCapacityFoot
+            DesirePaths.recordStep(&state, at: walkableStart)
             state.carrierTasks.append(
                 CarrierTask(
                     personID: person.id,
@@ -936,7 +1035,7 @@ enum Simulation {
         guard let buildingID, let building = state.building(id: buildingID) else { return nil }
         let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
         for tile in tiles.prefix(8) {
-            if let path = Pathfinding.findPath(from: start, to: tile, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+            if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 return path
             }
         }
@@ -985,11 +1084,23 @@ enum Simulation {
 
     static func moveCarriers(_ state: inout GameState, dt: Double) {
         for i in state.carrierTasks.indices {
-            let speed = state.carrierTasks[i].hasDonkey ? Catalog.carrierSpeedDonkey : Catalog.carrierSpeedFoot
+            let taskBefore = state.carrierTasks[i]
+            let tile: GridPoint
+            if taskBefore.path.indices.contains(taskBefore.pathIndex) {
+                tile = taskBefore.path[taskBefore.pathIndex]
+            } else if let person = state.people.first(where: { $0.id == taskBefore.personID }) {
+                tile = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
+            } else {
+                tile = GridPoint(50, 50)
+            }
+            let base = taskBefore.hasDonkey ? Catalog.carrierSpeedDonkey : Catalog.carrierSpeedFoot
+            let speed = base * DesirePaths.speedMultiplier(on: state, at: tile)
             state.carrierTasks[i].moveProgress += speed * dt
             while state.carrierTasks[i].moveProgress >= 1 && state.carrierTasks[i].pathIndex < state.carrierTasks[i].path.count - 1 {
                 state.carrierTasks[i].moveProgress -= 1
                 state.carrierTasks[i].pathIndex += 1
+                let stepped = state.carrierTasks[i].path[state.carrierTasks[i].pathIndex]
+                DesirePaths.recordStep(&state, at: stepped)
             }
             let task = state.carrierTasks[i]
             if let personIndex = state.people.firstIndex(where: { $0.id == task.personID }) {
@@ -1016,6 +1127,7 @@ enum Simulation {
                             state.carrierTasks[i].pathIndex = 0
                             state.carrierTasks[i].phase = .toDropoff
                             state.carrierTasks[i].moveProgress = 0
+                            DesirePaths.recordStep(&state, at: start)
                         } else {
                             if let good = state.carrierTasks[i].good {
                                 state.castleStorage.add(good, state.carrierTasks[i].amount)
@@ -1120,7 +1232,8 @@ enum Simulation {
     }
 
     static func finishConstruction(_ state: inout GameState, index: Int) {
-        if state.buildings[index].phase == .upgrading {
+        let wasUpgrade = state.buildings[index].phase == .upgrading
+        if wasUpgrade {
             state.buildings[index].level += 1
         }
         state.buildings[index].phase = .active
@@ -1130,6 +1243,13 @@ enum Simulation {
         let hp = Catalog.battleHP(for: state.buildings[index].kind, level: state.buildings[index].level)
         state.buildings[index].maxHP = hp
         state.buildings[index].hp = hp
+        if wasUpgrade {
+            DesirePaths.paveAroundUpgradedBuilding(&state, building: state.buildings[index])
+        }
+        DesirePaths.seedBuildingApron(&state, building: state.buildings[index])
+        if state.buildings[index].kind == .wheatFarm {
+            WheatFields.ensureDefaultZone(&state, farm: state.buildings[index])
+        }
         fillHousing(&state)
         TutorialLogic.refresh(&state)
     }

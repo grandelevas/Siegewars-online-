@@ -103,7 +103,9 @@ final class CameraVisibilityTests: XCTestCase {
         XCTAssertTrue(terrain.contains("DispatchQueue.main.async"))
         XCTAssertFalse(terrain.contains("chunkTextureSize = 512"))
         XCTAssertTrue(terrain.contains("terrain_meadow"))
-        XCTAssertTrue(terrain.contains("roadOverlays"))
+        XCTAssertTrue(terrain.contains("PathPaint"))
+        XCTAssertTrue(terrain.contains("stampCapsule"))
+        XCTAssertFalse(terrain.contains("SCNPlane"))
         XCTAssertFalse(terrain.contains("SCNShaderModifier"))
 
         let castleScene = try String(

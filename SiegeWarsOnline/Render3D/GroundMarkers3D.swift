@@ -61,28 +61,49 @@ enum GroundMarkers3D {
         return node
     }
 
-    /// Animated floating Zzz used for paused workplaces now and reusable for
-    /// nighttime village sleep in a later version.
+    /// Three ascending sleep clouds, each holding a progressively larger Z.
     static func sleepBillboard() -> SCNNode {
-        let image = sleepImage()
-        let plane = SCNPlane(width: 1.35, height: 1.05)
+        let root = SCNNode()
+        root.name = "sleepBillboard"
+        root.castsShadow = false
+        root.renderingOrder = 100
+        let clouds: [(scale: CGFloat, letter: CGFloat, x: Float, y: Float, delay: TimeInterval)] = [
+            (0.46, 18, -0.34, 0.00, 0.00),
+            (0.62, 24, 0.02, 0.40, 0.16),
+            (0.82, 32, 0.38, 0.86, 0.32)
+        ]
+        for cloud in clouds {
+            let node = sleepCloudBillboard(scale: cloud.scale, letterSize: cloud.letter)
+            node.position = SCNVector3(cloud.x, cloud.y, 0)
+            let up = SCNAction.moveBy(x: 0.02, y: 0.22, z: 0, duration: 1.05)
+            up.timingMode = .easeInEaseOut
+            let down = SCNAction.moveBy(x: -0.02, y: -0.22, z: 0, duration: 1.05)
+            down.timingMode = .easeInEaseOut
+            node.runAction(.sequence([
+                .wait(duration: cloud.delay),
+                .repeatForever(.sequence([up, down]))
+            ]))
+            root.addChildNode(node)
+        }
+        return root
+    }
+
+    private static func sleepCloudBillboard(scale: CGFloat, letterSize: CGFloat) -> SCNNode {
+        let image = sleepCloudImage(letterSize: letterSize)
+        let plane = SCNPlane(width: scale, height: scale * 0.78)
         let material = SCNMaterial()
         material.diffuse.contents = image
         material.lightingModel = .constant
         material.blendMode = .alpha
+        material.readsFromDepthBuffer = false
         material.writesToDepthBuffer = false
         material.isDoubleSided = true
         plane.materials = [material]
         let node = SCNNode(geometry: plane)
-        node.name = "sleepBillboard"
+        node.name = "sleepCloud"
         node.constraints = [SCNBillboardConstraint()]
         node.castsShadow = false
-        node.renderingOrder = 32
-        let up = SCNAction.moveBy(x: 0, y: 0.28, z: 0, duration: 0.9)
-        up.timingMode = .easeInEaseOut
-        let down = SCNAction.moveBy(x: 0, y: -0.28, z: 0, duration: 0.9)
-        down.timingMode = .easeInEaseOut
-        node.runAction(.repeatForever(.sequence([up, down])))
+        node.renderingOrder = 100
         return node
     }
 
@@ -98,6 +119,7 @@ enum GroundMarkers3D {
         material.diffuse.contents = image
         material.lightingModel = .constant
         material.blendMode = .alpha
+        material.readsFromDepthBuffer = false
         material.writesToDepthBuffer = false
         material.isDoubleSided = true
         plane.materials = [material]
@@ -105,8 +127,53 @@ enum GroundMarkers3D {
         node.name = "statusBillboard"
         node.constraints = [SCNBillboardConstraint()]
         node.castsShadow = false
-        node.renderingOrder = 30
+        node.renderingOrder = 100
         return node
+    }
+
+    /// Compact amber/red crate badge used instead of the "Brak surowca" caption.
+    static func missingResourceBillboard() -> SCNNode {
+        let image = missingResourceImage()
+        let plane = SCNPlane(width: 1.15, height: 1.15)
+        let material = SCNMaterial()
+        material.diffuse.contents = image
+        material.lightingModel = .constant
+        material.blendMode = .alpha
+        material.readsFromDepthBuffer = false
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.name = "missingResourceBillboard"
+        node.constraints = [SCNBillboardConstraint()]
+        node.castsShadow = false
+        node.renderingOrder = 100
+        return node
+    }
+
+    static func statusLift(for building: Building) -> Float {
+        if building.isQueuedConstruction {
+            return 6.4
+        }
+        switch building.kind {
+        case .castle:
+            return 6.2 + Float(max(1, building.level)) * 0.72
+        case .defenseTower:
+            return 6.8
+        case .wall, .gate:
+            return 4.8
+        default:
+            return 5.4 + Float(max(0, building.level - 1)) * 0.28
+        }
+    }
+
+    static func prepareOverlay(_ node: SCNNode) {
+        node.renderingOrder = 100
+        node.geometry?.materials.forEach { material in
+            material.readsFromDepthBuffer = false
+            material.writesToDepthBuffer = false
+        }
+        node.childNodes.forEach(prepareOverlay)
     }
 
     private static func captionImage(text: String, fill: UIColor) -> UIImage {
@@ -130,21 +197,72 @@ enum GroundMarkers3D {
         return image
     }
 
-    private static func sleepImage() -> UIImage {
-        let size = CGSize(width: 128, height: 96)
+    private static func missingResourceImage() -> UIImage {
+        let size = CGSize(width: 128, height: 128)
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { _ in
-            let bubble = UIBezierPath(roundedRect: CGRect(x: 8, y: 10, width: 112, height: 72), cornerRadius: 18)
-            UIColor(red: 0.18, green: 0.22, blue: 0.38, alpha: 0.88).setFill()
+            let bubble = UIBezierPath(roundedRect: CGRect(x: 10, y: 10, width: 108, height: 108), cornerRadius: 24)
+            UIColor(red: 0.42, green: 0.16, blue: 0.10, alpha: 0.92).setFill()
             bubble.fill()
-            UIColor(red: 0.78, green: 0.84, blue: 1.0, alpha: 0.95).setStroke()
-            bubble.lineWidth = 3
+            UIColor(red: 0.96, green: 0.72, blue: 0.28, alpha: 0.98).setStroke()
+            bubble.lineWidth = 5
             bubble.stroke()
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 34, weight: .heavy),
-                .foregroundColor: UIColor.white
+
+            let crate = UIBezierPath(roundedRect: CGRect(x: 34, y: 40, width: 60, height: 50), cornerRadius: 6)
+            UIColor(red: 0.86, green: 0.58, blue: 0.22, alpha: 1).setFill()
+            crate.fill()
+            UIColor(red: 0.48, green: 0.28, blue: 0.10, alpha: 1).setStroke()
+            crate.lineWidth = 3
+            crate.stroke()
+            let lid = UIBezierPath()
+            lid.move(to: CGPoint(x: 34, y: 54))
+            lid.addLine(to: CGPoint(x: 94, y: 54))
+            lid.lineWidth = 3
+            lid.stroke()
+
+            let slash = UIBezierPath()
+            slash.move(to: CGPoint(x: 40, y: 86))
+            slash.addLine(to: CGPoint(x: 90, y: 38))
+            UIColor(red: 0.82, green: 0.16, blue: 0.12, alpha: 1).setStroke()
+            slash.lineWidth = 7
+            slash.lineCapStyle = .round
+            slash.stroke()
+        }
+    }
+
+    private static func sleepCloudImage(letterSize: CGFloat) -> UIImage {
+        let size = CGSize(width: 128, height: 100)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        return renderer.image { _ in
+            let fill = UIColor(red: 0.90, green: 0.93, blue: 1.0, alpha: 0.94)
+            let stroke = UIColor(red: 0.42, green: 0.52, blue: 0.78, alpha: 0.95)
+            fill.setFill()
+            stroke.setStroke()
+            let puffs = [
+                CGRect(x: 18, y: 38, width: 46, height: 40),
+                CGRect(x: 42, y: 22, width: 52, height: 48),
+                CGRect(x: 70, y: 36, width: 42, height: 38),
+                CGRect(x: 30, y: 48, width: 70, height: 36)
             ]
-            ("Zzz" as NSString).draw(at: CGPoint(x: 34, y: 26), withAttributes: attrs)
+            for puff in puffs {
+                let path = UIBezierPath(ovalIn: puff)
+                path.fill()
+            }
+            for puff in puffs {
+                let path = UIBezierPath(ovalIn: puff.insetBy(dx: 1.2, dy: 1.2))
+                path.lineWidth = 2.4
+                path.stroke()
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: letterSize, weight: .heavy),
+                .foregroundColor: UIColor(red: 0.22, green: 0.28, blue: 0.48, alpha: 1)
+            ]
+            let letter = "Z" as NSString
+            let textSize = letter.size(withAttributes: attrs)
+            letter.draw(
+                at: CGPoint(x: (size.width - textSize.width) * 0.5, y: (size.height - textSize.height) * 0.52),
+                withAttributes: attrs
+            )
         }
     }
 

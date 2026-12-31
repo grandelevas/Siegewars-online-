@@ -77,7 +77,10 @@
 ## Transport i magazyny
 
 - Towary są fizycznie noszone przez tragarzy z populacji.
-- Tragarze chodzą swobodnie najkrótszą drogą, bez budowania dróg, w tempie zwykłego marszu. Stopy trzymają się terenu, a animacja kroków nadąża za prędkością ruchu.
+- Tragarze, pracownicy, osły i zwiadowcy chodzą najkrótszą przejezdną trasą, z ruchem po skosie i omijaniem stromych gór. Stopy trzymają się terenu, a animacja kroków nadąża za prędkością ruchu.
+- Ścieżki przyciągają ruch: bruk jest najtańszy w wyszukiwaniu trasy, potem wydeptana ścieżka i słaby ślad, a świeża trawa najdroższa. Wokół ukończonych budynków powstaje wydeptany fartuch, żeby sąsiednie budynki schodziły się na wspólną drogę.
+- Farma pszenicy zajmuje 2×2. Starsze farmy 4×4 zostają na swoich polach. Rolnik sieje, uprawia i zbiera widoczne łany pszenicy wokół budynku, z pominięciem dróg, gór i wody.
+- Ludzie wydeptują ścieżki: częsty ruch zostawia ślad w trawie, a stała ścieżka staje się `Wydeptaną ścieżką`. Gracz może ulepszyć odcinek ścieżki za kamień do `Brukowanej drogi`. Ulepszenie zamku brukuje ustalone ścieżki w promieniu około 7 pól, a ulepszenie innego budynku w promieniu około 4 pól. Ścieżka daje +10% prędkości, bruk +35%. Drogi nie powstają na stromych ścianach gór.
 - Budynki, mury, las, góry i woda blokują przejście.
 - Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku. Na mapie 3D widać marsz i pracę: drwal rąbie tylko stojąc przy drzewie, rybak łowi przy brzegu, a budowniczowie pracują na placu po dostawie materiałów.
 - W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Nad domami i budynkami unosi się animowane Zzz. Wojsko, zwiad i bitwy działają bez zmian.
@@ -103,7 +106,7 @@
 - Małe budynki budują się w minutach, duże i ulepszenia zamku w godzinach, a najwyższe poziomy nawet w dniach i tygodniach.
 - Zwykłe budynki mają maksymalnie trzy poziomy. Domy to mały, średni i duży poziom. Zamek ma pięć poziomów.
 - Ulepszać można wszystkie budynki. Panel budynku pokazuje dokładny przyrost następnego poziomu oraz koszt desek, kamienia i czas budowy.
-- Leśniczy nigdy nie sadzi drzew na drogach i ścieżkach łączących budynki.
+- Leśniczy nigdy nie sadzi drzew na ustalonych, wydeptanych ścieżkach i brukowanych drogach.
 - Ulepszenie budynku produkcyjnego zwiększa szybkość produkcji, pojemność buforów i liczbę pracowników.
 - Ulepszenie domu zwiększa pojemność mieszkalną. Ulepszenie baraku zwiększa limit wojskowy. Ulepszenie spichlerza zwiększa pojemność magazynową. Ulepszenie zamku zwiększa pojemność magazynu i wytrzymałość w bitwie.
 - Podczas ulepszenia budynek nie produkuje, a tragarze donoszą deski i kamień.

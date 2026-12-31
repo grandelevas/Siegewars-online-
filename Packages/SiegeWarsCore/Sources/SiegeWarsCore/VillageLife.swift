@@ -11,6 +11,8 @@ public enum VillageLife {
     /// Quaternius donkey bind pose faces +Z, matching `World3D.yawFacing`.
     public static let donkeyYawOffset: Double = 0
 
+    private static var workerPathCache: [String: [GridPoint]] = [:]
+
     public static func civiliansAreSleeping(at gameTime: Double) -> Bool {
         DayNightCycle.phase(at: gameTime) == .night
     }
@@ -90,37 +92,87 @@ public enum VillageLife {
         building: Building,
         map: GameMap
     ) -> (x: Double, y: Double, facing: Double, moving: Bool, action: VisualAction) {
+        workerOuting(person: person, building: building, map: map, state: nil)
+    }
+
+    public static func workerOuting(
+        person: Person,
+        building: Building,
+        map: GameMap,
+        state: GameState?
+    ) -> (x: Double, y: Double, facing: Double, moving: Bool, action: VisualAction) {
         let homeX = Double(building.center.x)
         let homeY = Double(building.center.y)
         let progress = min(1, max(0, building.productionProgress))
         guard let source = workTarget(building: building, map: map) else {
             return (homeX, homeY, 0, false, workAction(for: person.profession))
         }
+        let path = workerPath(from: building.center, to: source, map: map, state: state)
         let sourceX = Double(source.x)
         let sourceY = Double(source.y)
         let outbound = atan2(sourceY - homeY, sourceX - homeX)
-        let inbound = atan2(homeY - sourceY, homeX - sourceX)
         if progress < 0.42 {
             let t = progress / 0.42
-            return (
-                homeX + (sourceX - homeX) * t,
-                homeY + (sourceY - homeY) * t,
-                outbound,
-                true,
-                .walk
-            )
+            let pose = poseAlong(path: path, t: t)
+            return (pose.x, pose.y, pose.facing, true, .walk)
         }
         if progress < 0.62 {
             return (sourceX, sourceY, outbound, false, workAction(for: person.profession))
         }
         let t = (progress - 0.62) / 0.38
-        return (
-            sourceX + (homeX - sourceX) * t,
-            sourceY + (homeY - sourceY) * t,
-            inbound,
-            true,
-            .walk
-        )
+        let pose = poseAlong(path: path, t: 1 - t)
+        return (pose.x, pose.y, pose.facing, true, .walk)
+    }
+
+    private static func workerPath(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
+        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.buildings.count ?? 0)"
+        if let cached = workerPathCache[key] {
+            return cached
+        }
+        let mask: [Bool]
+        if let state {
+            mask = state.unitBlockedMask()
+        } else {
+            var built = Array(repeating: false, count: map.size * map.size)
+            for i in map.terrain.indices {
+                built[i] = !map.terrain[i].isWalkableForUnit
+            }
+            mask = built
+        }
+        let path: [GridPoint]
+        let found: [GridPoint]?
+        if let state {
+            found = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true)
+        } else {
+            found = Pathfinding.findPath(from: start, to: goal, map: map, blockedMask: mask, allowGoalBlocked: true)
+        }
+        if let found, found.count >= 2 {
+            path = found
+        } else {
+            path = [start, goal]
+        }
+        if workerPathCache.count > 400 {
+            workerPathCache.removeAll(keepingCapacity: true)
+        }
+        workerPathCache[key] = path
+        return path
+    }
+
+    private static func poseAlong(path: [GridPoint], t: Double) -> (x: Double, y: Double, facing: Double) {
+        guard path.count >= 2 else {
+            let point = path.first ?? GridPoint(0, 0)
+            return (Double(point.x), Double(point.y), 0)
+        }
+        let clamped = min(1, max(0, t))
+        let segments = path.count - 1
+        let scaled = clamped * Double(segments)
+        let index = min(segments - 1, Int(scaled))
+        let local = scaled - Double(index)
+        let from = path[index]
+        let to = path[index + 1]
+        let x = Double(from.x) + Double(to.x - from.x) * local
+        let y = Double(from.y) + Double(to.y - from.y) * local
+        return (x, y, atan2(Double(to.y - from.y), Double(to.x - from.x)))
     }
 
     public static func workTarget(building: Building, map: GameMap) -> GridPoint? {

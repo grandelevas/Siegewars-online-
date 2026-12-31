@@ -96,6 +96,14 @@ struct BuildMenuView: View {
                 Text("\(def.planksCost)/\(def.stoneCost)")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(MedievalTheme.wood)
+                if let production = BuildingProduction.pickerLine(for: kind) {
+                    Text(production)
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(MedievalTheme.woodDark)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.center)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
@@ -663,6 +671,21 @@ struct BuildingPanel: View {
                     Text(statusText)
                         .font(.caption)
                         .foregroundStyle(MedievalTheme.parchment)
+                    if building.phase == .active, let production = BuildingProduction.summary(for: building) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(production.producesLine)
+                            Text(production.needsLine)
+                            Text(production.stockLine)
+                            if let waiting = BuildingProduction.missingInputLine(for: building) {
+                                Text(waiting)
+                                    .foregroundStyle(MedievalTheme.goldSoft)
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(MedievalTheme.parchment)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
+                    }
                     if let preview = Catalog.upgradePreview(for: building.kind, fromLevel: building.level), building.phase == .active {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Ulepszenie na poziom \(preview.nextLevel)")
@@ -741,6 +764,11 @@ struct BuildingPanel: View {
                     session.beginPlantingDesignation()
                 }
             }
+            if building.kind == .wheatFarm && building.phase == .active {
+                MedievalTileButton(title: "Pole", systemImage: "leaf.fill", tint: MedievalTheme.goldSoft, compact: true) {
+                    session.beginPlantingDesignation()
+                }
+            }
             if building.definition.recipes.count > 1 {
                 ForEach(building.definition.recipes.indices, id: \.self) { index in
                     let recipe = building.definition.recipes[index]
@@ -802,6 +830,59 @@ struct BuildingPanel: View {
         case .lightArmor: return "shield"
         default: return "hammer.fill"
         }
+    }
+}
+
+struct PathPanel: View {
+    @EnvironmentObject var session: GameSession
+
+    var body: some View {
+        let inspection = session.selectedPathInspection
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(inspection?.polishName ?? "Ścieżka")
+                        .font(.caption.bold())
+                        .foregroundStyle(MedievalTheme.gold)
+                    Text(speedText(inspection))
+                        .font(.caption2)
+                        .clashText()
+                    if let inspection, inspection.canUpgrade {
+                        Text("Ulepszenie: \(inspection.segmentTiles.count) pól · \(inspection.stoneCost) kamienia")
+                            .font(.caption2)
+                            .clashText()
+                    } else if inspection?.surface == .stone {
+                        Text("Ulepszanie zamku i budynków brukuje pobliskie ścieżki.")
+                            .font(.caption2)
+                            .clashText()
+                    }
+                }
+                Spacer(minLength: 8)
+                if inspection?.canUpgrade == true {
+                    MedievalTileButton(title: "Ulepsz ścieżkę", systemImage: "arrow.up.circle.fill", tint: MedievalTheme.moss, compact: true) {
+                        session.upgradeSelectedPath()
+                    }
+                }
+                MedievalTileButton(title: "Odznacz", systemImage: "xmark.circle", tint: MedievalTheme.wood, compact: true) {
+                    session.deselectPath()
+                    session.bump()
+                }
+                MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
+                    session.deselectPath()
+                    session.bump()
+                }
+            }
+        }
+        .padding(10)
+        .medievalPanel()
+    }
+
+    private func speedText(_ inspection: PathInspection?) -> String {
+        guard let inspection else { return "Zaznaczona ścieżka" }
+        if inspection.speedBonusPercent > 0 {
+            return "Premia ruchu +\(inspection.speedBonusPercent)%"
+        }
+        return "Brak premii ruchu"
     }
 }
 

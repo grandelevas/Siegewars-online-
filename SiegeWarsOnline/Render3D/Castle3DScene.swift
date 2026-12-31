@@ -23,6 +23,7 @@ final class Castle3DScene: Scene3DWorld {
     private var statusSignature = ""
     private var markerSignature = ""
     private var pathSignature = ""
+    private var lastPathBakeAt = Date.distantPast
     private var modelsReady = false
     private var unitNodes: [Int: SCNNode] = [:]
     private var unitClips: [Int: String] = [:]
@@ -291,22 +292,24 @@ final class Castle3DScene: Scene3DWorld {
     private func rebuildWorldIfNeeded(_ session: GameSession) {
         let map = session.state.map
         let signature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
-        let pathSig = session.state.buildings.map { "\($0.id):\($0.origin.x),\($0.origin.y),\($0.rotation)" }.joined(separator: "|")
+        let pathSig = DesirePaths.visualSignature(session.state)
         if mapSeed != map.seed || terrainRoot.childNodes.isEmpty {
             mapSeed = map.seed
             terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
             waterRoot.childNodes.forEach { $0.removeFromParentNode() }
-            let terrain = Terrain3DBuilder.build(map: map, buildings: session.state.buildings)
+            let terrain = Terrain3DBuilder.build(map: map, buildings: session.state.buildings, state: session.state)
             terrainRoot.addChildNode(terrain)
             waterRoot.addChildNode(Water3DBuilder.build(map: map))
             pathSignature = pathSig
+            lastPathBakeAt = Date()
             treeSignature = ""
-        } else if pathSig != pathSignature {
+        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 0.7 {
             pathSignature = pathSig
+            lastPathBakeAt = Date()
             if let built = terrainRoot.childNode(withName: "terrain3D", recursively: false) {
-                Terrain3DBuilder.refreshPaths(on: built, map: map, buildings: session.state.buildings)
+                Terrain3DBuilder.refreshPaths(on: built, map: map, buildings: session.state.buildings, state: session.state)
             } else {
-                Terrain3DBuilder.refreshPaths(on: terrainRoot, map: map, buildings: session.state.buildings)
+                Terrain3DBuilder.refreshPaths(on: terrainRoot, map: map, buildings: session.state.buildings, state: session.state)
             }
         }
         if modelsReady, signature != treeSignature || natureRoot.childNodes.isEmpty {
@@ -318,6 +321,7 @@ final class Castle3DScene: Scene3DWorld {
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         let map = session.state.map
         treeSignature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+            + "|" + session.state.wheatPatches.map { "\($0.id):\($0.stage.rawValue)" }.joined(separator: ",")
         guard library.isReady else { return }
 
         for tree in map.treeEntities {
@@ -326,6 +330,13 @@ final class Castle3DScene: Scene3DWorld {
                 node.name = "tree-\(tree.id)"
                 natureRoot.addChildNode(node)
             }
+        }
+
+        for patch in session.state.wheatPatches {
+            let node = wheatNode(patch)
+            node.position = World3D.tileCenter(map: map, patch.tile, lift: 0.02)
+            node.name = "wheat-\(patch.id)"
+            natureRoot.addChildNode(node)
         }
 
         for y in 0..<map.size {
@@ -347,6 +358,45 @@ final class Castle3DScene: Scene3DWorld {
         }
 
         scatterGroundCover(map: map)
+    }
+
+    private func wheatNode(_ patch: WheatPatch) -> SCNNode {
+        let root = SCNNode()
+        let soil = SCNBox(width: 2.2, height: 0.06, length: 2.2, chamferRadius: 0.04)
+        soil.firstMaterial?.diffuse.contents = UIColor(red: 0.42, green: 0.30, blue: 0.16, alpha: 1)
+        soil.firstMaterial?.lightingModel = .lambert
+        let soilNode = SCNNode(geometry: soil)
+        soilNode.position.y = 0.03
+        root.addChildNode(soilNode)
+        let stalkCount: Int
+        let height: CGFloat
+        let color: UIColor
+        switch patch.stage {
+        case .sown:
+            stalkCount = 3
+            height = 0.18
+            color = UIColor(red: 0.55, green: 0.62, blue: 0.28, alpha: 1)
+        case .sprouts:
+            stalkCount = 6
+            height = 0.55
+            color = UIColor(red: 0.38, green: 0.68, blue: 0.22, alpha: 1)
+        case .ripe:
+            stalkCount = 8
+            height = 1.05
+            color = UIColor(red: 0.86, green: 0.70, blue: 0.22, alpha: 1)
+        }
+        for i in 0..<stalkCount {
+            let stalk = SCNCylinder(radius: 0.035, height: height)
+            stalk.firstMaterial?.diffuse.contents = color
+            stalk.firstMaterial?.lightingModel = .lambert
+            let node = SCNNode(geometry: stalk)
+            let angle = Float(i) / Float(max(stalkCount, 1)) * Float.pi * 2
+            node.position = SCNVector3(cos(angle) * 0.55, Float(height) * 0.5, sin(angle) * 0.55)
+            node.castsShadow = false
+            root.addChildNode(node)
+        }
+        root.castsShadow = false
+        return root
     }
 
     private func makeTree(_ tree: TreeEntity) -> SCNNode? {
@@ -954,7 +1004,7 @@ final class Castle3DScene: Scene3DWorld {
         let signature = session.state.buildings.map { building in
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
             let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
-            return "\(building.id):\(building.phase.rawValue):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(session.state.idleCivilians.count):\(building.origin.x),\(building.origin.y)"
+            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(session.state.idleCivilians.count):\(building.origin.x),\(building.origin.y)"
         }.joined(separator: "|") + "|night:\(night)"
         guard signature != statusSignature else { return }
         statusSignature = signature
@@ -962,7 +1012,12 @@ final class Castle3DScene: Scene3DWorld {
         for building in session.state.buildings {
             if night, building.phase == .active || building.isQueuedConstruction {
                 let sleep = GroundMarkers3D.sleepBillboard()
-                sleep.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.3)
+                sleep.position = World3D.footprintCenter(
+                    map: session.state.map,
+                    origin: building.origin,
+                    size: building.footprint,
+                    lift: GroundMarkers3D.statusLift(for: building)
+                )
                 statusRoot.addChildNode(sleep)
                 continue
             }
@@ -979,37 +1034,42 @@ final class Castle3DScene: Scene3DWorld {
                 }
                 let width: CGFloat = waitingOnCarriers ? 2.8 : (building.materialsReady ? 1.6 : 4.2)
                 let label = GroundMarkers3D.statusBillboard(text: caption, fill: fill, width: width)
-                var position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.4)
+                var position = World3D.footprintCenter(
+                    map: session.state.map,
+                    origin: building.origin,
+                    size: building.footprint,
+                    lift: GroundMarkers3D.statusLift(for: building)
+                )
                 label.position = position
                 statusRoot.addChildNode(label)
                 if building.materialsReady {
                     let bar = progressBar(progress: building.progress)
-                    position.y -= 0.45
+                    position.y -= 0.55
                     bar.position = position
+                    GroundMarkers3D.prepareOverlay(bar)
                     statusRoot.addChildNode(bar)
                 }
             } else if let stall = BuildingMapStatus.stall(for: building, in: session.state) {
-                let text: String
-                let fill: UIColor
-                let width: CGFloat
+                let lift = GroundMarkers3D.statusLift(for: building)
                 switch stall {
                 case .paused:
                     let sleep = GroundMarkers3D.sleepBillboard()
-                    sleep.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.3)
+                    sleep.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: lift)
                     statusRoot.addChildNode(sleep)
                     continue
                 case .missingWorker:
-                    text = "Brak pracownika"
-                    fill = UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86)
-                    width = 2.8
+                    let label = GroundMarkers3D.statusBillboard(
+                        text: "Brak pracownika",
+                        fill: UIColor(red: 0.55, green: 0.28, blue: 0.12, alpha: 0.86),
+                        width: 2.8
+                    )
+                    label.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: lift)
+                    statusRoot.addChildNode(label)
                 case .missingInput:
-                    text = "Brak surowca"
-                    fill = UIColor(red: 0.55, green: 0.16, blue: 0.14, alpha: 0.86)
-                    width = 2.8
+                    let badge = GroundMarkers3D.missingResourceBillboard()
+                    badge.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: lift)
+                    statusRoot.addChildNode(badge)
                 }
-                let label = GroundMarkers3D.statusBillboard(text: text, fill: fill, width: width)
-                label.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 4.1)
-                statusRoot.addChildNode(label)
             }
         }
     }

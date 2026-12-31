@@ -1,9 +1,10 @@
 import Foundation
 
-/// Dirt and cobble paths that connect village buildings. Foresters must never
-/// plant saplings on these tiles, and the 3D terrain paints them as roads.
+/// Established village paths. Foresters never plant saplings on these tiles,
+/// and the 3D terrain paints them as worn dirt or cobbled roads.
 public enum VillagePaths {
-    public static func tiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
+    /// Legacy castle-to-building traces used only to migrate older saves.
+    public static func legacyTiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
         var tiles = Set<GridPoint>()
         for building in buildings {
             for tile in building.tiles {
@@ -26,15 +27,31 @@ public enum VillagePaths {
                 }
             }
         }
-        return tiles
+        return tiles.filter { DesirePaths.canHoldPath(on: map, at: $0) }
+    }
+
+    public static func tiles(map: GameMap, buildings: [Building]) -> Set<GridPoint> {
+        legacyTiles(map: map, buildings: buildings)
+    }
+
+    public static func tiles(state: GameState) -> Set<GridPoint> {
+        DesirePaths.establishedTiles(state)
     }
 
     public static func contains(_ point: GridPoint, map: GameMap, buildings: [Building]) -> Bool {
         tiles(map: map, buildings: buildings).contains(point)
     }
 
+    public static func contains(_ point: GridPoint, state: GameState) -> Bool {
+        DesirePaths.isEstablished(state, at: point)
+    }
+
     /// Road tiles that should stay visually clear of trees and planting.
     public static func isRoad(_ point: GridPoint, map: GameMap, buildings: [Building]) -> Bool {
         contains(point, map: map, buildings: buildings)
+    }
+
+    public static func isRoad(_ point: GridPoint, state: GameState) -> Bool {
+        DesirePaths.isEstablished(state, at: point)
     }
 }
