@@ -107,6 +107,10 @@ struct PlayScreen: View {
                     BuildingPanel(building: building)
                         .padding(.leading, villageRailClearance)
                 }
+                if session.selectedPathInspection != nil, session.selectedBuildingID == nil, !session.hasSelectedUnit, session.placingKind == nil, !session.layoutEditMode {
+                    PathPanel()
+                        .padding(.leading, villageRailClearance)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.top, 2)

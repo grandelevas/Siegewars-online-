@@ -1,0 +1,356 @@
+import Foundation
+
+/// Surface of a village path after foot traffic or a player upgrade.
+public enum PathSurface: UInt8, Codable, Sendable {
+    case none = 0
+    case faint = 1
+    case dirt = 2
+    case stone = 3
+
+    public var polishName: String {
+        switch self {
+        case .none: return "Trawa"
+        case .faint: return "Wydeptany ślad"
+        case .dirt: return "Wydeptana ścieżka"
+        case .stone: return "Brukowana droga"
+        }
+    }
+
+    public var speedBonusPercent: Int {
+        switch self {
+        case .none, .faint: return 0
+        case .dirt: return Catalog.pathDirtSpeedBonusPercent
+        case .stone: return Catalog.pathStoneSpeedBonusPercent
+        }
+    }
+
+    public var isEstablished: Bool {
+        self == .dirt || self == .stone
+    }
+}
+
+public struct PathInspection: Equatable, Sendable {
+    public var tile: GridPoint
+    public var surface: PathSurface
+    public var polishName: String
+    public var speedBonusPercent: Int
+    public var segmentTiles: [GridPoint]
+    public var stoneCost: Int
+    public var canUpgrade: Bool
+
+    public init(
+        tile: GridPoint,
+        surface: PathSurface,
+        polishName: String,
+        speedBonusPercent: Int,
+        segmentTiles: [GridPoint],
+        stoneCost: Int,
+        canUpgrade: Bool
+    ) {
+        self.tile = tile
+        self.surface = surface
+        self.polishName = polishName
+        self.speedBonusPercent = speedBonusPercent
+        self.segmentTiles = segmentTiles
+        self.stoneCost = stoneCost
+        self.canUpgrade = canUpgrade
+    }
+}
+
+/// Foot-traffic wear, established dirt paths, and cobbled upgrades.
+public enum DesirePaths {
+    public static func tileCount(for map: GameMap) -> Int {
+        max(0, map.size * map.size)
+    }
+
+    /// Gentle walkable ground and carved mountain passes may hold a path.
+    /// Steep unwalkable mountain faces and water never can.
+    public static func canHoldPath(on map: GameMap, at point: GridPoint) -> Bool {
+        guard map.inBounds(point) else { return false }
+        switch map.terrain(at: point) {
+        case .water, .mountains:
+            return false
+        case .mountainTrail:
+            return true
+        case .plains, .forest, .stone, .coal, .iron, .gold:
+            return !isSteepMountainFace(on: map, at: point)
+        }
+    }
+
+    /// A walkable tile whose height jumps toward a neighboring peak is treated
+    /// as a steep mountain face, so roads cannot climb the slope.
+    public static func isSteepMountainFace(on map: GameMap, at point: GridPoint) -> Bool {
+        guard map.inBounds(point) else { return true }
+        if map.terrain(at: point) == .mountains { return true }
+        if map.terrain(at: point) == .mountainTrail { return false }
+        let here = Heightfield3D.tileSample(map: map, point: point).height
+        return here >= 8
+    }
+
+    public static func ensureStorage(_ state: inout GameState) {
+        let count = tileCount(for: state.map)
+        if state.pathWear.count != count {
+            state.pathWear = Array(repeating: 0, count: count)
+        }
+        if state.pathGrade.count != count {
+            state.pathGrade = Array(repeating: 0, count: count)
+        }
+    }
+
+    /// Old saves stored implicit castle-to-building roads. Convert those into
+    /// established dirt paths, then strip anything painted on a mountain face.
+    public static func migrate(_ state: inout GameState, seedLegacyIfMissing: Bool = false) {
+        let count = tileCount(for: state.map)
+        let missing = state.pathWear.count != count || state.pathGrade.count != count
+        ensureStorage(&state)
+        if seedLegacyIfMissing && missing && state.mapLocked {
+            seedLegacyVillageRoads(&state)
+        }
+        sanitize(&state)
+    }
+
+    public static func sanitize(_ state: inout GameState) {
+        ensureStorage(&state)
+        for i in state.pathWear.indices {
+            let point = state.map.point(at: i)
+            if !canHoldPath(on: state.map, at: point) {
+                state.pathWear[i] = 0
+                state.pathGrade[i] = 0
+                continue
+            }
+            state.pathWear[i] = min(state.pathWear[i], Catalog.pathMaxWear)
+            let grade = PathSurface(rawValue: state.pathGrade[i]) ?? .none
+            if grade == .stone {
+                state.pathGrade[i] = PathSurface.stone.rawValue
+                state.pathWear[i] = max(state.pathWear[i], Catalog.pathEstablishedWear)
+            } else if state.pathWear[i] >= Catalog.pathEstablishedWear || grade == .dirt {
+                state.pathGrade[i] = PathSurface.dirt.rawValue
+                state.pathWear[i] = max(state.pathWear[i], Catalog.pathEstablishedWear)
+            } else if state.pathWear[i] >= Catalog.pathFaintWear {
+                state.pathGrade[i] = PathSurface.faint.rawValue
+            } else {
+                state.pathGrade[i] = PathSurface.none.rawValue
+            }
+        }
+    }
+
+    public static func seedLegacyVillageRoads(_ state: inout GameState) {
+        ensureStorage(&state)
+        let legacy = VillagePaths.legacyTiles(map: state.map, buildings: state.buildings)
+        for tile in legacy where canHoldPath(on: state.map, at: tile) {
+            let index = state.map.index(tile)
+            state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+            if state.pathGrade[index] < PathSurface.dirt.rawValue {
+                state.pathGrade[index] = PathSurface.dirt.rawValue
+            }
+        }
+    }
+
+    public static func wear(on state: GameState, at point: GridPoint) -> UInt8 {
+        guard state.map.inBounds(point), state.pathWear.count == tileCount(for: state.map) else { return 0 }
+        return state.pathWear[state.map.index(point)]
+    }
+
+    public static func surface(on state: GameState, at point: GridPoint) -> PathSurface {
+        guard canHoldPath(on: state.map, at: point) else { return .none }
+        if state.pathGrade.count == tileCount(for: state.map) {
+            if let stored = PathSurface(rawValue: state.pathGrade[state.map.index(point)]), stored != .none {
+                return stored
+            }
+        }
+        let value = wear(on: state, at: point)
+        if value >= Catalog.pathEstablishedWear { return .dirt }
+        if value >= Catalog.pathFaintWear { return .faint }
+        return .none
+    }
+
+    public static func isEstablished(_ state: GameState, at point: GridPoint) -> Bool {
+        surface(on: state, at: point).isEstablished
+    }
+
+    public static func establishedTiles(_ state: GameState) -> Set<GridPoint> {
+        var tiles = Set<GridPoint>()
+        let count = tileCount(for: state.map)
+        guard state.map.size > 0 else { return tiles }
+        for i in 0..<count {
+            let point = state.map.point(at: i)
+            if isEstablished(state, at: point) {
+                tiles.insert(point)
+            }
+        }
+        return tiles
+    }
+
+    public static func visualTiles(_ state: GameState) -> [(tile: GridPoint, surface: PathSurface)] {
+        var result: [(GridPoint, PathSurface)] = []
+        let count = tileCount(for: state.map)
+        for i in 0..<count {
+            let point = state.map.point(at: i)
+            let kind = surface(on: state, at: point)
+            if kind != .none {
+                result.append((point, kind))
+            }
+        }
+        return result
+    }
+
+    /// Compact signature of visible path tiers so the atlas rebakes only when a
+    /// trail appears, a path becomes permanent, or a road is upgraded.
+    public static func visualSignature(_ state: GameState) -> String {
+        var hasher = 0
+        let count = tileCount(for: state.map)
+        for i in 0..<count {
+            let point = state.map.point(at: i)
+            let kind = surface(on: state, at: point)
+            if kind == .none { continue }
+            hasher = hasher &* 16777619 &+ point.x &* 73856093 &+ point.y &* 19349663 &+ Int(kind.rawValue)
+        }
+        return "\(count):\(hasher)"
+    }
+
+    public static func speedMultiplier(on state: GameState, at point: GridPoint) -> Double {
+        switch surface(on: state, at: point) {
+        case .stone:
+            return 1.0 + Double(Catalog.pathStoneSpeedBonusPercent) / 100.0
+        case .dirt:
+            return 1.0 + Double(Catalog.pathDirtSpeedBonusPercent) / 100.0
+        case .faint, .none:
+            return 1.0
+        }
+    }
+
+    public static func speedMultiplier(on state: GameState, x: Double, y: Double) -> Double {
+        let tile = GridPoint(Int(x.rounded()), Int(y.rounded()))
+        return speedMultiplier(on: state, at: tile)
+    }
+
+    @discardableResult
+    public static func recordStep(_ state: inout GameState, at point: GridPoint, amount: UInt8 = 1) -> Bool {
+        ensureStorage(&state)
+        guard canHoldPath(on: state.map, at: point) else { return false }
+        let index = state.map.index(point)
+        let before = surface(on: state, at: point)
+        let added = Int(state.pathWear[index]) + Int(max(1, amount))
+        state.pathWear[index] = UInt8(min(Int(Catalog.pathMaxWear), added))
+        if state.pathGrade[index] < PathSurface.stone.rawValue {
+            if state.pathWear[index] >= Catalog.pathEstablishedWear {
+                state.pathGrade[index] = PathSurface.dirt.rawValue
+            } else if state.pathWear[index] >= Catalog.pathFaintWear {
+                state.pathGrade[index] = PathSurface.faint.rawValue
+            }
+        }
+        return surface(on: state, at: point) != before
+    }
+
+    public static func recordTravel(_ state: inout GameState, from start: GridPoint, to end: GridPoint) {
+        recordStep(&state, at: start)
+        if start != end {
+            recordStep(&state, at: end)
+        }
+    }
+
+    public static func inspect(_ state: GameState, at point: GridPoint) -> PathInspection? {
+        let kind = surface(on: state, at: point)
+        guard kind.isEstablished else { return nil }
+        let segment = upgradeSegment(state, from: point)
+        let cost = segment.count * Catalog.pathUpgradeStonePerTile
+        return PathInspection(
+            tile: point,
+            surface: kind,
+            polishName: kind.polishName,
+            speedBonusPercent: kind.speedBonusPercent,
+            segmentTiles: segment,
+            stoneCost: cost,
+            canUpgrade: kind == .dirt && !segment.isEmpty
+        )
+    }
+
+    /// Walks the connected dirt corridor through the tapped tile and stops at
+    /// junctions, dead ends, buildings, or already paved stone.
+    public static func upgradeSegment(_ state: GameState, from origin: GridPoint) -> [GridPoint] {
+        guard surface(on: state, at: origin) == .dirt else { return [] }
+        var tiles: Set<GridPoint> = [origin]
+        let arms = dirtNeighbors(state, of: origin)
+        if arms.count <= 2 {
+            for start in arms {
+                walkCorridor(state, from: origin, toward: start, into: &tiles)
+            }
+        } else {
+            for start in arms {
+                tiles.insert(start)
+                walkCorridor(state, from: origin, toward: start, into: &tiles)
+            }
+        }
+        return tiles.sorted { lhs, rhs in
+            if lhs.y != rhs.y { return lhs.y < rhs.y }
+            return lhs.x < rhs.x
+        }
+    }
+
+    @discardableResult
+    public static func upgrade(_ state: inout GameState, at point: GridPoint) -> PathInspection? {
+        migrate(&state)
+        guard let inspection = inspect(state, at: point), inspection.canUpgrade else { return inspect(state, at: point) }
+        let cost = inspection.stoneCost
+        guard cost > 0, state.castleStorage.amount(of: .stone) >= cost else { return inspection }
+        guard state.castleStorage.remove(.stone, cost) else { return inspection }
+        for tile in inspection.segmentTiles {
+            guard canHoldPath(on: state.map, at: tile) else { continue }
+            let index = state.map.index(tile)
+            state.pathGrade[index] = PathSurface.stone.rawValue
+            state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+        }
+        return inspect(state, at: point)
+    }
+
+    /// Castle and building upgrades pave nearby established dirt paths for free,
+    /// so the village core becomes cobbled without tapping every tile.
+    @discardableResult
+    public static func paveAroundUpgradedBuilding(_ state: inout GameState, building: Building) -> [GridPoint] {
+        migrate(&state)
+        guard building.level >= 2 else { return [] }
+        let radius = building.kind == .castle ? Catalog.castlePathPaveRadius : Catalog.buildingPathPaveRadius
+        let radius2 = Double(radius * radius)
+        var paved: [GridPoint] = []
+        let origin = building.center
+        for dy in -radius...radius {
+            for dx in -radius...radius {
+                if Double(dx * dx + dy * dy) > radius2 { continue }
+                let point = GridPoint(origin.x + dx, origin.y + dy)
+                guard surface(on: state, at: point) == .dirt else { continue }
+                let index = state.map.index(point)
+                state.pathGrade[index] = PathSurface.stone.rawValue
+                state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+                paved.append(point)
+            }
+        }
+        return paved
+    }
+
+    private static func dirtNeighbors(_ state: GameState, of point: GridPoint) -> [GridPoint] {
+        point.neighbors8.filter { neighbor in
+            surface(on: state, at: neighbor) == .dirt && state.building(at: neighbor) == nil
+        }
+    }
+
+    private static func walkCorridor(
+        _ state: GameState,
+        from origin: GridPoint,
+        toward start: GridPoint,
+        into tiles: inout Set<GridPoint>
+    ) {
+        var previous = origin
+        var current = start
+        var guardCounter = 0
+        while guardCounter < state.map.size * 2 {
+            guardCounter += 1
+            guard surface(on: state, at: current) == .dirt else { break }
+            if state.building(at: current) != nil { break }
+            tiles.insert(current)
+            let next = dirtNeighbors(state, of: current).filter { $0 != previous }
+            if next.count != 1 { break }
+            previous = current
+            current = next[0]
+        }
+    }
+}

@@ -59,6 +59,7 @@ public final class GameEngine: @unchecked Sendable {
         state.lastSavedAt = Date()
         spawnStartingScout()
         Simulation.seedWildlife(&state)
+        DesirePaths.ensureStorage(&state)
         return nil
     }
 
@@ -666,6 +667,7 @@ public final class GameEngine: @unchecked Sendable {
             state.tutorial.dismissed = true
             state.tutorial.step = .completed
         }
+        DesirePaths.migrate(&state, seedLegacyIfMissing: true)
         if state.mapLocked {
             spawnStartingScout()
             if state.wildlife.isEmpty {
@@ -673,6 +675,30 @@ public final class GameEngine: @unchecked Sendable {
             }
             Simulation.fillHousing(&state)
         }
+    }
+
+    public func inspectPath(at point: GridPoint) -> PathInspection? {
+        DesirePaths.inspect(state, at: point)
+    }
+
+    @discardableResult
+    public func upgradePath(at point: GridPoint) -> PathInspection? {
+        DesirePaths.migrate(&state, seedLegacyIfMissing: false)
+        guard let before = DesirePaths.inspect(state, at: point) else {
+            state.statusMessage = "Najpierw wydepcz stałą ścieżkę."
+            return nil
+        }
+        guard before.canUpgrade else {
+            state.statusMessage = before.surface == .stone ? "Ta droga jest już brukowana." : "Tej ścieżki nie można ulepszyć."
+            return before
+        }
+        if state.castleStorage.amount(of: .stone) < before.stoneCost {
+            state.statusMessage = "Brak kamienia: potrzeba \(before.stoneCost)."
+            return before
+        }
+        let after = DesirePaths.upgrade(&state, at: point)
+        state.statusMessage = "Ulepszono \(before.segmentTiles.count) pól ścieżki za \(before.stoneCost) kamienia."
+        return after
     }
 }
 

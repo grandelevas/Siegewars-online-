@@ -156,7 +156,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.14\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.15\""))
 
         let village = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),
@@ -167,7 +167,20 @@ final class SkeletalAnimationBindingTests: XCTestCase {
         XCTAssertTrue(village.contains("VillageLife.animationLOD"))
         XCTAssertTrue(village.contains("node.castsShadow = false"))
         XCTAssertTrue(village.contains("sleepBillboard()"))
+        XCTAssertTrue(village.contains("missingResourceBillboard()"))
+        XCTAssertFalse(village.contains("Brak surowca"))
         XCTAssertFalse(village.contains("hitTest("))
+
+        let markers = try String(
+            contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/GroundMarkers3D.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(markers.contains("readsFromDepthBuffer = false"))
+        XCTAssertTrue(markers.contains("writesToDepthBuffer = false"))
+        XCTAssertTrue(markers.contains("renderingOrder = 100"))
+        XCTAssertTrue(markers.contains("missingResourceBillboard"))
+        XCTAssertTrue(markers.contains("sleepCloudBillboard"))
+        XCTAssertTrue(markers.contains("sleepCloudImage"))
     }
 
     private func repoRoot() -> URL {

@@ -40,7 +40,10 @@ public struct GameState: Codable, Equatable, Sendable {
     public var nextWildlifeID: Int
     public var nextFieldUnitID: Int
     public var hunterOrders: [Int: GridPoint]
-
+    /// Per-tile foot-traffic wear. Empty on older saves until migration.
+    public var pathWear: [UInt8]
+    /// Per-tile path surface (`PathSurface` raw values). Empty on older saves.
+    public var pathGrade: [UInt8]
     public struct NextIDs: Codable, Equatable, Sendable {
         public var building: Int
         public var person: Int
@@ -61,7 +64,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case tick, gameTime, villageAgeSeconds, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
-        case hunterOrders, scoutIntel
+        case hunterOrders, scoutIntel, pathWear, pathGrade
     }
 
     public init(
@@ -102,7 +105,9 @@ public struct GameState: Codable, Equatable, Sendable {
         nextWildlifeID: Int = 1,
         nextFieldUnitID: Int = 1,
         hunterOrders: [Int: GridPoint] = [:],
-        scoutIntel: [String: ScoutIntel] = [:]
+        scoutIntel: [String: ScoutIntel] = [:],
+        pathWear: [UInt8] = [],
+        pathGrade: [UInt8] = []
     ) {
         self.map = map
         self.mapLocked = mapLocked
@@ -142,6 +147,8 @@ public struct GameState: Codable, Equatable, Sendable {
         self.nextFieldUnitID = nextFieldUnitID
         self.hunterOrders = hunterOrders
         self.scoutIntel = scoutIntel
+        self.pathWear = pathWear
+        self.pathGrade = pathGrade
     }
 
     public init(from decoder: Decoder) throws {
@@ -184,6 +191,8 @@ public struct GameState: Codable, Equatable, Sendable {
         nextFieldUnitID = try c.decodeIfPresent(Int.self, forKey: .nextFieldUnitID) ?? 1
         hunterOrders = try c.decodeIfPresent([Int: GridPoint].self, forKey: .hunterOrders) ?? [:]
         scoutIntel = try c.decodeIfPresent([String: ScoutIntel].self, forKey: .scoutIntel) ?? [:]
+        pathWear = try c.decodeIfPresent([UInt8].self, forKey: .pathWear) ?? []
+        pathGrade = try c.decodeIfPresent([UInt8].self, forKey: .pathGrade) ?? []
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {
@@ -221,7 +230,9 @@ public struct GameState: Codable, Equatable, Sendable {
             lastBattleResult: nil,
             lastSideWasAttack: false,
             statusMessage: "Wylosuj mapę i postaw zamek.",
-            scoutIntel: [:]
+            scoutIntel: [:],
+            pathWear: [],
+            pathGrade: []
         )
     }
 

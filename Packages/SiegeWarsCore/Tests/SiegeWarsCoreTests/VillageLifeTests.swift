@@ -365,7 +365,21 @@ final class VillageLifeTests: XCTestCase {
     func testForesterDoesNotNeedRoadTilesForPlantingTargets() {
         let engine = makeEngine()
         let lodge = placeAndFinish(engine, kind: .forester)
-        let roads = VillagePaths.tiles(map: engine.state.map, buildings: engine.state.buildings)
+        DesirePaths.ensureStorage(&engine.state)
+        var roads = Set<GridPoint>()
+        for y in 8..<40 where roads.count < 4 {
+            for x in 8..<40 where roads.count < 4 {
+                let point = GridPoint(x, y)
+                if engine.state.map.terrain(at: point) == .plains
+                    && engine.state.building(at: point) == nil
+                    && DesirePaths.canHoldPath(on: engine.state.map, at: point) {
+                    for _ in 0..<Int(Catalog.pathEstablishedWear) {
+                        DesirePaths.recordStep(&engine.state, at: point)
+                    }
+                    roads.insert(point)
+                }
+            }
+        }
         XCTAssertFalse(roads.isEmpty)
         if let index = engine.state.buildingIndex(id: lodge.id) {
             engine.state.buildings[index].productionProgress = 0.99

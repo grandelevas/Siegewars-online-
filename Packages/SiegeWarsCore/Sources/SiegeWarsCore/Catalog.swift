@@ -12,6 +12,18 @@ public enum Catalog {
     /// Realistic village walking pace in tiles/second. One tile is 3 m, so 0.48 ≈ 1.44 m/s.
     public static let carrierSpeedFoot: Double = 0.48
     public static let carrierSpeedDonkey: Double = 0.70
+    /// Foot-traffic wear needed before a faint trail shows in the grass.
+    public static let pathFaintWear: UInt8 = 6
+    /// Wear that turns a trail into a permanent dirt path (`Ścieżka`).
+    public static let pathEstablishedWear: UInt8 = 18
+    public static let pathMaxWear: UInt8 = 80
+    public static let pathDirtSpeedBonusPercent = 10
+    public static let pathStoneSpeedBonusPercent = 35
+    public static let pathUpgradeStonePerTile = 1
+    /// Castle upgrades pave established dirt paths in this tile radius.
+    public static let castlePathPaveRadius = 7
+    /// Other building upgrades pave established dirt paths in this tile radius.
+    public static let buildingPathPaveRadius = 4
     public static let carrierCapacityFoot = 1
     public static let carrierCapacityDonkey = 4
     public static let startingCivilians = 6
