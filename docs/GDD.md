@@ -78,6 +78,8 @@
 
 - Towary są fizycznie noszone przez tragarzy z populacji.
 - Tragarze, pracownicy, osły i zwiadowcy chodzą najkrótszą przejezdną trasą, z ruchem po skosie i omijaniem stromych gór. Stopy trzymają się terenu, a animacja kroków nadąża za prędkością ruchu.
+- Ścieżki przyciągają ruch: bruk jest najtańszy w wyszukiwaniu trasy, potem wydeptana ścieżka i słaby ślad, a świeża trawa najdroższa. Wokół ukończonych budynków powstaje wydeptany fartuch, żeby sąsiednie budynki schodziły się na wspólną drogę.
+- Farma pszenicy zajmuje 2×2. Starsze farmy 4×4 zostają na swoich polach. Rolnik sieje, uprawia i zbiera widoczne łany pszenicy wokół budynku, z pominięciem dróg, gór i wody.
 - Ludzie wydeptują ścieżki: częsty ruch zostawia ślad w trawie, a stała ścieżka staje się `Wydeptaną ścieżką`. Gracz może ulepszyć odcinek ścieżki za kamień do `Brukowanej drogi`. Ulepszenie zamku brukuje ustalone ścieżki w promieniu około 7 pól, a ulepszenie innego budynku w promieniu około 4 pól. Ścieżka daje +10% prędkości, bruk +35%. Drogi nie powstają na stromych ścianach gór.
 - Budynki, mury, las, góry i woda blokują przejście.
 - Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku. Na mapie 3D widać marsz i pracę: drwal rąbie tylko stojąc przy drzewie, rybak łowi przy brzegu, a budowniczowie pracują na placu po dostawie materiałów.

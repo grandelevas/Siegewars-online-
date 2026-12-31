@@ -67,6 +67,7 @@ enum Simulation {
         if civiliansAwake {
             runHunters(&state, dt: safeDT)
             runProduction(&state, dt: safeDT)
+            WheatFields.tickFarms(&state, dt: safeDT)
         } else {
             parkCiviliansForNight(&state)
         }
@@ -289,7 +290,7 @@ enum Simulation {
             if speed <= 0 { continue }
 
             var cycle = recipe.cycleSeconds
-            if state.buildings[i].kind == .hunter {
+            if state.buildings[i].kind == .hunter || state.buildings[i].kind == .wheatFarm {
                 continue
             }
             if !def.gatherTerrain.isEmpty {
@@ -636,7 +637,7 @@ enum Simulation {
             Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.y.rounded() ?? Double(goal.y))
         )
         let mask = state.unitBlockedMask()
-        if let path = Pathfinding.findPath(from: start, to: goal, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+        if let path = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true) {
             state.hunterOutings[outingIndex].path = path
         } else {
             state.hunterOutings[outingIndex].path = [start, goal]
@@ -715,7 +716,7 @@ enum Simulation {
             if state.fieldUnits[i].path.isEmpty {
                 let start = GridPoint(Int(state.fieldUnits[i].x.rounded()), Int(state.fieldUnits[i].y.rounded()))
                 let mask = state.unitBlockedMask()
-                if let path = Pathfinding.findPath(from: start, to: destination, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+                if let path = Pathfinding.findPath(from: start, to: destination, state: state, blockedMask: mask, allowGoalBlocked: true) {
                     state.fieldUnits[i].path = path
                 } else {
                     state.fieldUnits[i].destination = nil
@@ -815,7 +816,7 @@ enum Simulation {
             let path: [GridPoint]?
             if let cached = builderPathCache[cacheKey] {
                 path = cached
-            } else if let found = Pathfinding.findPath(from: walkableStart, to: walkableGoal, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+            } else if let found = Pathfinding.findPath(from: walkableStart, to: walkableGoal, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 if builderPathCache.count > 300 {
                     builderPathCache.removeAll(keepingCapacity: true)
                 }
@@ -1034,7 +1035,7 @@ enum Simulation {
         guard let buildingID, let building = state.building(id: buildingID) else { return nil }
         let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
         for tile in tiles.prefix(8) {
-            if let path = Pathfinding.findPath(from: start, to: tile, map: state.map, blockedMask: mask, allowGoalBlocked: true) {
+            if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 return path
             }
         }
@@ -1244,6 +1245,10 @@ enum Simulation {
         state.buildings[index].hp = hp
         if wasUpgrade {
             DesirePaths.paveAroundUpgradedBuilding(&state, building: state.buildings[index])
+        }
+        DesirePaths.seedBuildingApron(&state, building: state.buildings[index])
+        if state.buildings[index].kind == .wheatFarm {
+            WheatFields.ensureDefaultZone(&state, farm: state.buildings[index])
         }
         fillHousing(&state)
         TutorialLogic.refresh(&state)

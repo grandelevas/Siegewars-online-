@@ -41,6 +41,7 @@ public final class GameEngine: @unchecked Sendable {
         castle.hp = Catalog.battleHP(for: .castle, level: 1)
         castle.maxHP = castle.hp
         state.buildings.append(castle)
+        DesirePaths.seedBuildingApron(&state, building: castle)
         state.mapLocked = true
         state.phase = .playing
         state.castleStorage = Inventory(Catalog.starterGoods)
@@ -93,7 +94,7 @@ public final class GameEngine: @unchecked Sendable {
             start = Pathfinding.nearestWalkable(to: start, from: start, map: state.map, blocked: { state.isUnitBlocked($0) }) ?? start
         }
         let mask = state.unitBlockedMask()
-        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+        guard Pathfinding.findPath(from: start, to: resolved, state: state, blockedMask: mask, allowGoalBlocked: true) != nil else {
             return nil
         }
         state.fieldUnits[index].destination = resolved
@@ -110,7 +111,7 @@ public final class GameEngine: @unchecked Sendable {
         }
         let start = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
         let mask = state.unitBlockedMask()
-        guard Pathfinding.findPath(from: start, to: resolved, map: state.map, blockedMask: mask, allowGoalBlocked: true) != nil else {
+        guard Pathfinding.findPath(from: start, to: resolved, state: state, blockedMask: mask, allowGoalBlocked: true) != nil else {
             return nil
         }
         state.hunterOrders[id] = resolved
@@ -134,11 +135,16 @@ public final class GameEngine: @unchecked Sendable {
     }
 
     public func setPlantingZone(buildingID: Int, center: GridPoint) -> Bool {
-        guard let building = state.building(id: buildingID), building.kind == .forester else { return false }
+        guard let building = state.building(id: buildingID), building.kind == .forester || building.kind == .wheatFarm else { return false }
         guard state.map.inBounds(center) else { return false }
         state.plantingZones.removeAll { $0.buildingID == buildingID }
-        state.plantingZones.append(PlantingZone(buildingID: buildingID, center: center))
-        state.statusMessage = "Leśniczy posadzi las wokół (\(center.x), \(center.y))."
+        let radius = building.kind == .wheatFarm ? Catalog.farmZoneRadius : Catalog.plantingZoneRadius
+        state.plantingZones.append(PlantingZone(buildingID: buildingID, center: center, radius: radius))
+        if building.kind == .wheatFarm {
+            state.statusMessage = "Rolnik obsieje pole wokół (\(center.x), \(center.y))."
+        } else {
+            state.statusMessage = "Leśniczy posadzi las wokół (\(center.x), \(center.y))."
+        }
         return true
     }
 
@@ -668,6 +674,7 @@ public final class GameEngine: @unchecked Sendable {
             state.tutorial.step = .completed
         }
         DesirePaths.migrate(&state, seedLegacyIfMissing: true)
+        DesirePaths.seedAllBuildingAprons(&state)
         if state.mapLocked {
             spawnStartingScout()
             if state.wildlife.isEmpty {

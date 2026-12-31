@@ -194,7 +194,9 @@ final class GameSession: ObservableObject {
                 designatingPlantingZone = false
                 bump()
             } else {
-                alertText = "Wskaż pole, na którym leśniczy ma sadzić las."
+                alertText = state.building(id: buildingID)?.kind == .wheatFarm
+                    ? "Wskaż pole, na którym rolnik ma siać pszenicę."
+                    : "Wskaż pole, na którym leśniczy ma sadzić las."
             }
             return
         }
@@ -540,9 +542,9 @@ final class GameSession: ObservableObject {
     }
 
     func beginPlantingDesignation() {
-        guard let id = selectedBuildingID, state.building(id: id)?.kind == .forester else { return }
+        guard let id = selectedBuildingID, let kind = state.building(id: id)?.kind, kind == .forester || kind == .wheatFarm else { return }
         designatingPlantingZone = true
-        placementHint = "Wskaż środek obszaru sadzenia."
+        placementHint = kind == .wheatFarm ? "Wskaż środek pola pszenicy." : "Wskaż środek obszaru sadzenia."
         revision += 1
     }
 

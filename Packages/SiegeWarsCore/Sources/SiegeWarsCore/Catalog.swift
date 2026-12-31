@@ -33,6 +33,9 @@ public enum Catalog {
     public static let growingMatureSeconds: Double = 80
     public static let stumpClearSeconds: Double = 18
     public static let plantingZoneRadius = 6
+    public static let farmZoneRadius = 5
+    public static let wheatSownSeconds: Double = 18
+    public static let wheatSproutSeconds: Double = 28
     public static let wildlifePerForestCluster = 2
     public static let hunterProcessSeconds: Double = 12
     public static let hunterHuntSeconds: Double = 6
@@ -306,7 +309,7 @@ public enum Catalog {
                 workers: 2, profession: .goldMiner,
                 recipes: [Recipe(outputs: [.goldOre: 1], cycleSeconds: 60)],
                 gather: [.gold, .mountains], hp: [150, 200, 250]),
-            def(.wheatFarm, "Farma pszenicy", .large, large, planks: 100, stone: 60, build: 20 * 60,
+            def(.wheatFarm, "Farma pszenicy", .small, small, planks: 100, stone: 60, build: 20 * 60,
                 workers: 2, profession: .farmer,
                 recipes: [Recipe(outputs: [.wheat: 1], cycleSeconds: 60)],
                 gather: [.plains], hp: [180, 240, 310]),

@@ -321,6 +321,7 @@ final class Castle3DScene: Scene3DWorld {
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         let map = session.state.map
         treeSignature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+            + "|" + session.state.wheatPatches.map { "\($0.id):\($0.stage.rawValue)" }.joined(separator: ",")
         guard library.isReady else { return }
 
         for tree in map.treeEntities {
@@ -329,6 +330,13 @@ final class Castle3DScene: Scene3DWorld {
                 node.name = "tree-\(tree.id)"
                 natureRoot.addChildNode(node)
             }
+        }
+
+        for patch in session.state.wheatPatches {
+            let node = wheatNode(patch)
+            node.position = World3D.tileCenter(map: map, patch.tile, lift: 0.02)
+            node.name = "wheat-\(patch.id)"
+            natureRoot.addChildNode(node)
         }
 
         for y in 0..<map.size {
@@ -350,6 +358,45 @@ final class Castle3DScene: Scene3DWorld {
         }
 
         scatterGroundCover(map: map)
+    }
+
+    private func wheatNode(_ patch: WheatPatch) -> SCNNode {
+        let root = SCNNode()
+        let soil = SCNBox(width: 2.2, height: 0.06, length: 2.2, chamferRadius: 0.04)
+        soil.firstMaterial?.diffuse.contents = UIColor(red: 0.42, green: 0.30, blue: 0.16, alpha: 1)
+        soil.firstMaterial?.lightingModel = .lambert
+        let soilNode = SCNNode(geometry: soil)
+        soilNode.position.y = 0.03
+        root.addChildNode(soilNode)
+        let stalkCount: Int
+        let height: CGFloat
+        let color: UIColor
+        switch patch.stage {
+        case .sown:
+            stalkCount = 3
+            height = 0.18
+            color = UIColor(red: 0.55, green: 0.62, blue: 0.28, alpha: 1)
+        case .sprouts:
+            stalkCount = 6
+            height = 0.55
+            color = UIColor(red: 0.38, green: 0.68, blue: 0.22, alpha: 1)
+        case .ripe:
+            stalkCount = 8
+            height = 1.05
+            color = UIColor(red: 0.86, green: 0.70, blue: 0.22, alpha: 1)
+        }
+        for i in 0..<stalkCount {
+            let stalk = SCNCylinder(radius: 0.035, height: height)
+            stalk.firstMaterial?.diffuse.contents = color
+            stalk.firstMaterial?.lightingModel = .lambert
+            let node = SCNNode(geometry: stalk)
+            let angle = Float(i) / Float(max(stalkCount, 1)) * Float.pi * 2
+            node.position = SCNVector3(cos(angle) * 0.55, Float(height) * 0.5, sin(angle) * 0.55)
+            node.castsShadow = false
+            root.addChildNode(node)
+        }
+        root.castsShadow = false
+        return root
     }
 
     private func makeTree(_ tree: TreeEntity) -> SCNNode? {

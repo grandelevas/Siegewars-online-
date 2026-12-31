@@ -44,6 +44,8 @@ public struct GameState: Codable, Equatable, Sendable {
     public var pathWear: [UInt8]
     /// Per-tile path surface (`PathSurface` raw values). Empty on older saves.
     public var pathGrade: [UInt8]
+    public var wheatPatches: [WheatPatch]
+    public var nextWheatID: Int
     public struct NextIDs: Codable, Equatable, Sendable {
         public var building: Int
         public var person: Int
@@ -64,7 +66,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case tick, gameTime, villageAgeSeconds, foodTimer, houseGrowth, tutorial, progress, lastSavedAt, simulationSpeed
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
-        case hunterOrders, scoutIntel, pathWear, pathGrade
+        case hunterOrders, scoutIntel, pathWear, pathGrade, wheatPatches, nextWheatID
     }
 
     public init(
@@ -107,7 +109,9 @@ public struct GameState: Codable, Equatable, Sendable {
         hunterOrders: [Int: GridPoint] = [:],
         scoutIntel: [String: ScoutIntel] = [:],
         pathWear: [UInt8] = [],
-        pathGrade: [UInt8] = []
+        pathGrade: [UInt8] = [],
+        wheatPatches: [WheatPatch] = [],
+        nextWheatID: Int = 1
     ) {
         self.map = map
         self.mapLocked = mapLocked
@@ -149,6 +153,8 @@ public struct GameState: Codable, Equatable, Sendable {
         self.scoutIntel = scoutIntel
         self.pathWear = pathWear
         self.pathGrade = pathGrade
+        self.wheatPatches = wheatPatches
+        self.nextWheatID = nextWheatID
     }
 
     public init(from decoder: Decoder) throws {
@@ -193,6 +199,8 @@ public struct GameState: Codable, Equatable, Sendable {
         scoutIntel = try c.decodeIfPresent([String: ScoutIntel].self, forKey: .scoutIntel) ?? [:]
         pathWear = try c.decodeIfPresent([UInt8].self, forKey: .pathWear) ?? []
         pathGrade = try c.decodeIfPresent([UInt8].self, forKey: .pathGrade) ?? []
+        wheatPatches = try c.decodeIfPresent([WheatPatch].self, forKey: .wheatPatches) ?? []
+        nextWheatID = try c.decodeIfPresent(Int.self, forKey: .nextWheatID) ?? 1
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {
@@ -232,7 +240,9 @@ public struct GameState: Codable, Equatable, Sendable {
             statusMessage: "Wylosuj mapę i postaw zamek.",
             scoutIntel: [:],
             pathWear: [],
-            pathGrade: []
+            pathGrade: [],
+            wheatPatches: [],
+            nextWheatID: 1
         )
     }
 
@@ -393,6 +403,11 @@ public struct GameState: Codable, Equatable, Sendable {
     public mutating func allocateFieldUnitID() -> Int {
         defer { nextFieldUnitID += 1 }
         return nextFieldUnitID
+    }
+
+    public mutating func allocateWheatID() -> Int {
+        defer { nextWheatID += 1 }
+        return nextWheatID
     }
 
     public func plantingZone(for buildingID: Int) -> PlantingZone? {

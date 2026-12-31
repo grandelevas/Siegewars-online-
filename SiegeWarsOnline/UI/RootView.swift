@@ -288,16 +288,17 @@ struct PlacementConfirmBar: View {
     var confirmTitle: String
 
     var body: some View {
-        HStack(spacing: 10) {
-            MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, fillsWidth: true) {
+        HStack(spacing: 6) {
+            MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, compact: true) {
                 session.rotatePlacement()
             }
-            MedievalTileButton(title: confirmTitle, systemImage: "checkmark", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, fillsWidth: true) {
+            MedievalTileButton(title: confirmTitle, systemImage: "checkmark", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, compact: true) {
                 session.confirmPlacement()
             }
-            MedievalTileButton(title: "Anuluj", systemImage: "xmark", tint: MedievalTheme.crimson, fillsWidth: true) {
+            MedievalTileButton(title: "Anuluj", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
                 session.cancelPlacement()
             }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 4)
     }

@@ -140,7 +140,13 @@ public enum VillageLife {
             mask = built
         }
         let path: [GridPoint]
-        if let found = Pathfinding.findPath(from: start, to: goal, map: map, blockedMask: mask, allowGoalBlocked: true), found.count >= 2 {
+        let found: [GridPoint]?
+        if let state {
+            found = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true)
+        } else {
+            found = Pathfinding.findPath(from: start, to: goal, map: map, blockedMask: mask, allowGoalBlocked: true)
+        }
+        if let found, found.count >= 2 {
             path = found
         } else {
             path = [start, goal]

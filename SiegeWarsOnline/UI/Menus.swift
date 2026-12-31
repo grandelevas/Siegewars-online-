@@ -764,6 +764,11 @@ struct BuildingPanel: View {
                     session.beginPlantingDesignation()
                 }
             }
+            if building.kind == .wheatFarm && building.phase == .active {
+                MedievalTileButton(title: "Pole", systemImage: "leaf.fill", tint: MedievalTheme.goldSoft, compact: true) {
+                    session.beginPlantingDesignation()
+                }
+            }
             if building.definition.recipes.count > 1 {
                 ForEach(building.definition.recipes.indices, id: \.self) { index in
                     let recipe = building.definition.recipes[index]

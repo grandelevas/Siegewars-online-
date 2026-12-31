@@ -109,6 +109,33 @@ public enum DesirePaths {
         sanitize(&state)
     }
 
+    /// Worn dirt ring around each finished building so nearby traffic merges
+    /// onto a shared apron instead of trampling parallel grass tracks.
+    public static func seedAllBuildingAprons(_ state: inout GameState) {
+        for building in state.buildings where building.phase == .active {
+            seedBuildingApron(&state, building: building)
+        }
+    }
+
+    public static func seedBuildingApron(_ state: inout GameState, building: Building) {
+        ensureStorage(&state)
+        let occupied = state.occupiedTiles()
+        var ring = Set<GridPoint>()
+        for tile in building.tiles {
+            for neighbor in tile.neighbors8 where state.map.inBounds(neighbor) {
+                ring.insert(neighbor)
+            }
+        }
+        for tile in ring {
+            guard !occupied.contains(tile) else { continue }
+            guard canHoldPath(on: state.map, at: tile) else { continue }
+            let index = state.map.index(tile)
+            if state.pathGrade[index] >= PathSurface.stone.rawValue { continue }
+            state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+            state.pathGrade[index] = PathSurface.dirt.rawValue
+        }
+    }
+
     public static func sanitize(_ state: inout GameState) {
         ensureStorage(&state)
         for i in state.pathWear.indices {
