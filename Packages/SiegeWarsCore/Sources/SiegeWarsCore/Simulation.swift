@@ -81,6 +81,7 @@ enum Simulation {
         }
         runTraining(&state, dt: safeDT)
         maybeProduceDonkeysNeed(&state)
+        tickPathDecay(&state, dt: safeDT)
         TutorialLogic.refresh(&state)
         if state.haulQueue.count > 400 {
             state.haulQueue = Array(state.haulQueue.prefix(400))
@@ -122,6 +123,15 @@ enum Simulation {
         state.treasury = max(0, state.treasury)
         state.donkeys = max(0, state.donkeys)
         DesirePaths.sanitize(&state)
+    }
+
+    static func tickPathDecay(_ state: inout GameState, dt: Double) {
+        guard state.mapLocked else { return }
+        DesirePaths.ensureStorage(&state)
+        state.pathDecayElapsed += dt
+        guard state.pathDecayElapsed >= Catalog.pathDecayIntervalSeconds else { return }
+        DesirePaths.decayUnused(&state, elapsed: state.pathDecayElapsed)
+        state.pathDecayElapsed = 0
     }
 
     static func consumeFood(_ state: inout GameState, dt: Double) {
@@ -1263,6 +1273,7 @@ enum Simulation {
         releaseWorkers(&state, buildingID: building.id)
         state.houseGrowth.removeValue(forKey: building.id)
         state.buildings.remove(at: index)
+        DesirePaths.seedAllBuildingAprons(&state)
     }
 
     static func constructionGoodAvailable(_ state: GameState, good: Good) -> Bool {
@@ -1338,6 +1349,7 @@ enum Simulation {
             }
         }
 
+        DesirePaths.seedBuildingApron(&state, building: building)
         if building.kind == .castle, let access = bestCastleAccess(state) {
             for i in state.people.indices where state.people[i].isIdleCivilian {
                 let current = GridPoint(Int(state.people[i].x.rounded()), Int(state.people[i].y.rounded()))

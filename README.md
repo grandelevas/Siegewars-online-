@@ -7,7 +7,7 @@ Grywalny prototyp natywnej gry iOS: gospodarka zamku, mapa 100×100, transport t
 - Losowanie mapy 100×100 i postawienie zamku 6×6. Po postawieniu mapa zostaje na stałe.
 - Katalog budynków z GDD, obrót o 90°, place budowy, ulepszenia, anulowanie i wyburzanie.
 - 23 towary, osły, łańcuchy produkcji, magazyny, populacja, żywność i głód.
-- Tragarze z wyszukiwaniem ścieżki A*, wydeptywane ścieżki, brukowanie po ulepszeniu budynków, zapis JSON i nadrabianie offline.
+- Tragarze z wyszukiwaniem ścieżki A*, wydeptywane ścieżki, brukowanie po ulepszeniu budynków, zapis JSON i nadrabianie offline. Nieużywane drogi z czasem zarastają; bruk niszczeje wolniej niż ziemia.
 - Baraki, szkolenie miecznika / włócznika / łucznika, zwiad 3D z joystickiem i mgłą wojny, bitwa 3D, ranking (miecz + 2 wieńce).
 - Doba wioski trwa 12 godzin: 6 h dnia i 6 h nocy, z zegarem, wiekiem wioski i oświetleniem 3D. W nocy cywile śpią: produkcja, transport i budowa stają, a nad budynkami unosi się animowane **Zzz**. Wojsko, zwiad i bitwy działają bez zmian.
 - Pracownicy wychodzą z budynków do pracy: drwal rąbie tylko przy drzewie, rybak łowi przy brzegu, budowniczowie młotkują na placu, a tragarze i osły niosą widoczny towar.
@@ -54,6 +54,7 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - Przeciąganie przesuwa kamerę, szczypanie przybliża i oddala mapę. Dwa palce też przesuwają widok. Domyślna kamera jest odsunięta strategicznie, a pełne oddalenie pokazuje szeroki fragment mapy.
 - Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
 - **Buduj** otwiera zakładki jak w przeglądarce i od razu pokazuje półprzezroczysty budynek. Złap zielony cień palcem i przesuń go; pusty teren przesuwa kamerę. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku. Przy każdej pozycji widać, ile takich budynków już stoi.
+- **Mur** stawia się linią: wskaż początek i koniec albo przeciągnij palcem. Podgląd pokazuje cały ciąg, zielone wolne pola, czerwone zajęte oraz liczbę odcinków i koszt kamienia. **Buduj** kolejkuje wszystkie wolne segmenty naraz.
 - Menu **Buduj**, **Kolejka**, **Zamek**, **Wojsko** i **Atakuj** jest pionowym paskiem przy lewej krawędzi. **Układ** i **Opcje** są w górnym HUD.
 - **Edycja układu** jest jednym przyciskiem w HUD. Złap zamek, budynek albo mur palcem i przesuń za darmo, z obrotem i zatwierdzeniem.
 - **Kolejka** pokazuje place budowy po lewej, a po prawej cztery kafelki: **Na start**, **Góra** (dokładnie o jedno miejsce), **Dół** i **Anuluj**. Plac na pozycji 1 dostaje materiały i budowniczych jako pierwszy.
@@ -65,7 +66,7 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - Ranking w HUD to mały herb z pustymi miejscami na miecz i dwa wieńce. Zebrane elementy zapalają się złotem, a obok herbu widać liczbę zebranych znaków, także `0` na starcie.
 - Ulepszenie zamku albo innego budynku od razu zmienia jego wygląd 3D. Panel budynku pokazuje, co da następny poziom.
 - Wstrzymany budynek produkcyjny ma nad sobą animowane **Zzz**.
-- Zaznaczona jednostka pokazuje polską nazwę roli i aktualne zadanie. **Odznacz** albo **×** zdejmuje zaznaczenie, a zielony znacznik ruchu znika po dojściu na miejsce.
+- Zaznaczona jednostka pokazuje polską nazwę roli i aktualne zadanie. Czerwony **×** zdejmuje zaznaczenie, a zielony znacznik ruchu znika po dojściu na miejsce. Budynki da się zaznaczyć także w nocy, gdy pracownicy śpią w środku.
 - W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.
 - Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).
 - Góry mają szlaki: wojsko i zwiadowca mogą nimi iść, a zasadzka w przełęczy daje premię do pierwszego ciosu.

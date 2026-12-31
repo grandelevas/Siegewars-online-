@@ -59,6 +59,11 @@ public struct PathInspection: Equatable, Sendable {
 
 /// Foot-traffic wear, established dirt paths, and cobbled upgrades.
 public enum DesirePaths {
+    private static let allowedLock = NSLock()
+    private static var allowedSeed: UInt64?
+    private static var allowedSize = 0
+    private static var allowedMask: [Bool] = []
+
     public static func tileCount(for map: GameMap) -> Int {
         max(0, map.size * map.size)
     }
@@ -66,6 +71,36 @@ public enum DesirePaths {
     /// Gentle walkable ground and carved mountain passes may hold a path.
     /// Steep unwalkable mountain faces and water never can.
     public static func canHoldPath(on map: GameMap, at point: GridPoint) -> Bool {
+        guard map.inBounds(point) else { return false }
+        return pathAllowedMask(for: map)[map.index(point)]
+    }
+
+    public static func pathAllowedMask(for map: GameMap) -> [Bool] {
+        allowedLock.lock()
+        if allowedSeed == map.seed, allowedSize == map.size, allowedMask.count == tileCount(for: map) {
+            let cached = allowedMask
+            allowedLock.unlock()
+            return cached
+        }
+        allowedLock.unlock()
+
+        let count = tileCount(for: map)
+        var mask = Array(repeating: false, count: count)
+        if map.size > 0 {
+            for i in 0..<count {
+                mask[i] = computeCanHoldPath(on: map, at: map.point(at: i))
+            }
+        }
+
+        allowedLock.lock()
+        allowedSeed = map.seed
+        allowedSize = map.size
+        allowedMask = mask
+        allowedLock.unlock()
+        return mask
+    }
+
+    private static func computeCanHoldPath(on map: GameMap, at point: GridPoint) -> Bool {
         guard map.inBounds(point) else { return false }
         switch map.terrain(at: point) {
         case .water, .mountains:
@@ -94,6 +129,12 @@ public enum DesirePaths {
         }
         if state.pathGrade.count != count {
             state.pathGrade = Array(repeating: 0, count: count)
+        }
+        if state.pathIdle.count != count {
+            state.pathIdle = Array(repeating: 0, count: count)
+        }
+        if !state.pathDecayElapsed.isFinite || state.pathDecayElapsed < 0 {
+            state.pathDecayElapsed = 0
         }
     }
 
@@ -133,6 +174,7 @@ public enum DesirePaths {
             if state.pathGrade[index] >= PathSurface.stone.rawValue { continue }
             state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
             state.pathGrade[index] = PathSurface.dirt.rawValue
+            state.pathIdle[index] = 0
         }
     }
 
@@ -143,16 +185,19 @@ public enum DesirePaths {
             if !canHoldPath(on: state.map, at: point) {
                 state.pathWear[i] = 0
                 state.pathGrade[i] = 0
+                state.pathIdle[i] = 0
                 continue
+            }
+            if !state.pathIdle[i].isFinite || state.pathIdle[i] < 0 {
+                state.pathIdle[i] = 0
             }
             state.pathWear[i] = min(state.pathWear[i], Catalog.pathMaxWear)
             let grade = PathSurface(rawValue: state.pathGrade[i]) ?? .none
             if grade == .stone {
                 state.pathGrade[i] = PathSurface.stone.rawValue
                 state.pathWear[i] = max(state.pathWear[i], Catalog.pathEstablishedWear)
-            } else if state.pathWear[i] >= Catalog.pathEstablishedWear || grade == .dirt {
+            } else if state.pathWear[i] >= Catalog.pathEstablishedWear {
                 state.pathGrade[i] = PathSurface.dirt.rawValue
-                state.pathWear[i] = max(state.pathWear[i], Catalog.pathEstablishedWear)
             } else if state.pathWear[i] >= Catalog.pathFaintWear {
                 state.pathGrade[i] = PathSurface.faint.rawValue
             } else {
@@ -170,6 +215,7 @@ public enum DesirePaths {
             if state.pathGrade[index] < PathSurface.dirt.rawValue {
                 state.pathGrade[index] = PathSurface.dirt.rawValue
             }
+            state.pathIdle[index] = 0
         }
     }
 
@@ -179,12 +225,13 @@ public enum DesirePaths {
     }
 
     public static func surface(on state: GameState, at point: GridPoint) -> PathSurface {
-        guard canHoldPath(on: state.map, at: point) else { return .none }
-        if state.pathGrade.count == tileCount(for: state.map) {
-            if let stored = PathSurface(rawValue: state.pathGrade[state.map.index(point)]), stored != .none {
-                return stored
-            }
+        guard state.map.inBounds(point) else { return .none }
+        let count = tileCount(for: state.map)
+        if state.pathGrade.count == count {
+            let stored = PathSurface(rawValue: state.pathGrade[state.map.index(point)]) ?? .none
+            if stored != .none { return stored }
         }
+        guard canHoldPath(on: state.map, at: point) else { return .none }
         let value = wear(on: state, at: point)
         if value >= Catalog.pathEstablishedWear { return .dirt }
         if value >= Catalog.pathFaintWear { return .faint }
@@ -223,16 +270,15 @@ public enum DesirePaths {
 
     /// Compact signature of visible path tiers so the atlas rebakes only when a
     /// trail appears, a path becomes permanent, or a road is upgraded.
+    /// Hashes stored grades only — never samples height or rebuilds a texture.
     public static func visualSignature(_ state: GameState) -> String {
-        var hasher = 0
-        let count = tileCount(for: state.map)
-        for i in 0..<count {
-            let point = state.map.point(at: i)
-            let kind = surface(on: state, at: point)
-            if kind == .none { continue }
-            hasher = hasher &* 16777619 &+ point.x &* 73856093 &+ point.y &* 19349663 &+ Int(kind.rawValue)
+        var hasher = 2_166_136_261
+        let grades = state.pathGrade
+        for i in grades.indices where grades[i] != 0 {
+            hasher = hasher &* 16_777_619 &+ i &+ Int(grades[i])
         }
-        return "\(count):\(hasher)"
+        hasher = hasher &* 16_777_619 &+ grades.count
+        return "\(grades.count):\(hasher)"
     }
 
     public static func speedMultiplier(on state: GameState, at point: GridPoint) -> Double {
@@ -259,6 +305,7 @@ public enum DesirePaths {
         let before = surface(on: state, at: point)
         let added = Int(state.pathWear[index]) + Int(max(1, amount))
         state.pathWear[index] = UInt8(min(Int(Catalog.pathMaxWear), added))
+        state.pathIdle[index] = 0
         if state.pathGrade[index] < PathSurface.stone.rawValue {
             if state.pathWear[index] >= Catalog.pathEstablishedWear {
                 state.pathGrade[index] = PathSurface.dirt.rawValue
@@ -267,6 +314,71 @@ public enum DesirePaths {
             }
         }
         return surface(on: state, at: point) != before
+    }
+
+    /// Unused trails lose wear on a coarse timer. Building aprons stay fresh
+    /// while the building remains; cobble decays much more slowly than dirt.
+    @discardableResult
+    public static func decayUnused(_ state: inout GameState, elapsed: Double) -> Bool {
+        ensureStorage(&state)
+        let dt = elapsed.isFinite ? max(0, elapsed) : 0
+        guard dt > 0 else { return false }
+        let protected = maintainedApronMask(state)
+        var gradeChanged = false
+        for i in state.pathGrade.indices {
+            let grade = PathSurface(rawValue: state.pathGrade[i]) ?? .none
+            if grade == .none && state.pathWear[i] == 0 {
+                state.pathIdle[i] = 0
+                continue
+            }
+            if protected[i] {
+                state.pathIdle[i] = 0
+                continue
+            }
+            let idle = Double(state.pathIdle[i]) + dt
+            state.pathIdle[i] = Float(min(idle, 1_000_000))
+            let before = state.pathGrade[i]
+            if grade == .stone {
+                if idle >= Catalog.pathStoneToDirtSeconds {
+                    state.pathGrade[i] = PathSurface.dirt.rawValue
+                    state.pathWear[i] = Catalog.pathEstablishedWear
+                }
+            } else if idle >= Catalog.pathDirtIdleGraceSeconds {
+                let passes = max(1, Int(ceil(dt / max(1, Catalog.pathDecayIntervalSeconds))))
+                let loss = Int(Catalog.pathDirtWearLossPerPass) * passes
+                state.pathWear[i] = UInt8(max(0, Int(state.pathWear[i]) - loss))
+                if state.pathWear[i] >= Catalog.pathEstablishedWear {
+                    state.pathGrade[i] = PathSurface.dirt.rawValue
+                } else if state.pathWear[i] >= Catalog.pathFaintWear {
+                    state.pathGrade[i] = PathSurface.faint.rawValue
+                } else {
+                    state.pathGrade[i] = PathSurface.none.rawValue
+                    if state.pathWear[i] == 0 {
+                        state.pathIdle[i] = 0
+                    }
+                }
+            }
+            if state.pathGrade[i] != before {
+                gradeChanged = true
+            }
+        }
+        return gradeChanged
+    }
+
+    public static func maintainedApronMask(_ state: GameState) -> [Bool] {
+        let count = tileCount(for: state.map)
+        var mask = Array(repeating: false, count: count)
+        let occupied = state.occupiedTiles()
+        for building in state.buildings where building.phase == .active {
+            for tile in building.tiles {
+                for neighbor in tile.neighbors8 where state.map.inBounds(neighbor) {
+                    guard !occupied.contains(neighbor) else { continue }
+                    guard canHoldPath(on: state.map, at: neighbor) else { continue }
+                    mask[state.map.index(neighbor)] = true
+                }
+            }
+        }
+        return mask
     }
 
     public static func recordTravel(_ state: inout GameState, from start: GridPoint, to end: GridPoint) {
@@ -326,6 +438,7 @@ public enum DesirePaths {
             let index = state.map.index(tile)
             state.pathGrade[index] = PathSurface.stone.rawValue
             state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+            state.pathIdle[index] = 0
         }
         return inspect(state, at: point)
     }
@@ -348,6 +461,7 @@ public enum DesirePaths {
                 let index = state.map.index(point)
                 state.pathGrade[index] = PathSurface.stone.rawValue
                 state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
+                state.pathIdle[index] = 0
                 paved.append(point)
             }
         }

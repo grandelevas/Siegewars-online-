@@ -4,48 +4,63 @@ import UIKit
 
 enum Terrain3DBuilder {
     static let fullMapTextureSize = Camera3DMath.terrainTextureSize
+    static let meadowTileScale: CGFloat = 0.22
+    static let overlayLift: Float = 0.045
     private static let bakeQueue = DispatchQueue(label: "siegewars.terrain.bake", qos: .userInitiated)
     private static var bakeGeneration = 0
 
     static func build(map: GameMap, buildings: [Building], state: GameState? = nil) -> SCNNode {
         let root = SCNNode()
         root.name = "terrain3D"
-        let paint = PathPaint.make(map: map, buildings: buildings, state: state)
         let field = Heightfield3D.Field(map: map)
-        let chunks = Heightfield3D.chunkCount(mapSize: map.size)
-        for cy in 0..<chunks {
-            for cx in 0..<chunks {
-                if let node = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy) {
-                    root.addChildNode(node)
-                }
-            }
-        }
-        scheduleBake(on: root, map: map, field: field, paint: paint)
+        addTerrainChunks(to: root, map: map, field: field)
+        scheduleBake(on: root, map: map, buildings: buildings, state: state, field: field)
         return root
     }
 
     static func refreshPaths(on root: SCNNode, map: GameMap, buildings: [Building], state: GameState? = nil) {
-        let paint = PathPaint.make(map: map, buildings: buildings, state: state)
         let field = Heightfield3D.Field(map: map)
         if root.childNode(withName: "terrainChunk-0-0", recursively: false) == nil {
-            let chunks = Heightfield3D.chunkCount(mapSize: map.size)
             root.childNodes.forEach { $0.removeFromParentNode() }
-            for cy in 0..<chunks {
-                for cx in 0..<chunks {
-                    if let node = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy) {
-                        root.addChildNode(node)
-                    }
+            addTerrainChunks(to: root, map: map, field: field)
+        } else if root.childNode(withName: "pathOverlay-0-0", recursively: false) == nil {
+            addOverlayChunks(to: root, map: map, field: field)
+        }
+        scheduleBake(on: root, map: map, buildings: buildings, state: state, field: field)
+    }
+
+    private static func addTerrainChunks(to root: SCNNode, map: GameMap, field: Heightfield3D.Field) {
+        let chunks = Heightfield3D.chunkCount(mapSize: map.size)
+        for cy in 0..<chunks {
+            for cx in 0..<chunks {
+                if let node = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy, overlay: false) {
+                    root.addChildNode(node)
+                }
+                if let overlay = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy, overlay: true) {
+                    root.addChildNode(overlay)
                 }
             }
         }
-        scheduleBake(on: root, map: map, field: field, paint: paint)
+    }
+
+    private static func addOverlayChunks(to root: SCNNode, map: GameMap, field: Heightfield3D.Field) {
+        let chunks = Heightfield3D.chunkCount(mapSize: map.size)
+        for cy in 0..<chunks {
+            for cx in 0..<chunks {
+                if root.childNode(withName: "pathOverlay-\(cx)-\(cy)", recursively: false) == nil,
+                   let overlay = chunkNode(map: map, field: field, chunkX: cx, chunkY: cy, overlay: true) {
+                    root.addChildNode(overlay)
+                }
+            }
+        }
     }
 
     private static func chunkNode(
         map: GameMap,
         field: Heightfield3D.Field,
         chunkX: Int,
-        chunkY: Int
+        chunkY: Int,
+        overlay: Bool
     ) -> SCNNode? {
         let startX = chunkX * Heightfield3D.chunkTiles
         let startY = chunkY * Heightfield3D.chunkTiles
@@ -63,6 +78,7 @@ enum Terrain3DBuilder {
         uvs.reserveCapacity(vertsX * vertsY)
 
         let mapSize = CGFloat(max(map.size, 1))
+        let lift = overlay ? overlayLift : 0
 
         for iy in 0..<vertsY {
             for ix in 0..<vertsX {
@@ -71,13 +87,22 @@ enum Terrain3DBuilder {
                 let sample = field.cornerSample(x: gx, y: gy)
                 let wx = Float(gx) * Float(Heightfield3D.metersPerTile)
                 let wz = Float(gy) * Float(Heightfield3D.metersPerTile)
-                positions.append(SCNVector3(wx, Float(sample.height), wz))
-                uvs.append(
-                    CGPoint(
-                        x: CGFloat(gx) / mapSize,
-                        y: CGFloat(gy) / mapSize
+                positions.append(SCNVector3(wx, Float(sample.height) + lift, wz))
+                if overlay {
+                    uvs.append(
+                        CGPoint(
+                            x: CGFloat(gx) / mapSize,
+                            y: CGFloat(gy) / mapSize
+                        )
                     )
-                )
+                } else {
+                    uvs.append(
+                        CGPoint(
+                            x: CGFloat(gx) * meadowTileScale,
+                            y: CGFloat(gy) * meadowTileScale
+                        )
+                    )
+                }
                 normals.append(SCNVector3(0, 1, 0))
             }
         }
@@ -109,14 +134,16 @@ enum Terrain3DBuilder {
             }
         }
 
-        appendSkirt(
-            positions: &positions,
-            normals: &normals,
-            uvs: &uvs,
-            indices: &indices,
-            vertsX: vertsX,
-            vertsY: vertsY
-        )
+        if !overlay {
+            appendSkirt(
+                positions: &positions,
+                normals: &normals,
+                uvs: &uvs,
+                indices: &indices,
+                vertsX: vertsX,
+                vertsY: vertsY
+            )
+        }
 
         let geometry = SCNGeometry(
             sources: [
@@ -126,11 +153,12 @@ enum Terrain3DBuilder {
             ],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
-        geometry.materials = [terrainMaterial(diffuse: immediateGrassContents())]
+        geometry.materials = [overlay ? overlayMaterial(diffuse: transparentContents()) : meadowMaterial()]
 
         let node = SCNNode(geometry: geometry)
-        node.name = "terrainChunk-\(chunkX)-\(chunkY)"
+        node.name = overlay ? "pathOverlay-\(chunkX)-\(chunkY)" : "terrainChunk-\(chunkX)-\(chunkY)"
         node.castsShadow = false
+        node.renderingOrder = overlay ? 8 : 0
         return node
     }
 
@@ -169,7 +197,20 @@ enum Terrain3DBuilder {
 
     private static let fallbackColor = UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1)
 
-    private static func terrainMaterial(diffuse: Any) -> SCNMaterial {
+    private static func meadowMaterial() -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .lambert
+        material.diffuse.contents = immediateGrassContents()
+        material.diffuse.wrapS = .repeat
+        material.diffuse.wrapT = .repeat
+        material.diffuse.magnificationFilter = .linear
+        material.diffuse.minificationFilter = .linear
+        material.locksAmbientWithDiffuse = true
+        material.isDoubleSided = true
+        return material
+    }
+
+    private static func overlayMaterial(diffuse: Any) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .lambert
         material.diffuse.contents = diffuse
@@ -177,6 +218,10 @@ enum Terrain3DBuilder {
         material.diffuse.wrapT = .clamp
         material.diffuse.magnificationFilter = .linear
         material.diffuse.minificationFilter = .linear
+        material.transparencyMode = .aOne
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = true
         material.locksAmbientWithDiffuse = true
         material.isDoubleSided = true
         return material
@@ -185,28 +230,31 @@ enum Terrain3DBuilder {
     private static func scheduleBake(
         on root: SCNNode,
         map: GameMap,
-        field: Heightfield3D.Field,
-        paint: PathPaint
+        buildings: [Building],
+        state: GameState?,
+        field: Heightfield3D.Field
     ) {
         bakeGeneration += 1
         let generation = bakeGeneration
         bakeQueue.async {
+            let paint = PathPaint.make(map: map, buildings: buildings, state: state)
             let image: UIImage = autoreleasepool {
                 bakeFullMapTexture(map: map, field: field, paint: paint)
             }
             DispatchQueue.main.async {
                 guard generation == bakeGeneration else { return }
-                apply(texture: image, to: root)
+                applyOverlay(texture: image, to: root)
             }
         }
     }
 
-    private static func apply(texture: UIImage, to root: SCNNode) {
+    private static func applyOverlay(texture: UIImage, to root: SCNNode) {
         root.enumerateChildNodes { node, _ in
-            guard node.name?.hasPrefix("terrainChunk-") == true else { return }
+            guard node.name?.hasPrefix("pathOverlay-") == true else { return }
             node.geometry?.firstMaterial?.diffuse.contents = texture
             node.geometry?.firstMaterial?.diffuse.wrapS = .clamp
             node.geometry?.firstMaterial?.diffuse.wrapT = .clamp
+            node.geometry?.firstMaterial?.writesToDepthBuffer = false
         }
     }
 
@@ -216,12 +264,13 @@ enum Terrain3DBuilder {
         paint: PathPaint
     ) -> UIImage {
         let size = fullMapTextureSize
-        var pixels = [UInt8](repeating: 255, count: size * size * 4)
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
         let meadow = TextureRaster.cached("terrain_meadow") ?? TextureRaster.proceduralGrass()
         let dirt = TextureRaster.cached("terrain_dirt_sand") ?? TextureRaster.proceduralDirt()
         let cobble = TextureRaster.proceduralCobble()
         let mapSize = Double(max(map.size, 1))
         let coverage = paint.coverage(textureSize: size, mapSize: map.size)
+        let wheatTiles = paint.wheatTiles
 
         for py in 0..<size {
             let v = (Double(py) + 0.5) / Double(size)
@@ -231,7 +280,7 @@ enum Terrain3DBuilder {
                 let gx = u * mapSize
                 let sample = field.sample(gridX: gx, gridY: gy)
 
-                let meadowRGB = meadow.sample(u: gx * 0.22, v: gy * 0.22)
+                let meadowRGB = meadow.sample(u: gx * Double(meadowTileScale), v: gy * Double(meadowTileScale))
                 let dirtRGB = dirt.sample(u: gx * 0.28, v: gy * 0.28)
                 let cobbleRGB = cobble.sample(u: gx * 0.55, v: gy * 0.55)
                 let sandRGB = dirtRGB * SIMD3(1.08, 1.02, 0.82) + SIMD3(0.08, 0.06, 0.02)
@@ -253,11 +302,15 @@ enum Terrain3DBuilder {
                 rockW /= sum
                 snowW /= sum
 
-                var color = meadowRGB * grassW
-                color += dirtRGB * dirtW
+                var color = dirtRGB * dirtW
                 color += sandRGB * sandW
                 color += rockRGB * rockW
                 color += snowRGB * snowW
+                let coverWeight = max(0.0001, dirtW + sandW + rockW + snowW)
+                if coverWeight > 0.0001 {
+                    color /= coverWeight
+                }
+                var alpha = min(1, dirtW + sandW + rockW + snowW)
 
                 let coverIndex = py * size + px
                 let cover = coverage.amount[coverIndex]
@@ -267,18 +320,34 @@ enum Terrain3DBuilder {
                     let paved = mix(cobbleRGB, SIMD3<Float>(0.46, 0.44, 0.40), 0.22)
                     let pathColor = grade >= PathSurface.stone.rawValue ? paved : earth
                     let strength: Float = grade >= PathSurface.stone.rawValue ? 0.92 : (grade >= PathSurface.dirt.rawValue ? 0.78 : 0.42)
-                    color = mix(color, pathColor, min(1, cover * strength))
+                    let pathAlpha = min(1, cover * strength)
+                    color = mix(color, pathColor, pathAlpha)
+                    alpha = max(alpha, pathAlpha)
+                }
+
+                let tile = GridPoint(Int(gx), Int(gy))
+                if wheatTiles.contains(tile) {
+                    let soil = dirtRGB * SIMD3(0.78, 0.62, 0.38) + SIMD3(0.08, 0.04, 0.01)
+                    color = mix(color, soil, 0.82)
+                    alpha = max(alpha, 0.78)
                 }
 
                 let i = coverIndex * 4
-                pixels[i] = byte(color.x)
-                pixels[i + 1] = byte(color.y)
-                pixels[i + 2] = byte(color.z)
-                pixels[i + 3] = 255
+                if alpha < 0.02 {
+                    pixels[i] = 0
+                    pixels[i + 1] = 0
+                    pixels[i + 2] = 0
+                    pixels[i + 3] = 0
+                } else {
+                    pixels[i] = byte(color.x * alpha)
+                    pixels[i + 1] = byte(color.y * alpha)
+                    pixels[i + 2] = byte(color.z * alpha)
+                    pixels[i + 3] = byte(alpha)
+                }
             }
         }
         return TextureRaster.image(pixels: pixels, size: size)
-            ?? UIImage.solid(fallbackColor, size: size)
+            ?? UIImage.solid(UIColor.clear, size: size)
     }
 
     private static func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
@@ -301,6 +370,10 @@ enum Terrain3DBuilder {
             ?? fallbackColor
     }
 
+    private static func transparentContents() -> Any {
+        UIImage.solid(UIColor.clear, size: 4)
+    }
+
     private static func dy_cross(_ a: SCNVector3, _ b: SCNVector3) -> SCNVector3 {
         SCNVector3(
             a.y * b.z - a.z * b.y,
@@ -316,6 +389,7 @@ struct PathPaint: Sendable {
     var mapSize: Int
     var surfaces: [UInt8]
     var allowed: [Bool]
+    var wheatTiles: Set<GridPoint>
 
     struct Coverage {
         var amount: [Float]
@@ -327,11 +401,12 @@ struct PathPaint: Sendable {
         var surfaces = Array(repeating: UInt8(0), count: size * size)
         var allowed = Array(repeating: false, count: size * size)
         if size > 0 {
+            let mask = DesirePaths.pathAllowedMask(for: map)
             for y in 0..<size {
                 for x in 0..<size {
                     let point = GridPoint(x, y)
                     let index = y * size + x
-                    allowed[index] = DesirePaths.canHoldPath(on: map, at: point)
+                    allowed[index] = index < mask.count ? mask[index] : false
                     if let state {
                         surfaces[index] = DesirePaths.surface(on: state, at: point).rawValue
                     }
@@ -346,7 +421,8 @@ struct PathPaint: Sendable {
                 }
             }
         }
-        return PathPaint(mapSize: size, surfaces: surfaces, allowed: allowed)
+        let wheat = Set(state?.wheatPatches.map(\.tile) ?? [])
+        return PathPaint(mapSize: size, surfaces: surfaces, allowed: allowed, wheatTiles: wheat)
     }
 
     func coverage(textureSize: Int, mapSize: Int) -> Coverage {

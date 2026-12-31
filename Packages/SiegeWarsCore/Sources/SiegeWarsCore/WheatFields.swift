@@ -140,10 +140,22 @@ public enum WheatFields {
         return best
     }
 
+    private static var farmerPathCache: [String: [GridPoint]] = [:]
+
     private static func walkFarmer(_ state: inout GameState, personIndex: Int, toward target: GridPoint, dt: Double) {
         let start = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
-        let mask = state.unitBlockedMask()
-        let path = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) ?? [start, target]
+        let key = "\(state.people[personIndex].id):\(start.x),\(start.y):\(target.x),\(target.y):\(state.buildings.count)"
+        let path: [GridPoint]
+        if let cached = farmerPathCache[key] {
+            path = cached
+        } else {
+            let mask = state.unitBlockedMask()
+            path = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) ?? [start, target]
+            if farmerPathCache.count > 200 {
+                farmerPathCache.removeAll(keepingCapacity: true)
+            }
+            farmerPathCache[key] = path
+        }
         let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(
             on: state,
             x: state.people[personIndex].x,

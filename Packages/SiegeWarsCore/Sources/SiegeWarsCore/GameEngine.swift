@@ -215,6 +215,32 @@ public final class GameEngine: @unchecked Sendable {
         return nil
     }
 
+    /// Queues every valid wall segment on a start-to-end run. Blocked tiles are
+    /// skipped; materials stay proportional to the segments that were placed.
+    @discardableResult
+    public func placeWallLine(from start: GridPoint, to end: GridPoint) -> PlacementError? {
+        let plan = WallLine.plan(from: start, to: end, state: state)
+        guard plan.isValid else {
+            if let blocked = plan.blockedTiles.first {
+                return Placement.validate(kind: .wall, origin: blocked, rotation: 0, state: state) ?? .occupied
+            }
+            return .occupied
+        }
+        var placed = 0
+        for tile in plan.validTiles {
+            if placeBuilding(kind: .wall, origin: tile, rotation: 0) == nil {
+                placed += 1
+            }
+        }
+        if placed == 0 {
+            return .occupied
+        }
+        state.statusMessage = placed == 1
+            ? "Plac budowy: Mur."
+            : "Plac budowy: Mur ×\(placed)."
+        return nil
+    }
+
     public func buildQueue() -> [Building] {
         BuildQueue.queuedBuildings(state)
     }

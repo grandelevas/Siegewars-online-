@@ -261,23 +261,27 @@ public enum MapPicking {
             }
         }
 
-        for hunter in state.people where hunter.profession == .hunter {
-            let volume = unitVolume(gridX: hunter.x, gridY: hunter.y, field: field)
-            if let distance = rayAABB(origin: ray.origin, direction: ray.direction, volume: volume) {
-                let tile = Heightfield3D.tile(
-                    containingWorldX: Heightfield3D.worldX(gridX: hunter.x + 0.5),
-                    z: Heightfield3D.worldZ(gridY: hunter.y + 0.5),
-                    mapSize: state.map.size
-                )
-                consider(
-                    &best,
-                    Hit(
-                        tile: tile,
-                        world: point(on: ray, distance: distance),
-                        distance: distance,
-                        hunterID: hunter.id
+        let sleeping = VillageLife.civiliansAreSleeping(at: state.gameTime)
+        if !sleeping {
+            for hunter in state.people where hunter.profession == .hunter {
+                if VillageSelection.isIndoor(hunter, state: state) { continue }
+                let volume = unitVolume(gridX: hunter.x, gridY: hunter.y, field: field)
+                if let distance = rayAABB(origin: ray.origin, direction: ray.direction, volume: volume) {
+                    let tile = Heightfield3D.tile(
+                        containingWorldX: Heightfield3D.worldX(gridX: hunter.x + 0.5),
+                        z: Heightfield3D.worldZ(gridY: hunter.y + 0.5),
+                        mapSize: state.map.size
                     )
-                )
+                    consider(
+                        &best,
+                        Hit(
+                            tile: tile,
+                            world: point(on: ray, distance: distance),
+                            distance: distance,
+                            hunterID: hunter.id
+                        )
+                    )
+                }
             }
         }
 
@@ -303,6 +307,9 @@ public enum MapPicking {
 
         if let terrain = terrainHit(ray: ray, map: state.map, field: field) {
             consider(&best, terrain)
+        }
+        if let best {
+            return VillageSelection.pickPrefersBuilding(hit: best, state: state)
         }
         return best
     }

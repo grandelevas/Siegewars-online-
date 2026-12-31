@@ -105,8 +105,12 @@ final class CameraVisibilityTests: XCTestCase {
         XCTAssertTrue(terrain.contains("terrain_meadow"))
         XCTAssertTrue(terrain.contains("PathPaint"))
         XCTAssertTrue(terrain.contains("stampCapsule"))
+        XCTAssertTrue(terrain.contains("pathOverlay-"))
+        XCTAssertTrue(terrain.contains("writesToDepthBuffer = false"))
+        XCTAssertTrue(terrain.contains("wrapS = .repeat"))
         XCTAssertFalse(terrain.contains("SCNPlane"))
         XCTAssertFalse(terrain.contains("SCNShaderModifier"))
+        XCTAssertFalse(terrain.contains("node.name?.hasPrefix(\"terrainChunk-\")"))
 
         let castleScene = try String(
             contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),

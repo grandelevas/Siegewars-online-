@@ -5,6 +5,9 @@ import UIKit
 enum GroundMarkers3D {
     private static let shadowImage: UIImage = makeShadowImage()
     private static var captionCache: [String: UIImage] = [:]
+    private static var sleepCloudCache: [Int: UIImage] = [:]
+    private static var missingResourceCache: UIImage?
+    private static let badgeLock = NSLock()
 
     static func contactShadow(radius: CGFloat) -> SCNNode {
         let plane = SCNPlane(width: radius * 2, height: radius * 2)
@@ -198,9 +201,15 @@ enum GroundMarkers3D {
     }
 
     private static func missingResourceImage() -> UIImage {
+        badgeLock.lock()
+        if let cached = missingResourceCache {
+            badgeLock.unlock()
+            return cached
+        }
+        badgeLock.unlock()
         let size = CGSize(width: 128, height: 128)
         let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { _ in
+        let image = renderer.image { _ in
             let bubble = UIBezierPath(roundedRect: CGRect(x: 10, y: 10, width: 108, height: 108), cornerRadius: 24)
             UIColor(red: 0.42, green: 0.16, blue: 0.10, alpha: 0.92).setFill()
             bubble.fill()
@@ -228,12 +237,23 @@ enum GroundMarkers3D {
             slash.lineCapStyle = .round
             slash.stroke()
         }
+        badgeLock.lock()
+        missingResourceCache = image
+        badgeLock.unlock()
+        return image
     }
 
     private static func sleepCloudImage(letterSize: CGFloat) -> UIImage {
+        let key = Int(letterSize.rounded())
+        badgeLock.lock()
+        if let cached = sleepCloudCache[key] {
+            badgeLock.unlock()
+            return cached
+        }
+        badgeLock.unlock()
         let size = CGSize(width: 128, height: 100)
         let renderer = UIGraphicsImageRenderer(size: size)
-        return renderer.image { _ in
+        let image = renderer.image { _ in
             let fill = UIColor(red: 0.90, green: 0.93, blue: 1.0, alpha: 0.94)
             let stroke = UIColor(red: 0.42, green: 0.52, blue: 0.78, alpha: 0.95)
             fill.setFill()
@@ -264,6 +284,10 @@ enum GroundMarkers3D {
                 withAttributes: attrs
             )
         }
+        badgeLock.lock()
+        sleepCloudCache[key] = image
+        badgeLock.unlock()
+        return image
     }
 
     private static func makeShadowImage() -> UIImage {
