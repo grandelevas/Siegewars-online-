@@ -29,9 +29,8 @@ final class Model3DLibrary: @unchecked Sendable {
     private var manifestCache: Model3DManifest?
     private var modelsRootCache: URL?
     private var loadRevision = 0
-    private var cloneSerial = 0
     private var clipsReady = false
-    private var cloneRenames: [ObjectIdentifier: [String: String]] = [:]
+    private var playingClips: [ObjectIdentifier: String] = [:]
     private var fallbackNodes: Set<ObjectIdentifier> = []
 
     var isReady: Bool {
@@ -96,8 +95,8 @@ final class Model3DLibrary: @unchecked Sendable {
             return nil
         }
         let clone = SceneKitClone.cloneSkinned(root)
-        uniquifyClonedRig(clone)
         Material3D.prepareLoadedMaterials(on: clone, wind: false)
+        applyRelaxedPose(on: clone, asset: key)
         return clone
     }
 
@@ -106,7 +105,10 @@ final class Model3DLibrary: @unchecked Sendable {
         let clip = (female ? femaleClips : maleClips)[name] ?? maleClips[name] ?? (female ? femaleClips : maleClips)["Idle"] ?? maleClips["Idle"]
         let oneshot = oneShot.contains(name)
         lock.unlock()
-        guard let clip else { return }
+        guard let clip else {
+            applyRelaxedPose(on: node, asset: female ? "characters/villager_female" : "characters/villager_male")
+            return
+        }
         attach(clip: clip, named: name, on: node, loop: loop ?? !oneshot, speed: speed)
     }
 
@@ -118,18 +120,23 @@ final class Model3DLibrary: @unchecked Sendable {
         lock.lock()
         let clip = embeddedAnimations[key]?[name]
         lock.unlock()
-        guard let clip else { return }
+        guard let clip else {
+            applyRelaxedPose(on: node, asset: key)
+            return
+        }
         attach(clip: clip, named: name, on: node, loop: loop, speed: speed)
     }
 
     func pauseAnimations(on node: SCNNode, paused: Bool) {
+        setPaused(paused, on: node)
+        node.enumerateChildNodes { child, _ in
+            setPaused(paused, on: child)
+        }
+    }
+
+    private func setPaused(_ paused: Bool, on node: SCNNode) {
         for key in node.animationKeys {
             node.animationPlayer(forKey: key)?.paused = paused
-        }
-        node.enumerateChildNodes { child, _ in
-            for key in child.animationKeys {
-                child.animationPlayer(forKey: key)?.paused = paused
-            }
         }
     }
 
@@ -151,77 +158,167 @@ final class Model3DLibrary: @unchecked Sendable {
         return fallbackNodes.contains(ObjectIdentifier(node))
     }
 
+    /// Bind every GLTFKit2 track directly onto the cloned bone node.
+    /// Local key paths (`orientation` / `position` / `scale`) skip SceneKit's
+    /// scene-wide `/boneName` lookup, which is what left clones in T-pose.
     private func attach(clip: SCNAnimation, named: String, on node: SCNNode, loop: Bool, speed: CGFloat = 1) {
-        if let existing = node.animationPlayer(forKey: named) {
-            existing.speed = speed
-            existing.play()
+        let id = ObjectIdentifier(node)
+        lock.lock()
+        let current = playingClips[id]
+        lock.unlock()
+        if current == named {
+            setSpeed(speed, clip: named, on: node)
             return
         }
-        for key in node.animationKeys where key != named {
-            node.removeAnimation(forKey: key, blendOutDuration: 0.12)
+
+        stopAnimations(on: node)
+        applyPose(from: clip, onto: node)
+
+        let tracks = propertyTracks(in: copiedAnimation(from: clip))
+        let bones = boneIndex(on: node)
+        var bound = 0
+        for track in tracks {
+            guard let keyPath = track.keyPath,
+                  let parsed = SkeletalAnimationBinding.parseTrack(keyPath: keyPath),
+                  let bone = bones[parsed.boneName],
+                  let copied = track.copy() as? CAPropertyAnimation else { continue }
+            copied.keyPath = parsed.property
+            copied.repeatCount = loop ? .greatestFiniteMagnitude : 1
+            copied.fillMode = .both
+            copied.isRemovedOnCompletion = false
+            let animation = SCNAnimation(caAnimation: copied)
+            animation.usesSceneTimeBase = false
+            animation.repeatCount = loop ? .greatestFiniteMagnitude : 1
+            animation.blendInDuration = 0.12
+            animation.blendOutDuration = 0.12
+            animation.isRemovedOnCompletion = false
+            animation.isAppliedOnCompletion = true
+            let player = SCNAnimationPlayer(animation: animation)
+            player.speed = speed
+            bone.addAnimationPlayer(player, forKey: named)
+            player.play()
+            bound += 1
         }
-        let animation = retarget(clip: clip, onto: node)
-        animation.usesSceneTimeBase = false
-        animation.repeatCount = loop ? .greatestFiniteMagnitude : 1
-        animation.blendInDuration = 0.12
-        animation.blendOutDuration = 0.12
-        animation.isRemovedOnCompletion = false
-        animation.isAppliedOnCompletion = true
-        let player = SCNAnimationPlayer(animation: animation)
-        player.speed = speed
-        node.addAnimationPlayer(player, forKey: named)
-        player.play()
+
+        if bound == 0 {
+            applyRelaxedPose(on: node, asset: nil)
+            return
+        }
+        lock.lock()
+        playingClips[id] = named
+        lock.unlock()
     }
 
-    /// Give every cloned bone a unique name, then rewrite GLTFKit2 `/bone.orientation`
-    /// tracks so SceneKit binds the clip to this instance instead of the first match.
-    private func uniquifyClonedRig(_ root: SCNNode) {
-        lock.lock()
-        cloneSerial += 1
-        let prefix = "c\(cloneSerial)_"
-        lock.unlock()
-        var rename: [String: String] = [:]
-        func walk(_ node: SCNNode) {
-            if let name = node.name, !name.isEmpty {
-                let unique = SkeletalAnimationBinding.uniquedName(name, prefix: prefix)
-                rename[name] = unique
-                node.name = unique
+    private func setSpeed(_ speed: CGFloat, clip: String, on node: SCNNode) {
+        forEachNode(in: node) { child in
+            guard let player = child.animationPlayer(forKey: clip) else { return }
+            player.speed = speed
+            if player.paused {
+                player.play()
             }
-            node.childNodes.forEach(walk)
         }
-        walk(root)
+    }
+
+    private func stopAnimations(on node: SCNNode) {
+        forEachNode(in: node) { child in
+            for key in child.animationKeys {
+                child.removeAnimation(forKey: key, blendOutDuration: 0.08)
+            }
+        }
         lock.lock()
-        cloneRenames[ObjectIdentifier(root)] = rename
+        playingClips.removeValue(forKey: ObjectIdentifier(node))
         lock.unlock()
     }
 
-    private func renameMap(on node: SCNNode) -> [String: String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return cloneRenames[ObjectIdentifier(node)] ?? [:]
+    private func forEachNode(in root: SCNNode, _ body: (SCNNode) -> Void) {
+        body(root)
+        root.enumerateChildNodes { child, _ in
+            body(child)
+        }
     }
 
-    private func retarget(clip: SCNAnimation, onto node: SCNNode) -> SCNAnimation {
-        let rename = renameMap(on: node)
+    private func copiedAnimation(from clip: SCNAnimation) -> CAAnimation? {
         let source = CAAnimation(scnAnimation: clip)
-        guard let copied = source.copy() as? CAAnimation else {
-            return (clip.copy() as? SCNAnimation) ?? clip
-        }
-        rewriteKeyPaths(copied, rename: rename)
-        return SCNAnimation(caAnimation: copied)
+        return (source.copy() as? CAAnimation) ?? source
     }
 
-    private func rewriteKeyPaths(_ animation: CAAnimation, rename: [String: String]) {
+    private func propertyTracks(in animation: CAAnimation?) -> [CAPropertyAnimation] {
+        guard let animation else { return [] }
         if let group = animation as? CAAnimationGroup {
-            group.animations = (group.animations ?? []).map { sub in
-                let copy = (sub.copy() as? CAAnimation) ?? sub
-                rewriteKeyPaths(copy, rename: rename)
-                return copy
+            return (group.animations ?? []).flatMap { propertyTracks(in: $0) }
+        }
+        if let property = animation as? CAPropertyAnimation {
+            return [property]
+        }
+        return []
+    }
+
+    private func boneIndex(on root: SCNNode) -> [String: SCNNode] {
+        var map: [String: SCNNode] = [:]
+        forEachNode(in: root) { node in
+            if let name = node.name, map[name] == nil {
+                map[name] = node
             }
+        }
+        return map
+    }
+
+    private func applyPose(from clip: SCNAnimation, onto root: SCNNode) {
+        let bones = boneIndex(on: root)
+        for track in propertyTracks(in: copiedAnimation(from: clip)) {
+            guard let keyPath = track.keyPath,
+                  let parsed = SkeletalAnimationBinding.parseTrack(keyPath: keyPath),
+                  let bone = bones[parsed.boneName],
+                  let first = (track as? CAKeyframeAnimation)?.values?.first else { continue }
+            apply(sample: first, property: parsed.property, to: bone)
+        }
+    }
+
+    private func applyRelaxedPose(on root: SCNNode, asset key: String?) {
+        lock.lock()
+        let idle: SCNAnimation?
+        if let key, key.hasPrefix("animals/") {
+            idle = embeddedAnimations[key]?["Idle"]
+        } else if key?.contains("female") == true {
+            idle = femaleClips["Idle"] ?? maleClips["Idle"]
+        } else {
+            idle = maleClips["Idle"] ?? femaleClips["Idle"]
+        }
+        lock.unlock()
+        if let idle {
+            applyPose(from: idle, onto: root)
             return
         }
-        guard let property = animation as? CAPropertyAnimation, let keyPath = property.keyPath else { return }
-        property.keyPath = SkeletalAnimationBinding.retargetKeyPath(keyPath, rename: rename)
+        applyHumanArmFallback(on: root)
+    }
+
+    /// Last-resort pose so a missing clip never leaves the Quaternius bind-pose T-pose.
+    private func applyHumanArmFallback(on root: SCNNode) {
+        if let left = root.childNode(withName: "upperarm_l", recursively: true) {
+            left.orientation = SCNVector4(-0.3000, 0.6722, -0.4841, 0.4731)
+        }
+        if let right = root.childNode(withName: "upperarm_r", recursively: true) {
+            right.orientation = SCNVector4(0.3079, 0.6790, -0.4573, -0.4847)
+        }
+    }
+
+    private func apply(sample: Any, property: String, to bone: SCNNode) {
+        switch property {
+        case "orientation":
+            if let value = sample as? NSValue {
+                bone.orientation = value.scnVector4Value
+            }
+        case "position":
+            if let value = sample as? NSValue {
+                bone.position = value.scnVector3Value
+            }
+        case "scale":
+            if let value = sample as? NSValue {
+                bone.scale = value.scnVector3Value
+            }
+        default:
+            break
+        }
     }
 
     private func loadPriorityThenRest() async {

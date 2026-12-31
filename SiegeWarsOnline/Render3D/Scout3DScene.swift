@@ -223,6 +223,8 @@ final class Scout3DScene: Scene3DWorld {
         seen.insert(scoutID)
         let scoutNode = resolvedScoutNode()
         unitNodes[scoutID] = scoutNode
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         scoutNode.position = World3D.groundedPosition(
             map: map,
             gridX: scout.x + 0.5,
@@ -232,6 +234,7 @@ final class Scout3DScene: Scene3DWorld {
         )
         scoutNode.eulerAngles.y = World3D.yawFacing(dx: cos(scout.facing), dy: sin(scout.facing))
         scoutNode.opacity = scout.hiddenInForest || scout.stealth ? 0.55 : 1
+        SCNTransaction.commit()
         let scoutSpeed = scout.stealth ? Catalog.scoutStealthSpeed : Catalog.scoutWalkSpeed
         let stickX = sessionProvider?()?.scoutStickX ?? 0
         let stickY = sessionProvider?()?.scoutStickY ?? 0
@@ -256,6 +259,8 @@ final class Scout3DScene: Scene3DWorld {
             seen.insert(pid)
             let node = resolvedPatrolNode(kind: patrol.kind, id: pid)
             unitNodes[pid] = node
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
                 map: map,
                 gridX: patrol.x + 0.5,
@@ -264,6 +269,7 @@ final class Scout3DScene: Scene3DWorld {
                 field: cachedField(for: map)
             )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(patrol.facing), dy: sin(patrol.facing))
+            SCNTransaction.commit()
             library.playCharacterClip(
                 "Walk",
                 on: node,

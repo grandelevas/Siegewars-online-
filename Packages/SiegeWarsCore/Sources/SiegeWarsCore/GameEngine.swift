@@ -650,6 +650,7 @@ public final class GameEngine: @unchecked Sendable {
             if state.wildlife.isEmpty {
                 Simulation.seedWildlife(&state)
             }
+            Simulation.fillHousing(&state)
         }
     }
 }

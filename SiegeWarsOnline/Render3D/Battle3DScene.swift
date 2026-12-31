@@ -292,6 +292,8 @@ final class Battle3DScene: Scene3DWorld {
             seen.insert(unit.id)
             let node = resolvedUnit(unit)
             unitNodes[unit.id] = node
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
                 map: battle.map,
                 gridX: unit.x + 0.5,
@@ -300,6 +302,7 @@ final class Battle3DScene: Scene3DWorld {
                 field: cachedField(for: battle.map)
             )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(unit.facing), dy: sin(unit.facing))
+            SCNTransaction.commit()
             let moving = unit.destX != nil || unit.destY != nil
             let clip: String
             if unit.attackCooldown > 0.55 {

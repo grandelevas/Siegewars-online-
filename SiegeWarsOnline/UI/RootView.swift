@@ -149,7 +149,7 @@ struct HUDBar: View {
             chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
             chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
             VStack(alignment: .leading, spacing: 0) {
-                Text("Ludzie \(state.people.count)/\(max(state.civilianCap, state.people.count))  Wojsko \(state.soldiers.count)/\(state.militaryCap)")
+                Text("Ludzie \(state.assignedWorkerCount)/\(state.people.count)  Wojsko \(state.soldiers.count)/\(state.militaryCap)")
                 Text("Sakiewka \(state.treasury)  Poz. \(state.progress.level)  SP \(state.progress.sp)")
             }
             .font(.system(size: 9, weight: .semibold))
@@ -212,13 +212,13 @@ struct HUDBar: View {
                 Text("\(DayNightCycle.phaseLabel(gameTime: state.gameTime)) \(DayNightCycle.clockText(gameTime: state.gameTime))")
                     .font(.system(size: 10, weight: .heavy))
                     .foregroundStyle(.white)
-                Text(DayNightCycle.villageAgeText(ageSeconds: state.villageAgeSeconds))
+                Text(DayNightCycle.villageDayText(ageSeconds: state.villageAgeSeconds))
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.88))
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("\(DayNightCycle.phaseLabel(gameTime: state.gameTime)) \(DayNightCycle.clockText(gameTime: state.gameTime)), \(DayNightCycle.villageAgeText(ageSeconds: state.villageAgeSeconds))")
+        .accessibilityLabel("\(DayNightCycle.phaseLabel(gameTime: state.gameTime)) \(DayNightCycle.clockText(gameTime: state.gameTime)), \(DayNightCycle.villageDayText(ageSeconds: state.villageAgeSeconds))")
     }
 
     private func chip(_ title: String, _ value: Int, icon: String) -> some View {

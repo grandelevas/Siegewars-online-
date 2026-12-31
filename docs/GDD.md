@@ -54,8 +54,9 @@
 
 - Tylko budynki mieszkalne zwiększają limit populacji cywilnej.
 - Mały dom daje 10 miejsc, średni 25, duży 50.
-- Każdy budynek mieszkalny daje jedną osobę co minutę, aż do osiągnięcia limitu, jeśli jest żywność.
-- Nowi ludzie pojawiają się automatycznie.
+- Ukończony dom od razu zapełnia wolne miejsca mieszkalne nowymi mieszkańcami, aż do limitu pojemności.
+- Nowi ludzie pojawiają się automatycznie jako wolni tragarze i budowniczowie.
+- Pasek HUD **Ludzie X/Y** pokazuje liczbę osób przypisanych do budynków oraz całkowitą populację cywilną.
 - Pracownik budynku zajmuje jedną osobę z limitu populacji.
 - Przydział pracowników jest automatyczny według kolejności budowy.
 - Automatyczny przydział wybiera wolną osobę z największym doświadczeniem w danym zawodzie.

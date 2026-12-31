@@ -116,10 +116,9 @@ final class EconomyTests: XCTestCase {
         let engine = makeEngine()
         let before = engine.state.people.count
         finishConstruction(engine, kind: .smallHouse)
-        engine.skipOffline(hours: 0.2)
         XCTAssertGreaterThan(engine.state.people.count, before)
         XCTAssertEqual(engine.state.civilianCap, 10)
-        XCTAssertLessThanOrEqual(engine.state.people.count, engine.state.civilianCap)
+        XCTAssertEqual(engine.state.people.count, 10)
     }
 
     func testHungerLowersEfficiencyWithoutKilling() {

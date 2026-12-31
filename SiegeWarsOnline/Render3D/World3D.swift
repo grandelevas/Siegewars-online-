@@ -152,34 +152,43 @@ enum SceneKitClone {
     }
 
     /// Clone a skinned hierarchy so every unit owns an independent skeleton.
+    /// `SCNNode.clone()` copies nodes but the cloned `SCNSkinner` often still
+    /// references the template bones. Rebuild every skinner against this clone.
     static func cloneSkinned(_ root: SCNNode) -> SCNNode {
         let clone = root.clone()
-        var map: [ObjectIdentifier: SCNNode] = [:]
-        var clonedByName: [String: SCNNode] = [:]
+        var cloneForOriginal: [ObjectIdentifier: SCNNode] = [:]
+        var originalForClone: [ObjectIdentifier: SCNNode] = [:]
+        var clonedIDs: Set<ObjectIdentifier> = []
+
         func pair(_ original: SCNNode, _ cloned: SCNNode) {
-            map[ObjectIdentifier(original)] = cloned
-            if let name = cloned.name, clonedByName[name] == nil {
-                clonedByName[name] = cloned
-            }
-            var unused = cloned.childNodes
-            for child in original.childNodes {
-                if let name = child.name, let index = unused.firstIndex(where: { $0.name == name }) {
-                    pair(child, unused.remove(at: index))
-                } else if !unused.isEmpty {
-                    pair(child, unused.removeFirst())
-                }
+            cloneForOriginal[ObjectIdentifier(original)] = cloned
+            originalForClone[ObjectIdentifier(cloned)] = original
+            clonedIDs.insert(ObjectIdentifier(cloned))
+            let count = min(original.childNodes.count, cloned.childNodes.count)
+            for index in 0..<count {
+                pair(original.childNodes[index], cloned.childNodes[index])
             }
         }
         pair(root, clone)
 
-        func remap(_ node: SCNNode) {
-            if let skinner = node.skinner {
-                let bones = skinner.bones.map { bone -> SCNNode in
-                    if let mapped = map[ObjectIdentifier(bone)] { return mapped }
-                    if let name = bone.name, let named = clonedByName[name] { return named }
-                    return bone
-                }
-                let sourceGeometry = skinner.baseGeometry ?? node.geometry
+        func clonedBone(_ bone: SCNNode) -> SCNNode {
+            if clonedIDs.contains(ObjectIdentifier(bone)) {
+                return bone
+            }
+            if let mapped = cloneForOriginal[ObjectIdentifier(bone)] {
+                return mapped
+            }
+            if let name = bone.name, let named = clone.childNode(withName: name, recursively: true) {
+                return named
+            }
+            return bone
+        }
+
+        func remap(_ cloned: SCNNode) {
+            let original = originalForClone[ObjectIdentifier(cloned)]
+            if let skinner = original?.skinner ?? cloned.skinner {
+                let bones = skinner.bones.map(clonedBone)
+                let sourceGeometry = skinner.baseGeometry ?? cloned.geometry ?? original?.geometry
                 if let sourceGeometry {
                     let geometry = (sourceGeometry.copy() as? SCNGeometry) ?? sourceGeometry
                     let rebuilt = SCNSkinner(
@@ -190,19 +199,35 @@ enum SceneKitClone {
                         boneIndices: skinner.boneIndices
                     )
                     if let skeleton = skinner.skeleton {
-                        rebuilt.skeleton = map[ObjectIdentifier(skeleton)]
-                            ?? skeleton.name.flatMap { clonedByName[$0] }
-                            ?? clone
+                        rebuilt.skeleton = clonedBone(skeleton)
                     } else {
-                        rebuilt.skeleton = clone
+                        rebuilt.skeleton = clone.childNode(withName: "root", recursively: true) ?? clone
                     }
-                    node.geometry = geometry
-                    node.skinner = rebuilt
+                    cloned.geometry = geometry
+                    cloned.skinner = rebuilt
                 }
             }
-            node.childNodes.forEach(remap)
+            cloned.childNodes.forEach(remap)
         }
         remap(clone)
         return clone
+    }
+
+    static func skinnerBonesBelong(to root: SCNNode) -> Bool {
+        var owned: Set<ObjectIdentifier> = [ObjectIdentifier(root)]
+        root.enumerateChildNodes { node, _ in
+            owned.insert(ObjectIdentifier(node))
+        }
+        var ok = true
+        root.enumerateHierarchy { node, _ in
+            guard let skinner = node.skinner else { return }
+            if skinner.bones.contains(where: { !owned.contains(ObjectIdentifier($0)) }) {
+                ok = false
+            }
+            if let skeleton = skinner.skeleton, !owned.contains(ObjectIdentifier(skeleton)) {
+                ok = false
+            }
+        }
+        return ok
     }
 }
