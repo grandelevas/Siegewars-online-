@@ -69,6 +69,42 @@ public enum DayNightCycle {
         wrappedCycleTime(gameTime) < daySeconds ? .day : .night
     }
 
+    public static func isNight(at gameTime: Double) -> Bool {
+        phase(at: gameTime) == .night
+    }
+
+    public static func civiliansMayWork(at gameTime: Double) -> Bool {
+        !isNight(at: gameTime)
+    }
+
+    /// Seconds remaining until the current day or night phase ends.
+    public static func secondsUntilPhaseChange(at gameTime: Double) -> Double {
+        let cycleTime = wrappedCycleTime(gameTime)
+        if cycleTime < daySeconds {
+            return max(0.0001, daySeconds - cycleTime)
+        }
+        return max(0.0001, cycleSeconds - cycleTime)
+    }
+
+    /// Daytime seconds inside `[start, start + duration]`. Night hours contribute 0.
+    public static func daylightSeconds(from start: Double, duration: Double) -> Double {
+        let safeStart = start.isFinite ? max(0, start) : 0
+        var remaining = duration.isFinite ? max(0, duration) : 0
+        var cursor = safeStart
+        var daylight = 0.0
+        var guardSteps = 0
+        while remaining > 0.0001 && guardSteps < 10_000 {
+            let slice = min(remaining, secondsUntilPhaseChange(at: cursor))
+            if civiliansMayWork(at: cursor) {
+                daylight += slice
+            }
+            cursor += slice
+            remaining -= slice
+            guardSteps += 1
+        }
+        return daylight
+    }
+
     public static func sample(at gameTime: Double) -> Sample {
         let cycleTime = wrappedCycleTime(gameTime)
         let phase: Phase = cycleTime < daySeconds ? .day : .night

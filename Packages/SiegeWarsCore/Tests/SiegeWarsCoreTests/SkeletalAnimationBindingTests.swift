@@ -156,7 +156,18 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.13\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.14\""))
+
+        let village = try String(
+            contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(village.contains("VillageLife.donkeyYawOffset"))
+        XCTAssertTrue(village.contains("CarriedGood3D.attach"))
+        XCTAssertTrue(village.contains("VillageLife.animationLOD"))
+        XCTAssertTrue(village.contains("node.castsShadow = false"))
+        XCTAssertTrue(village.contains("sleepBillboard()"))
+        XCTAssertFalse(village.contains("hitTest("))
     }
 
     private func repoRoot() -> URL {

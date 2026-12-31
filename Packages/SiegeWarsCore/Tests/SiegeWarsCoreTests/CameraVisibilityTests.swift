@@ -39,6 +39,32 @@ final class CameraVisibilityTests: XCTestCase {
         XCTAssertGreaterThan(Camera3DMath.maxDistance, 300)
     }
 
+    func testGroundPointInViewCoversCastleFocusAndRejectsFarTiles() {
+        let pose = Camera3DMath.startingPose(focusX: 150, focusZ: 150)
+        XCTAssertTrue(
+            Camera3DMath.groundPointInView(
+                worldX: 150,
+                worldZ: 150,
+                pose: pose,
+                viewWidth: 844,
+                viewHeight: 390,
+                groundY: 2,
+                paddingMeters: 8
+            )
+        )
+        XCTAssertFalse(
+            Camera3DMath.groundPointInView(
+                worldX: 150,
+                worldZ: 900,
+                pose: pose,
+                viewWidth: 844,
+                viewHeight: 390,
+                groundY: 2,
+                paddingMeters: 8
+            )
+        )
+    }
+
     func testTerrainTextureMemoryStaysUnderBudget() {
         XCTAssertEqual(Camera3DMath.terrainTextureSize, 2048)
         XCTAssertEqual(Camera3DMath.terrainTextureBytes, 2048 * 2048 * 4)

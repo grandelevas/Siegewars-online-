@@ -14,6 +14,12 @@ struct MinimapView: View {
     var side: CGFloat = 118
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.45)) { _ in
+            minimapBody
+        }
+    }
+
+    private var minimapBody: some View {
         let snapshot = MinimapSnapshot.make(session: session, mode: mode)
         let terrainImage = MinimapTerrainCache.image(for: snapshot)
         Canvas { context, size in

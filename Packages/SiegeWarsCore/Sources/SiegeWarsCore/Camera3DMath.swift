@@ -383,6 +383,39 @@ public enum Camera3DMath {
         }
     }
 
+    /// True when a ground point sits inside the camera viewport, with optional padding.
+    public static func groundPointInView(
+        worldX: Double,
+        worldZ: Double,
+        pose: Pose,
+        viewWidth: Double,
+        viewHeight: Double,
+        groundY: Double,
+        paddingMeters: Double = 8
+    ) -> Bool {
+        let corners = viewportGroundCorners(
+            pose: pose,
+            viewWidth: viewWidth,
+            viewHeight: viewHeight,
+            groundY: groundY
+        )
+        guard corners.count >= 3 else {
+            let dx = finite(worldX) - finite(pose.focusX)
+            let dz = finite(worldZ) - finite(pose.focusZ)
+            return hypot(dx, dz) <= clampDistance(pose.distance) + paddingMeters
+        }
+        let pad = max(0, finite(paddingMeters, fallback: 8))
+        let xs = corners.map(\.x)
+        let zs = corners.map(\.z)
+        let minX = (xs.min() ?? pose.focusX) - pad
+        let maxX = (xs.max() ?? pose.focusX) + pad
+        let minZ = (zs.min() ?? pose.focusZ) - pad
+        let maxZ = (zs.max() ?? pose.focusZ) + pad
+        let x = finite(worldX)
+        let z = finite(worldZ)
+        return x >= minX && x <= maxX && z >= minZ && z <= maxZ
+    }
+
     /// Camera-relative stick: +Y is up the screen (into the map along look).
     public static func stickWorldDelta(
         stickX: Double,

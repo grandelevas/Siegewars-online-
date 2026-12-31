@@ -57,7 +57,8 @@ enum World3D {
         gridX: Double,
         gridY: Double,
         node: SCNNode,
-        field: Heightfield3D.Field? = nil
+        field: Heightfield3D.Field? = nil,
+        cachedMinY: Float? = nil
     ) -> SCNVector3 {
         let height: Double
         if let field {
@@ -67,7 +68,7 @@ enum World3D {
         }
         let y = CharacterGrounding.groundedY(
             terrainHeight: height,
-            modelMinY: Double(modelMinY(node)),
+            modelMinY: Double(cachedMinY ?? modelMinY(node)),
             scale: 1
         )
         return SCNVector3(

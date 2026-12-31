@@ -520,6 +520,13 @@ public enum VisualAction: String, Sendable {
     case carryGame
     case graze
     case hop
+    case fish
+    case harvest
+    case mine
+    case water
+    case build
+    case work
+    case sleep
 }
 
 public enum VisualAgentKind: String, Sendable {
