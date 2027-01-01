@@ -554,6 +554,9 @@ final class GameSession: ObservableObject {
         if !plan.blockedTiles.isEmpty {
             parts.append("\(plan.blockedTiles.count) zajętych")
         }
+        if !plan.hasEnoughStone(in: state) {
+            parts.append("za mało kamienia")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -575,7 +578,7 @@ final class GameSession: ObservableObject {
         let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
         guard let kind else { return false }
         if kind == .wall {
-            return wallLinePlan?.isValid == true
+            return wallLinePlan?.canConfirm(in: state) == true
         }
         return Placement.validate(kind: kind, origin: origin, rotation: kind == .castle ? 0 : placingRotation, state: state) == nil
     }

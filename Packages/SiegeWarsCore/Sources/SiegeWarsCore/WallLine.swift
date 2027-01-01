@@ -16,6 +16,14 @@ public enum WallLine {
         public var segmentCount: Int { validTiles.count }
         public var isValid: Bool { !validTiles.isEmpty }
 
+        public func hasEnoughStone(in state: GameState) -> Bool {
+            state.castleStorage.amount(of: .stone) >= neededStone
+        }
+
+        public func canConfirm(in state: GameState) -> Bool {
+            isValid && hasEnoughStone(in: state)
+        }
+
         public init(
             start: GridPoint,
             end: GridPoint,

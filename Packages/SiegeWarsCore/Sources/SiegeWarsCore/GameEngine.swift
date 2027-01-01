@@ -183,6 +183,9 @@ public final class GameEngine: @unchecked Sendable {
         state.buildings[index].origin = origin
         state.buildings[index].rotation = nextRotation
         Simulation.refreshAfterRelocation(&state, buildingID: id, previousTiles: previousTiles)
+        if WallLink.isConnector(building.kind) {
+            WallLink.refreshWallRotations(&state)
+        }
         TutorialLogic.refresh(&state)
         state.statusMessage = "Przesunięto: \(building.kind.polishName)."
         return nil
@@ -210,6 +213,9 @@ public final class GameEngine: @unchecked Sendable {
         )
         state.buildings.append(building)
         BuildQueue.normalizeRanks(&state)
+        if WallLink.isConnector(kind) {
+            WallLink.refreshWallRotations(&state)
+        }
         state.statusMessage = "Plac budowy: \(def.polishName)."
         TutorialLogic.refresh(&state)
         return nil
@@ -226,6 +232,9 @@ public final class GameEngine: @unchecked Sendable {
             }
             return .occupied
         }
+        guard plan.hasEnoughStone(in: state) else {
+            return .insufficientResources
+        }
         var placed = 0
         for tile in plan.validTiles {
             if placeBuilding(kind: .wall, origin: tile, rotation: 0) == nil {
@@ -235,6 +244,7 @@ public final class GameEngine: @unchecked Sendable {
         if placed == 0 {
             return .occupied
         }
+        WallLink.refreshWallRotations(&state)
         state.statusMessage = placed == 1
             ? "Plac budowy: Mur."
             : "Plac budowy: Mur ×\(placed)."

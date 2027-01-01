@@ -564,28 +564,33 @@ final class Castle3DScene: Scene3DWorld {
             node.name = "building-\(building.id)"
             let size = building.footprint
             node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
-            node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
-
-            if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
-                if let scaffold = library.instantiateStatic("buildings/construction") {
-                    fit(scaffold, footprint: size)
-                    node.addChildNode(scaffold)
+            if building.kind == .wall {
+                let constructing = building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing
+                let connections = WallLink.neighbors(at: building.origin, state: session.state)
+                node.addChildNode(WallMesh3D.makeWallNode(library: library, connections: connections, constructing: constructing))
+            } else {
+                node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
+                if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
+                    if let scaffold = library.instantiateStatic("buildings/construction") {
+                        fit(scaffold, footprint: size)
+                        node.addChildNode(scaffold)
+                    } else {
+                        library.requestLoad("buildings/construction")
+                        node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
+                    }
+                } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
+                    fit(model, footprint: size)
+                    node.addChildNode(model)
+                    if building.phase == .active {
+                        addBuildingLife(to: model, kind: building.kind)
+                        scatterProps(around: node, kind: building.kind, seed: building.id)
+                        addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
+                        BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
+                    }
                 } else {
-                    library.requestLoad("buildings/construction")
+                    library.requestLoad("buildings/\(building.kind.rawValue)")
                     node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
                 }
-            } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
-                fit(model, footprint: size)
-                node.addChildNode(model)
-                if building.phase == .active {
-                    addBuildingLife(to: model, kind: building.kind)
-                    scatterProps(around: node, kind: building.kind, seed: building.id)
-                    addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
-                    BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
-                }
-            } else {
-                library.requestLoad("buildings/\(building.kind.rawValue)")
-                node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
             }
             let shadowRadius = CGFloat(max(size.width, size.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.42
             GroundMarkers3D.attachContactShadow(to: node, radius: max(shadowRadius, 1.1), y: 0.05)
@@ -1036,7 +1041,17 @@ final class Castle3DScene: Scene3DWorld {
             overlayRoot.addChildNode(marker)
         }
         if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
-            addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
+            if building.kind == .wall {
+                addWallGhost(
+                    session: session,
+                    tile: origin,
+                    valid: session.relocationPreviewIsValid,
+                    extraWallTiles: [origin],
+                    ignoringBuildingID: building.id
+                )
+            } else {
+                addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
+            }
             SCNTransaction.commit()
             return
         }
@@ -1050,19 +1065,16 @@ final class Castle3DScene: Scene3DWorld {
 
     private func addWallLineGhost(session: GameSession, plan: WallLine.Plan) {
         let validSet = Set(plan.validTiles)
+        let previewTiles = Set(plan.tiles)
         for tile in plan.tiles where session.state.map.inBounds(tile) {
             let valid = validSet.contains(tile)
-            let ghost = library.instantiateStatic("buildings/wall") ?? SCNNode(geometry: SCNBox(width: 2.2, height: 2.4, length: 0.7, chamferRadius: 0.04))
-            fit(ghost, footprint: GridSize(1, 1))
-            Material3D.applyGhost(ghost, valid: valid)
-            ghost.position = World3D.tileCenter(map: session.state.map, tile)
-            if let next = neighborAlongWall(tile, in: plan.tiles) {
-                let dx = Float(next.x - tile.x)
-                let dz = Float(next.y - tile.y)
-                ghost.eulerAngles.y = atan2(dx, dz)
-            }
-            ghost.name = "ghost"
-            overlayRoot.addChildNode(ghost)
+            addWallGhost(
+                session: session,
+                tile: tile,
+                valid: valid,
+                extraWallTiles: previewTiles,
+                ignoringBuildingID: nil
+            )
             overlayRoot.addChildNode(
                 tileMarker(
                     map: session.state.map,
@@ -1080,11 +1092,24 @@ final class Castle3DScene: Scene3DWorld {
         }
     }
 
-    private func neighborAlongWall(_ tile: GridPoint, in tiles: [GridPoint]) -> GridPoint? {
-        guard let index = tiles.firstIndex(of: tile) else { return nil }
-        if index + 1 < tiles.count { return tiles[index + 1] }
-        if index > 0 { return tiles[index - 1] }
-        return nil
+    private func addWallGhost(
+        session: GameSession,
+        tile: GridPoint,
+        valid: Bool,
+        extraWallTiles: Set<GridPoint>,
+        ignoringBuildingID: Int?
+    ) {
+        let connections = WallLink.neighbors(
+            at: tile,
+            state: session.state,
+            extraWallTiles: extraWallTiles,
+            ignoringBuildingID: ignoringBuildingID
+        )
+        let ghost = WallMesh3D.makeWallNode(library: library, connections: connections)
+        Material3D.applyGhost(ghost, valid: valid)
+        ghost.position = World3D.tileCenter(map: session.state.map, tile)
+        ghost.name = "ghost"
+        overlayRoot.addChildNode(ghost)
     }
 
     private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {

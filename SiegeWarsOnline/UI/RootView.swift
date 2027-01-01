@@ -74,7 +74,12 @@ struct PlayScreen: View {
 
     /// Keep inspectors and command bars clear of the leading menu rail.
     private var villageRailClearance: CGFloat {
-        session.state.phase == .mapSelect ? 0 : 72
+        session.state.phase == .mapSelect ? 0 : 80
+    }
+
+    /// Keep placement chrome clear of the top-right village minimap.
+    private var villageMinimapClearance: CGFloat {
+        session.state.phase == .mapSelect ? 0 : 108
     }
 
     var body: some View {
@@ -91,12 +96,20 @@ struct PlayScreen: View {
                     PlacementConfirmBar(confirmTitle: "Zatwierdź")
                 } else if session.layoutEditMode {
                     LayoutEditBar()
+                        .padding(.leading, villageRailClearance)
+                        .padding(.trailing, villageMinimapClearance)
                     if session.relocatingBuildingID != nil {
                         PlacementConfirmBar(confirmTitle: "Zatwierdź")
+                            .padding(.leading, villageRailClearance)
+                            .padding(.trailing, villageMinimapClearance)
                     }
                 } else if session.placingKind != nil {
                     PlacementBar()
+                        .padding(.leading, villageRailClearance)
+                        .padding(.trailing, villageMinimapClearance)
                     PlacementConfirmBar(confirmTitle: "Buduj")
+                        .padding(.leading, villageRailClearance)
+                        .padding(.trailing, villageMinimapClearance)
                 }
                 Spacer(minLength: 0)
                 if session.hasSelectedUnit, session.placingKind == nil, !session.layoutEditMode {
@@ -262,31 +275,51 @@ struct PlacementBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(session.placingKind?.polishName ?? "Budowa")
-                    .font(.caption.bold())
-                    .clashText()
-                Spacer()
-                Text(placementStatusText)
-                    .font(.caption2.bold())
-                    .foregroundStyle(session.placementPreviewIsValid ? MedievalTheme.moss : MedievalTheme.crimson)
+        if session.placingKind == .wall {
+            wallLineStatusPill
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(session.placingKind?.polishName ?? "Budowa")
+                        .font(.caption.bold())
+                        .clashText()
+                    Spacer()
+                    Text(placementStatusText)
+                        .font(.caption2.bold())
+                        .foregroundStyle(session.placementPreviewIsValid ? MedievalTheme.moss : MedievalTheme.crimson)
+                }
+                if let hint = session.placementHint {
+                    Text(hint)
+                        .font(.caption2)
+                        .clashText()
+                }
             }
-            if let hint = session.placementHint {
-                Text(hint)
-                    .font(.caption2)
-                    .clashText()
-            }
+            .padding(10)
+            .medievalPanel(corner: 10)
         }
-        .padding(10)
-        .medievalPanel(corner: 10)
+    }
+
+    private var wallLineStatusPill: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Text(session.wallLineSummary)
+                .font(.system(size: 12, weight: .heavy))
+                .clashText()
+                .foregroundStyle(session.placementPreviewIsValid ? Color.white : MedievalTheme.crimson)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .medievalPanel(corner: 14)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: 420)
+                .accessibilityLabel(session.wallLineSummary)
+            Spacer(minLength: 0)
+        }
     }
 
     private var placementStatusText: String {
-        if session.placingKind == .wall {
-            return session.wallLineSummary
-        }
-        return session.placementPreviewIsValid ? "Miejsce wolne — złap cień i przesuń" : "Niedozwolone miejsce"
+        session.placementPreviewIsValid ? "Miejsce wolne — złap cień i przesuń" : "Niedozwolone miejsce"
     }
 }
 
@@ -304,6 +337,7 @@ struct PlacementConfirmBar: View {
             MedievalTileButton(title: confirmTitle, systemImage: "checkmark", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, compact: true) {
                 session.confirmPlacement()
             }
+            .accessibilityHint(session.placingKind == .wall ? session.wallLineSummary : confirmTitle)
             MedievalTileButton(title: "Anuluj", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
                 session.cancelPlacement()
             }
