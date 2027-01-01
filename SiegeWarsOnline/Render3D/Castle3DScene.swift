@@ -20,6 +20,8 @@ final class Castle3DScene: Scene3DWorld {
     private var mapSeed: UInt64?
     private var treeSignature = ""
     private var buildingSignature = ""
+    private var buildingNodes: [Int: SCNNode] = [:]
+    private var buildingNodeSignatures: [Int: String] = [:]
     private var overlaySignature = ""
     private var statusSignature = ""
     private var markerSignature = ""
@@ -551,52 +553,116 @@ final class Castle3DScene: Scene3DWorld {
     }
 
     private func refreshBuildings(_ session: GameSession, time: TimeInterval) {
-        let signature = session.state.buildings.map {
-            "\($0.id):\($0.kind.rawValue):\($0.phase.rawValue):\($0.rotation):\($0.level):\($0.origin.x),\($0.origin.y)"
-        }.joined(separator: "|") + " reloc:\(session.relocatingBuildingID ?? -1) ready:\(library.isReady) rev:\(library.revision)"
-        guard signature != buildingSignature else { return }
+        let reloc = session.relocatingBuildingID ?? -1
+        let signature = "reloc:\(reloc) ready:\(library.isReady) rev:\(library.revision) count:\(session.state.buildings.count)"
+        var liveIDs = Set<Int>()
+        var dirty = signature != buildingSignature
         buildingSignature = signature
-        buildingRoot.childNodes.forEach { $0.removeFromParentNode() }
 
         for building in session.state.buildings {
-            if session.layoutEditMode, session.relocatingBuildingID == building.id { continue }
-            let node = SCNNode()
-            node.name = "building-\(building.id)"
-            let size = building.footprint
-            node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
-            if building.kind == .wall {
-                let constructing = building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing
-                let connections = WallLink.neighbors(at: building.origin, state: session.state)
-                node.addChildNode(WallMesh3D.makeWallNode(library: library, connections: connections, constructing: constructing))
-            } else {
-                node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
-                if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
-                    if let scaffold = library.instantiateStatic("buildings/construction") {
-                        fit(scaffold, footprint: size)
-                        node.addChildNode(scaffold)
-                    } else {
-                        library.requestLoad("buildings/construction")
-                        node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
-                    }
-                } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
-                    fit(model, footprint: size)
-                    node.addChildNode(model)
-                    if building.phase == .active {
-                        addBuildingLife(to: model, kind: building.kind)
-                        scatterProps(around: node, kind: building.kind, seed: building.id)
-                        addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
-                        BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
-                    }
-                } else {
-                    library.requestLoad("buildings/\(building.kind.rawValue)")
-                    node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
+            liveIDs.insert(building.id)
+            if session.layoutEditMode, session.relocatingBuildingID == building.id {
+                if let existing = buildingNodes.removeValue(forKey: building.id) {
+                    existing.removeFromParentNode()
+                    buildingNodeSignatures.removeValue(forKey: building.id)
                 }
+                continue
             }
-            let shadowRadius = CGFloat(max(size.width, size.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.42
-            GroundMarkers3D.attachContactShadow(to: node, radius: max(shadowRadius, 1.1), y: 0.05)
+            let nodeSignature = buildingNodeSignature(building, session: session)
+            if buildingNodeSignatures[building.id] == nodeSignature, buildingNodes[building.id] != nil {
+                continue
+            }
+            dirty = true
+            buildingNodes[building.id]?.removeFromParentNode()
+            let node = makeBuildingNode(building, session: session)
+            buildingNodes[building.id] = node
+            buildingNodeSignatures[building.id] = nodeSignature
             buildingRoot.addChildNode(node)
         }
+
+        for (id, node) in buildingNodes where !liveIDs.contains(id) {
+            node.removeFromParentNode()
+            buildingNodes.removeValue(forKey: id)
+            buildingNodeSignatures.removeValue(forKey: id)
+            dirty = true
+        }
+        _ = dirty
         _ = time
+    }
+
+    private func buildingNodeSignature(_ building: Building, session: GameSession) -> String {
+        var signature = "\(building.id):\(building.kind.rawValue):\(building.phase.rawValue):\(building.rotation):\(building.level):\(building.origin.x),\(building.origin.y)"
+        if building.kind == .wall {
+            let links = WallLink.neighbors(at: building.origin, state: session.state)
+            signature += ":\(links.north?.rawValue ?? "-"),\(links.south?.rawValue ?? "-"),\(links.east?.rawValue ?? "-"),\(links.west?.rawValue ?? "-")"
+        } else if building.kind == .defenseTower {
+            let faces = WallLink.towerFaceConnections(
+                origin: building.origin,
+                size: building.footprint,
+                occupancy: WallMesh3D.occupancy(from: session.state.buildings)
+            )
+            signature += ":\(faces.connectionCount)"
+        }
+        return signature
+    }
+
+    private func makeBuildingNode(_ building: Building, session: GameSession) -> SCNNode {
+        let node = SCNNode()
+        node.name = "building-\(building.id)"
+        let size = building.footprint
+        node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
+        if building.kind == .wall {
+            let constructing = building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing
+            let connections = WallLink.neighbors(at: building.origin, state: session.state)
+            node.addChildNode(WallMesh3D.makeWallNode(library: library, connections: connections, constructing: constructing))
+        } else if building.kind == .defenseTower {
+            let constructing = building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing
+            if let model = library.instantiateStatic("buildings/defenseTower") {
+                fit(model, footprint: size, fill: 1.02)
+                node.addChildNode(model)
+                if building.phase == .active {
+                    BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
+                }
+            } else {
+                library.requestLoad("buildings/defenseTower")
+                node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
+            }
+            let faces = WallLink.towerFaceConnections(
+                origin: building.origin,
+                size: size,
+                occupancy: WallMesh3D.occupancy(from: session.state.buildings)
+            )
+            node.addChildNode(WallMesh3D.makeTowerConnectors(library: library, faces: faces, constructing: constructing))
+            if constructing {
+                node.opacity = 0.78
+            }
+        } else {
+            node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
+            if building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing {
+                if let scaffold = library.instantiateStatic("buildings/construction") {
+                    fit(scaffold, footprint: size)
+                    node.addChildNode(scaffold)
+                } else {
+                    library.requestLoad("buildings/construction")
+                    node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
+                }
+            } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
+                fit(model, footprint: size)
+                node.addChildNode(model)
+                if building.phase == .active {
+                    addBuildingLife(to: model, kind: building.kind)
+                    scatterProps(around: node, kind: building.kind, seed: building.id)
+                    addFarmAnimals(around: node, kind: building.kind, map: session.state.map)
+                    BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
+                }
+            } else {
+                library.requestLoad("buildings/\(building.kind.rawValue)")
+                node.addChildNode(placeholderBuilding(footprint: size, kind: building.kind))
+            }
+        }
+        let shadowRadius = CGFloat(max(size.width, size.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.42
+        GroundMarkers3D.attachContactShadow(to: node, radius: max(shadowRadius, 1.1), y: 0.05)
+        return node
     }
 
     private func placeholderBuilding(footprint: GridSize, kind: BuildingKind) -> SCNNode {
@@ -622,8 +688,8 @@ final class Castle3DScene: Scene3DWorld {
         return node
     }
 
-    private func fit(_ node: SCNNode, footprint: GridSize) {
-        let target = Float(max(footprint.width, footprint.height)) * Float(Heightfield3D.metersPerTile) * 0.92
+    private func fit(_ node: SCNNode, footprint: GridSize, fill: Float = 0.92) {
+        let target = Float(max(footprint.width, footprint.height)) * Float(Heightfield3D.metersPerTile) * fill
         let (minB, maxB) = node.boundingBox
         let width = max(maxB.x - minB.x, maxB.z - minB.z)
         if width > 0.1 {
@@ -1115,12 +1181,24 @@ final class Castle3DScene: Scene3DWorld {
     private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {
         let size = Catalog.definition(for: kind).footprint.rotated(rotation)
         let ghost = library.instantiateStatic("buildings/\(kind.rawValue)") ?? SCNNode(geometry: SCNBox(width: 2, height: 2, length: 2, chamferRadius: 0))
-        fit(ghost, footprint: size)
+        fit(ghost, footprint: size, fill: kind == .defenseTower ? 1.02 : 0.92)
         Material3D.applyGhost(ghost, valid: valid)
         ghost.position = World3D.footprintCenter(map: session.state.map, origin: origin, size: size)
         ghost.eulerAngles.y = Float(rotation % 4) * (Float.pi / 2)
         ghost.name = "ghost"
         overlayRoot.addChildNode(ghost)
+        if kind == .defenseTower {
+            let faces = WallLink.towerFaceConnections(
+                origin: origin,
+                size: size,
+                occupancy: WallMesh3D.occupancy(from: session.state.buildings)
+            )
+            let connectors = WallMesh3D.makeTowerConnectors(library: library, faces: faces)
+            Material3D.applyGhost(connectors, valid: valid)
+            connectors.position = ghost.position
+            connectors.name = "ghost"
+            overlayRoot.addChildNode(connectors)
+        }
         for tile in Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation) where session.state.map.inBounds(tile) {
             overlayRoot.addChildNode(
                 tileMarker(

@@ -865,6 +865,9 @@ enum Simulation {
         pruneConstructionHauls(&state)
         enqueueConstructionHauls(&state)
 
+        let incoming = pendingIncomingIndex(state)
+        var haulKeys = haulKeySet(state)
+
         // Building inputs from warehouse or producers
         for building in state.buildings where building.isOperational && !building.isPaused {
             let def = building.definition
@@ -872,28 +875,30 @@ enum Simulation {
             let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
             let cap = Catalog.bufferCapacity(base: max(def.inputBufferBase, 20), level: building.level)
             for (good, needed) in recipe.inputs {
-                let have = building.inputBuffer.amount(of: good) + pendingIncoming(state, buildingID: building.id, good: good)
+                let have = building.inputBuffer.amount(of: good) + (incoming[building.id]?[good] ?? 0)
                 if have < needed && building.inputBuffer.total < cap {
                     if let producer = producer(of: good, in: state, excluding: building.id) {
-                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput)
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     } else if state.castleStorage.amount(of: good) > 0 {
-                        enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput)
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     }
                 }
             }
         }
 
         // Outputs to consumers or warehouse
+        let granaryID = state.buildings.first(where: { $0.isOperational && $0.kind == .granary })?.id
+        let castleID = state.castle?.id
         for building in state.buildings where building.isOperational {
             for good in Good.warehouseGoods {
                 let amount = building.outputBuffer.amount(of: good)
                 guard amount > 0 else { continue }
                 if let consumer = consumer(of: good, in: state, excluding: building.id) {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput)
-                } else if let granary = state.buildings.first(where: { $0.isOperational && $0.kind == .granary }) {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granary.id, purpose: .warehouse)
-                } else if let castle = state.castle {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castle.id, purpose: .warehouse)
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput, existing: &haulKeys)
+                } else if let granaryID {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granaryID, purpose: .warehouse, existing: &haulKeys)
+                } else if let castleID {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castleID, purpose: .warehouse, existing: &haulKeys)
                 }
             }
         }
@@ -951,8 +956,37 @@ enum Simulation {
     }
 
     static func pendingIncoming(_ state: GameState, buildingID: Int, good: Good) -> Int {
-        state.haulQueue.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
-            + state.carrierTasks.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
+        pendingIncomingIndex(state)[buildingID]?[good] ?? 0
+    }
+
+    static func pendingIncomingIndex(_ state: GameState) -> [Int: [Good: Int]] {
+        var index: [Int: [Good: Int]] = [:]
+        for request in state.haulQueue {
+            guard let buildingID = request.toBuildingID else { continue }
+            index[buildingID, default: [:]][request.good, default: 0] += request.amount
+        }
+        for task in state.carrierTasks {
+            guard let buildingID = task.toBuildingID else { continue }
+            guard let good = task.good else { continue }
+            index[buildingID, default: [:]][good, default: 0] += task.amount
+        }
+        return index
+    }
+
+    static func haulKeySet(_ state: GameState) -> Set<String> {
+        var keys = Set<String>()
+        for request in state.haulQueue {
+            keys.insert(haulKey(good: request.good, from: request.fromBuildingID, to: request.toBuildingID, purpose: request.purpose))
+        }
+        for task in state.carrierTasks {
+            guard let good = task.good else { continue }
+            keys.insert(haulKey(good: good, from: task.fromBuildingID, to: task.toBuildingID, purpose: task.purpose))
+        }
+        return keys
+    }
+
+    static func haulKey(good: Good, from: Int?, to: Int?, purpose: HaulPurpose) -> String {
+        "\(good.rawValue):\(from ?? -1):\(to ?? -1):\(purpose.rawValue)"
     }
 
     static func producer(of good: Good, in state: GameState, excluding: Int) -> Building? {
@@ -971,9 +1005,22 @@ enum Simulation {
     }
 
     static func enqueueIfNeeded(_ state: inout GameState, good: Good, amount: Int, from: Int?, to: Int?, purpose: HaulPurpose) {
-        let exists = state.haulQueue.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
-            || state.carrierTasks.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
-        if exists { return }
+        var existing = haulKeySet(state)
+        enqueueIfNeeded(&state, good: good, amount: amount, from: from, to: to, purpose: purpose, existing: &existing)
+    }
+
+    static func enqueueIfNeeded(
+        _ state: inout GameState,
+        good: Good,
+        amount: Int,
+        from: Int?,
+        to: Int?,
+        purpose: HaulPurpose,
+        existing: inout Set<String>
+    ) {
+        let key = haulKey(good: good, from: from, to: to, purpose: purpose)
+        if existing.contains(key) { return }
+        existing.insert(key)
         let id = state.allocateHaulID()
         state.haulQueue.append(HaulRequest(id: id, good: good, amount: amount, fromBuildingID: from, toBuildingID: to, purpose: purpose, createdTick: state.tick))
     }
@@ -988,6 +1035,11 @@ enum Simulation {
         orderedHauls.sort { BuildQueue.haulRanksHigher($0, $1, state: snapshot) }
         state.haulQueue = orderedHauls
         while !idle.isEmpty && !state.haulQueue.isEmpty {
+            if Pathfinding.tickBudgetExhausted {
+                deferred.append(contentsOf: state.haulQueue)
+                state.haulQueue.removeAll()
+                break
+            }
             let request = state.haulQueue.removeFirst()
             if request.purpose == .construction, !constructionGoodAvailable(state, good: request.good) {
                 deferred.append(request)
@@ -999,6 +1051,11 @@ enum Simulation {
             guard let path = pathToBuilding(from: walkableStart, buildingID: request.fromBuildingID ?? state.castle?.id, state: state, mask: mask) else {
                 idle.insert(person, at: 0)
                 deferred.append(request)
+                if Pathfinding.tickBudgetExhausted {
+                    deferred.append(contentsOf: state.haulQueue)
+                    state.haulQueue.removeAll()
+                    break
+                }
                 continue
             }
             let hasDonkey = state.assignedDonkeyPersonIDs.contains(person.id)
@@ -1044,7 +1101,8 @@ enum Simulation {
     static func pathToBuilding(from start: GridPoint, buildingID: Int?, state: GameState, mask: [Bool]) -> [GridPoint]? {
         guard let buildingID, let building = state.building(id: buildingID) else { return nil }
         let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
-        for tile in tiles.prefix(8) {
+        for tile in tiles.prefix(3) {
+            if Pathfinding.tickBudgetExhausted { return nil }
             if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 return path
             }

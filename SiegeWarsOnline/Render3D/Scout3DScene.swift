@@ -191,6 +191,20 @@ final class Scout3DScene: Scene3DWorld {
                     occupancy: WallMesh3D.occupancy(from: scout.opponent.buildings)
                 )
                 node = WallMesh3D.makeWallNode(library: library, connections: connections)
+            } else if building.kind == .defenseTower {
+                let tower = SCNNode()
+                if let model = library.instantiateStatic("buildings/defenseTower") {
+                    tower.addChildNode(model)
+                } else {
+                    library.requestLoad("buildings/defenseTower")
+                }
+                let faces = WallLink.towerFaceConnections(
+                    origin: building.origin,
+                    size: size,
+                    occupancy: WallMesh3D.occupancy(from: scout.opponent.buildings)
+                )
+                tower.addChildNode(WallMesh3D.makeTowerConnectors(library: library, faces: faces))
+                node = tower
             } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
                 node = model
                 node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)

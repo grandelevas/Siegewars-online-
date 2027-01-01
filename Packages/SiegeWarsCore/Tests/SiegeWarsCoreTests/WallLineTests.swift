@@ -199,6 +199,22 @@ final class WallLineTests: XCTestCase {
         XCTAssertTrue(isolated.isIsolated)
         XCTAssertTrue(isolated.needsPillar)
         XCTAssertEqual(isolated.primaryAxis, .eastWest)
+
+        occupancy[GridPoint(14, 14)] = .defenseTower
+        occupancy[GridPoint(15, 14)] = .defenseTower
+        occupancy[GridPoint(14, 15)] = .defenseTower
+        occupancy[GridPoint(15, 15)] = .defenseTower
+        occupancy[GridPoint(16, 14)] = .wall
+        occupancy[GridPoint(13, 15)] = .wall
+        occupancy[GridPoint(15, 13)] = .wall
+        occupancy[GridPoint(14, 16)] = .gate
+        let faces = WallLink.towerFaceConnections(origin: GridPoint(14, 14), size: GridSize(2, 2)) { occupancy[$0] }
+        XCTAssertEqual(faces.east, .wall)
+        XCTAssertEqual(faces.west, .wall)
+        XCTAssertEqual(faces.north, .wall)
+        XCTAssertEqual(faces.south, .wall)
+        XCTAssertEqual(WallLink.neighbors(at: GridPoint(16, 14)) { occupancy[$0] }.west, .defenseTower)
+        XCTAssertEqual(WallLink.neighbors(at: GridPoint(13, 15)) { occupancy[$0] }.east, .defenseTower)
     }
 
     func testPlacedWallLineStoresNeighborAwareRotations() {
@@ -257,6 +273,10 @@ final class WallLineTests: XCTestCase {
         XCTAssertTrue(mesh.contains("spanMeters = tileMeters * 1.08"))
         XCTAssertTrue(mesh.contains("needsPillar"))
         XCTAssertTrue(mesh.contains("pillarGeometry"))
+        XCTAssertTrue(mesh.contains("makeTowerConnectors"))
+        XCTAssertTrue(mesh.contains("towerJoinMeters"))
+        XCTAssertTrue(village.contains("WallLink.towerFaceConnections"))
+        XCTAssertTrue(village.contains("makeTowerConnectors"))
         XCTAssertFalse(mesh.contains("SCNShaderModifier"))
         XCTAssertFalse(mesh.contains("import GLTFKit2"))
     }

@@ -5,6 +5,40 @@ public enum Pathfinding {
     public static let faintOrthoCost = 88
     public static let dirtOrthoCost = 75
     public static let stoneOrthoCost = 60
+    /// Hard stop so a blocked 100×100 search cannot flood the whole map.
+    public static let maxExpansions = 2_400
+    /// Live village ticks may start only a few new A* searches.
+    public static let tickSearchBudget = 6
+
+    private static let budgetLock = NSLock()
+    private static var budgetRemaining = Int.max
+
+    public static var tickBudgetExhausted: Bool {
+        budgetLock.lock()
+        defer { budgetLock.unlock() }
+        return budgetRemaining <= 0
+    }
+
+    public static func beginTickBudget(_ limit: Int = tickSearchBudget) {
+        budgetLock.lock()
+        budgetRemaining = max(0, limit)
+        budgetLock.unlock()
+    }
+
+    public static func endTickBudget() {
+        budgetLock.lock()
+        budgetRemaining = Int.max
+        budgetLock.unlock()
+    }
+
+    private static func consumeSearchBudget() -> Bool {
+        budgetLock.lock()
+        defer { budgetLock.unlock() }
+        if budgetRemaining == Int.max { return true }
+        if budgetRemaining <= 0 { return false }
+        budgetRemaining -= 1
+        return true
+    }
 
     public static func findPath(
         from start: GridPoint,
@@ -41,6 +75,7 @@ public enum Pathfinding {
     ) -> [GridPoint]? {
         if start == goal { return [start] }
         guard map.inBounds(start), map.inBounds(goal) else { return nil }
+        guard consumeSearchBudget() else { return nil }
 
         let count = map.size * map.size
         var cameFrom = Array(repeating: -1, count: count)
@@ -56,9 +91,12 @@ public enum Pathfinding {
         heap.push(HeapNode(index: startIndex, f: heuristic(start, goal, minOrtho: minOrtho)))
 
         let size = map.size
+        var expansions = 0
         while let current = heap.pop() {
             if closed[current.index] { continue }
             closed[current.index] = true
+            expansions += 1
+            if expansions > maxExpansions { return nil }
             if current.index == map.index(goal) {
                 return reconstruct(cameFrom: cameFrom, map: map, current: current.index)
             }
@@ -196,9 +234,12 @@ public enum Pathfinding {
     private static func gradeHash(_ grades: [UInt8], count: Int) -> Int {
         var hasher = 2_166_136_261
         hasher = hasher &* 16_777_619 &+ count
+        var nonzero = 0
         for i in 0..<min(count, grades.count) where grades[i] != 0 {
             hasher = hasher &* 16_777_619 &+ i &+ Int(grades[i])
+            nonzero += 1
         }
+        hasher = hasher &* 16_777_619 &+ nonzero
         return hasher
     }
 

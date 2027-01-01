@@ -8,6 +8,7 @@ import UIKit
 enum WallMesh3D {
     static let tileMeters = Float(Heightfield3D.metersPerTile)
     static let spanMeters = tileMeters * 1.08
+    static let towerJoinMeters: Float = 0.72
     static let thicknessMeters: Float = 1.24
     static let fallbackHeight: Float = 2.55
     static let pillarWidth: Float = 1.32
@@ -76,10 +77,38 @@ enum WallMesh3D {
         if connections.needsPillar || axes.count > 1 {
             root.addChildNode(makePillar())
         }
+        addTowerJoins(to: root, connections: connections)
         if constructing {
             root.opacity = 0.74
         }
         root.castsShadow = true
+        return root
+    }
+
+    /// Stone stubs that run from a 2×2 tower face into every adjacent wall tile.
+    static func makeTowerConnectors(
+        library: Model3DLibrary,
+        faces: WallLink.Neighbors,
+        constructing: Bool = false
+    ) -> SCNNode {
+        let root = SCNNode()
+        root.name = "towerConnectors"
+        let half = tileMeters
+        if faces.east != nil {
+            root.addChildNode(makeJoin(library: library, axis: .eastWest, offset: SCNVector3(half + towerJoinMeters * 0.35, 0, 0)))
+        }
+        if faces.west != nil {
+            root.addChildNode(makeJoin(library: library, axis: .eastWest, offset: SCNVector3(-(half + towerJoinMeters * 0.35), 0, 0)))
+        }
+        if faces.south != nil {
+            root.addChildNode(makeJoin(library: library, axis: .northSouth, offset: SCNVector3(0, 0, half + towerJoinMeters * 0.35)))
+        }
+        if faces.north != nil {
+            root.addChildNode(makeJoin(library: library, axis: .northSouth, offset: SCNVector3(0, 0, -(half + towerJoinMeters * 0.35))))
+        }
+        if constructing {
+            root.opacity = 0.74
+        }
         return root
     }
 
@@ -110,6 +139,45 @@ enum WallMesh3D {
             axes.append(connections.primaryAxis)
         }
         return axes
+    }
+
+    private static func addTowerJoins(to root: SCNNode, connections: WallLink.Neighbors) {
+        let reach = tileMeters * 0.5 + towerJoinMeters * 0.5
+        if connections.east == .defenseTower {
+            root.addChildNode(makeJoinBox(axis: .eastWest, offset: SCNVector3(reach, 0, 0)))
+        }
+        if connections.west == .defenseTower {
+            root.addChildNode(makeJoinBox(axis: .eastWest, offset: SCNVector3(-reach, 0, 0)))
+        }
+        if connections.south == .defenseTower {
+            root.addChildNode(makeJoinBox(axis: .northSouth, offset: SCNVector3(0, 0, reach)))
+        }
+        if connections.north == .defenseTower {
+            root.addChildNode(makeJoinBox(axis: .northSouth, offset: SCNVector3(0, 0, -reach)))
+        }
+    }
+
+    private static func makeJoin(library: Model3DLibrary, axis: WallLink.Axis, offset: SCNVector3) -> SCNNode {
+        let join = makeSegment(library: library, axis: axis)
+        join.position = offset
+        join.name = "towerJoin"
+        return join
+    }
+
+    private static func makeJoinBox(axis: WallLink.Axis, offset: SCNVector3) -> SCNNode {
+        let length = CGFloat(towerJoinMeters + 0.28)
+        let box = SCNBox(
+            width: axis == .eastWest ? length : CGFloat(thicknessMeters),
+            height: CGFloat(fallbackHeight),
+            length: axis == .eastWest ? CGFloat(thicknessMeters) : length,
+            chamferRadius: 0.04
+        )
+        box.materials = [stoneMaterial]
+        let node = SCNNode(geometry: box)
+        node.name = "towerJoin"
+        node.position = SCNVector3(offset.x, fallbackHeight * 0.5, offset.z)
+        node.castsShadow = true
+        return node
     }
 
     private static func makeSegment(library: Model3DLibrary, axis: WallLink.Axis) -> SCNNode {

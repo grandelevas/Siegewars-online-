@@ -357,54 +357,36 @@ struct WarehouseView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    sectionCard("Skarbiec / Surowce") {
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            IconTile(icon: "icon_coins", title: "Pieniądze", count: session.state.treasury)
-                            ForEach(resourceGoods, id: \.self) { good in
-                                IconTile(icon: iconName(for: good), title: good.polishName, count: session.state.castleStorage.amount(of: good))
-                            }
-                        }
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    MedievalTileButton(
+                        title: "Skarbiec",
+                        systemImage: "shippingbox.fill",
+                        tint: MedievalTheme.goldSoft,
+                        selected: !session.warehouseShowsStatistics,
+                        compact: true
+                    ) {
+                        session.warehouseShowsStatistics = false
                     }
-
-                    sectionCard("Transport / Stajnia") {
-                        let donkeyCarriers = session.state.assignedDonkeyPersonIDs.count
-                        let footCarriers = max(0, session.state.idleCivilians.count - donkeyCarriers)
-                        let haul = footCarriers * Catalog.carrierCapacityFoot + donkeyCarriers * Catalog.carrierCapacityDonkey
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            IconTile(icon: "icon_donkey", title: "Osły", count: session.state.donkeys)
-                            IconTile(icon: "unit_donkey_0", title: "Przy pracy", count: donkeyCarriers)
-                            IconTile(icon: "icon_carrier", title: "Tragarze", count: session.state.idleCivilians.count)
-                            IconTile(icon: "icon_planks", title: "Udźwig", count: haul)
-                        }
+                    MedievalTileButton(
+                        title: "Statystyki",
+                        systemImage: "chart.bar.fill",
+                        tint: MedievalTheme.slate,
+                        selected: session.warehouseShowsStatistics,
+                        compact: true
+                    ) {
+                        session.warehouseShowsStatistics = true
                     }
-
-                    sectionCard("Wojsko") {
-                        LazyVGrid(columns: columns, spacing: 10) {
-                            Button {
-                                if let scout = session.state.fieldUnits.first(where: { $0.kind == .scout }) {
-                                    session.selectedFieldUnitID = scout.id
-                                    session.selectedBuildingID = nil
-                                    session.bump()
-                                    dismiss()
-                                }
-                            } label: {
-                                IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
-                            }
-                            .buttonStyle(.plain)
-                            armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
-                            armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
-                            armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
-                        }
-                        MedievalTileButton(title: "Otwórz baraki", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, fillsWidth: true) {
-                            dismiss()
-                            session.showBarracks = true
-                        }
-                        .padding(.top, 4)
-                    }
+                    Spacer(minLength: 0)
                 }
-                .padding(14)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+
+                if session.warehouseShowsStatistics {
+                    ProductionStatisticsView()
+                } else {
+                    castleStockScroll
+                }
             }
             .background(MedievalSheetBackground())
             .navigationTitle("Zamek")
@@ -418,6 +400,58 @@ struct WarehouseView: View {
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+    }
+
+    private var castleStockScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                sectionCard("Skarbiec / Surowce") {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        IconTile(icon: "icon_coins", title: "Pieniądze", count: session.state.treasury)
+                        ForEach(resourceGoods, id: \.self) { good in
+                            IconTile(icon: iconName(for: good), title: good.polishName, count: session.state.castleStorage.amount(of: good))
+                        }
+                    }
+                }
+
+                sectionCard("Transport / Stajnia") {
+                    let donkeyCarriers = session.state.assignedDonkeyPersonIDs.count
+                    let footCarriers = max(0, session.state.idleCivilians.count - donkeyCarriers)
+                    let haul = footCarriers * Catalog.carrierCapacityFoot + donkeyCarriers * Catalog.carrierCapacityDonkey
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        IconTile(icon: "icon_donkey", title: "Osły", count: session.state.donkeys)
+                        IconTile(icon: "unit_donkey_0", title: "Przy pracy", count: donkeyCarriers)
+                        IconTile(icon: "icon_carrier", title: "Tragarze", count: session.state.idleCivilians.count)
+                        IconTile(icon: "icon_planks", title: "Udźwig", count: haul)
+                    }
+                }
+
+                sectionCard("Wojsko") {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        Button {
+                            if let scout = session.state.fieldUnits.first(where: { $0.kind == .scout }) {
+                                session.selectedFieldUnitID = scout.id
+                                session.selectedBuildingID = nil
+                                session.bump()
+                                dismiss()
+                            }
+                        } label: {
+                            IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
+                        }
+                        .buttonStyle(.plain)
+                        armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
+                        armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
+                        armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
+                    }
+                    MedievalTileButton(title: "Otwórz baraki", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, fillsWidth: true) {
+                        dismiss()
+                        session.showBarracks = true
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .padding(14)
+        }
     }
 
     private func sectionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -467,6 +501,109 @@ struct WarehouseView: View {
         case .arrows: return "icon_arrows"
         case .coins: return "icon_coins"
         }
+    }
+}
+
+struct ProductionStatisticsView: View {
+    @EnvironmentObject var session: GameSession
+
+    var body: some View {
+        let report = ProductionStatistics.report(for: session.state)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                workforceCard(report)
+                ForEach(ProductionStatistics.Group.allCases, id: \.self) { group in
+                    statisticsGroup(group, report: report)
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func workforceCard(_ report: ProductionStatistics.Report) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Siła robocza")
+                .font(.headline)
+                .foregroundStyle(MedievalTheme.gold)
+            Text("Ludność \(report.workforce.population) · Pracownicy \(report.workforce.assignedWorkers) · Wolni tragarze \(report.workforce.freeCarriers)")
+                .font(.caption.bold())
+                .foregroundStyle(MedievalTheme.parchment)
+            Text("Warsztaty czynne \(report.workforce.activeWorkplaces) · Wstrzymane \(report.workforce.pausedWorkplaces)")
+                .font(.caption)
+                .foregroundStyle(MedievalTheme.parchment)
+            if report.workforce.donkeyProductionPerHour > 0.05 {
+                Text("Osły \(ProductionStatistics.formatSignedRate(report.workforce.donkeyProductionPerHour)) \(report.unitLabel)")
+                    .font(.caption)
+                    .foregroundStyle(MedievalTheme.parchment)
+            }
+            Text(ProductionStatistics.workHoursNote)
+                .font(.caption2)
+                .foregroundStyle(MedievalTheme.parchmentDim)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .medievalPanel(corner: 14)
+    }
+
+    private func statisticsGroup(_ group: ProductionStatistics.Group, report: ProductionStatistics.Report) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(group.polishName)
+                .font(.headline)
+                .foregroundStyle(MedievalTheme.gold)
+            HStack {
+                Text("Surowiec").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Stan").frame(width: 44, alignment: .trailing)
+                Text("Prod.").frame(width: 58, alignment: .trailing)
+                Text("Zuż.").frame(width: 58, alignment: .trailing)
+                Text("Bilans").frame(width: 64, alignment: .trailing)
+            }
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundStyle(MedievalTheme.parchmentDim)
+            ForEach(report.rows(in: group)) { row in
+                statisticsRow(row, unit: report.unitLabel)
+            }
+        }
+        .padding(12)
+        .medievalPanel(corner: 14)
+    }
+
+    private func statisticsRow(_ row: ProductionStatistics.ResourceRow, unit: String) -> some View {
+        HStack(spacing: 6) {
+            Image(uiImage: MedievalArtCache.shared.uiImage(iconName(for: row.good)))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+            Text(row.good.polishName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(MedievalTheme.parchment)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(row.stock)")
+                .frame(width: 44, alignment: .trailing)
+            Text(ProductionStatistics.formatSignedRate(row.productionPerHour))
+                .foregroundStyle(MedievalTheme.moss)
+                .frame(width: 58, alignment: .trailing)
+            Text(row.consumptionPerHour < 0.05 ? "0" : "-\(ProductionStatistics.formatRate(row.consumptionPerHour))")
+                .foregroundStyle(MedievalTheme.goldSoft)
+                .frame(width: 58, alignment: .trailing)
+            Text(ProductionStatistics.formatSignedRate(row.netPerHour))
+                .foregroundStyle(netColor(row.netPerHour))
+                .frame(width: 64, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .bold))
+        .foregroundStyle(MedievalTheme.parchment)
+        .accessibilityLabel("\(row.good.polishName), stan \(row.stock), produkcja \(ProductionStatistics.formatSignedRate(row.productionPerHour)) \(unit), zużycie \(ProductionStatistics.formatRate(row.consumptionPerHour)) \(unit)")
+    }
+
+    private func netColor(_ value: Double) -> Color {
+        if value > 0.05 { return MedievalTheme.moss }
+        if value < -0.05 { return MedievalTheme.crimson }
+        return MedievalTheme.parchmentDim
+    }
+
+    private func iconName(for good: Good) -> String {
+        "icon_\(good.rawValue)"
     }
 }
 

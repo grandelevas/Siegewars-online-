@@ -14,7 +14,7 @@ struct MinimapView: View {
     var side: CGFloat = 118
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.45)) { _ in
+        TimelineView(.periodic(from: .now, by: 1.5)) { _ in
             minimapBody
         }
     }
@@ -129,22 +129,10 @@ private struct MinimapSnapshot {
     var viewport: [(x: Double, y: Double)]
 
     var terrainCacheKey: String {
-        var hasher = Hasher()
-        hasher.combine(mapSeed)
-        hasher.combine(mapSize)
-        hasher.combine(terrain.count)
-        for tile in terrain {
-            hasher.combine(tile)
-        }
         if let fog {
-            hasher.combine(fog.visibleCount)
-            hasher.combine(fog.exploredCount)
-            hasher.combine(fog.cells.count)
-            for cell in fog.cells {
-                hasher.combine(cell)
-            }
+            return "\(mapSeed):\(mapSize):\(fog.visibleCount):\(fog.exploredCount)"
         }
-        return "\(mapSeed):\(mapSize):\(hasher.finalize())"
+        return "\(mapSeed):\(mapSize)"
     }
 
     func uiTerrainColor(x: Int, y: Int) -> UIColor {

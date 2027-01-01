@@ -12,6 +12,7 @@ public enum VillageLife {
     public static let donkeyYawOffset: Double = 0
 
     private static var workerPathCache: [String: [GridPoint]] = [:]
+    private static var workTargetCache: [String: GridPoint] = [:]
 
     public static func civiliansAreSleeping(at gameTime: Double) -> Bool {
         DayNightCycle.phase(at: gameTime) == .night
@@ -176,19 +177,28 @@ public enum VillageLife {
     }
 
     public static func workTarget(building: Building, map: GameMap) -> GridPoint? {
+        let key = "\(map.seed):\(building.id):\(building.kind.rawValue):\(building.origin.x),\(building.origin.y):\(map.treeEntities.count)"
+        if let cached = workTargetCache[key] {
+            return cached
+        }
+        let found: GridPoint?
         if building.kind == .fisher || building.kind == .waterworks {
-            return shorelineTile(near: building.center, map: map)
+            found = shorelineTile(near: building.center, map: map)
+        } else if building.kind == .woodcutter || building.kind == .forester {
+            found = ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        } else {
+            let wanted = Catalog.definition(for: building.kind).gatherTerrain
+            guard !wanted.isEmpty else { return nil }
+            let candidates = wanted.flatMap { map.points(of: $0) }
+            found = map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
         }
-        if building.kind == .woodcutter {
-            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        if let found {
+            if workTargetCache.count > 300 {
+                workTargetCache.removeAll(keepingCapacity: true)
+            }
+            workTargetCache[key] = found
         }
-        if building.kind == .forester {
-            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
-        }
-        let wanted = Catalog.definition(for: building.kind).gatherTerrain
-        guard !wanted.isEmpty else { return nil }
-        let candidates = wanted.flatMap { map.points(of: $0) }
-        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
+        return found
     }
 
     public static func builderAssignments(in state: GameState) -> [BuilderAssignment] {

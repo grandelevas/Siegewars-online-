@@ -253,6 +253,27 @@ final class Battle3DScene: Scene3DWorld {
                 buildingRoot.addChildNode(wall)
                 continue
             }
+            if building.kind == .defenseTower {
+                let tower = SCNNode()
+                if let model = library.instantiateStatic("buildings/defenseTower") {
+                    tower.addChildNode(model)
+                } else {
+                    library.requestLoad("buildings/defenseTower")
+                }
+                let faces = WallLink.towerFaceConnections(
+                    origin: building.origin,
+                    size: size,
+                    occupancy: WallMesh3D.occupancy(from: battle.buildings)
+                )
+                tower.addChildNode(WallMesh3D.makeTowerConnectors(library: library, faces: faces))
+                tower.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
+                    tower.opacity = 0.55
+                }
+                GroundMarkers3D.attachContactShadow(to: tower, radius: 1.6, y: 0.05)
+                buildingRoot.addChildNode(tower)
+                continue
+            }
             guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
                 let box = SCNBox(
