@@ -42,13 +42,28 @@ public enum WheatFields {
     }
 
     public static func canSow(on state: GameState, at point: GridPoint, farm: Building) -> Bool {
+        canSow(on: state, at: point, farm: farm, occupied: nil, patches: nil)
+    }
+
+    private static func canSow(
+        on state: GameState,
+        at point: GridPoint,
+        farm: Building,
+        occupied: Set<GridPoint>?,
+        patches: [GridPoint: WheatPatch]?
+    ) -> Bool {
         guard state.map.inBounds(point) else { return false }
         guard state.map.terrain(at: point) == .plains else { return false }
-        guard state.building(at: point) == nil else { return false }
+        if let occupied {
+            guard !occupied.contains(point) else { return false }
+        } else {
+            guard state.building(at: point) == nil else { return false }
+        }
         guard !state.map.hasTree(at: point) else { return false }
         guard DesirePaths.canHoldPath(on: state.map, at: point) else { return false }
         guard !DesirePaths.isEstablished(state, at: point) else { return false }
         guard state.map.terrain(at: point).depositKind == nil else { return false }
+        if let patches, patches[point] != nil { return false }
         let zone = state.plantingZone(for: farm.id)
             ?? PlantingZone(buildingID: farm.id, center: farm.center, radius: Catalog.farmZoneRadius)
         return zone.contains(point)
@@ -81,14 +96,20 @@ public enum WheatFields {
 
     public static func tickFarms(_ state: inout GameState, dt: Double) {
         advanceGrowth(&state, dt: dt)
+        let occupied = state.occupiedTiles()
+        var patches = Dictionary(uniqueKeysWithValues: state.wheatPatches.map { ($0.tile, $0) })
+        var peopleIndex: [Int: Int] = [:]
+        for (index, person) in state.people.enumerated() {
+            peopleIndex[person.id] = index
+        }
         for i in state.buildings.indices where state.buildings[i].kind == .wheatFarm && state.buildings[i].canStaffWorkers {
             ensureDefaultZone(&state, farm: state.buildings[i])
             let farm = state.buildings[i]
             let outputSpace = Catalog.bufferCapacity(base: farm.definition.outputBufferBase, level: farm.level)
             for workerID in farm.workerIDs {
-                guard let personIndex = state.people.firstIndex(where: { $0.id == workerID }) else { continue }
+                guard let personIndex = peopleIndex[workerID] else { continue }
                 state.people[personIndex].experience[Profession.farmer.rawValue, default: 0] += dt
-                guard let target = workTarget(state, farm: farm, from: state.people[personIndex]) else {
+                guard let target = workTarget(state, farm: farm, from: state.people[personIndex], occupied: occupied, patches: patches) else {
                     state.people[personIndex].x = Double(farm.center.x)
                     state.people[personIndex].y = Double(farm.center.y)
                     continue
@@ -98,26 +119,38 @@ public enum WheatFields {
                     Int(state.people[personIndex].x.rounded()),
                     Int(state.people[personIndex].y.rounded())
                 )
-                guard here == target || here.manhattan(to: target) <= 0 else { continue }
-                if let ripe = patch(on: state, at: target), ripe.stage == .ripe {
+                guard here == target else { continue }
+                if let ripe = patches[target], ripe.stage == .ripe {
                     if state.buildings[i].outputBuffer.total < outputSpace {
                         state.wheatPatches.removeAll { $0.id == ripe.id }
+                        patches.removeValue(forKey: target)
                         state.buildings[i].outputBuffer.add(.wheat, 1)
                     }
-                } else if patch(on: state, at: target) == nil, canSow(on: state, at: target, farm: farm) {
+                } else if patches[target] == nil, canSow(on: state, at: target, farm: farm, occupied: occupied, patches: patches) {
                     let id = state.allocateWheatID()
-                    state.wheatPatches.append(WheatPatch(id: id, farmID: farm.id, tile: target))
+                    let sown = WheatPatch(id: id, farmID: farm.id, tile: target)
+                    state.wheatPatches.append(sown)
+                    patches[target] = sown
                 }
             }
         }
-        state.wheatPatches.removeAll { patch in
-            !state.buildings.contains { $0.id == patch.farmID && $0.kind == .wheatFarm }
-        }
+        let farmIDs = Set(state.buildings.filter { $0.kind == .wheatFarm }.map(\.id))
+        state.wheatPatches.removeAll { !farmIDs.contains($0.farmID) }
     }
 
     public static func workTarget(_ state: GameState, farm: Building, from person: Person) -> GridPoint? {
+        workTarget(state, farm: farm, from: person, occupied: state.occupiedTiles(), patches: Dictionary(uniqueKeysWithValues: state.wheatPatches.map { ($0.tile, $0) }))
+    }
+
+    private static func workTarget(
+        _ state: GameState,
+        farm: Building,
+        from person: Person,
+        occupied: Set<GridPoint>,
+        patches: [GridPoint: WheatPatch]
+    ) -> GridPoint? {
         let origin = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
-        let ripe = state.wheatPatches
+        let ripe = patches.values
             .filter { $0.farmID == farm.id && $0.stage == .ripe }
             .map(\.tile)
             .min { origin.manhattan(to: $0) < origin.manhattan(to: $1) }
@@ -129,7 +162,7 @@ public enum WheatFields {
         for dy in -zone.radius...zone.radius {
             for dx in -zone.radius...zone.radius {
                 let point = GridPoint(zone.center.x + dx, zone.center.y + dy)
-                guard canSow(on: state, at: point, farm: farm), patch(on: state, at: point) == nil else { continue }
+                guard canSow(on: state, at: point, farm: farm, occupied: occupied, patches: patches) else { continue }
                 let dist = origin.manhattan(to: point)
                 if dist < bestDist {
                     bestDist = dist
@@ -140,21 +173,27 @@ public enum WheatFields {
         return best
     }
 
-    private static var farmerPathCache: [String: [GridPoint]] = [:]
+    private static var farmerRoutes: [Int: (target: GridPoint, path: [GridPoint])] = [:]
 
     private static func walkFarmer(_ state: inout GameState, personIndex: Int, toward target: GridPoint, dt: Double) {
         let start = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
-        let key = "\(state.people[personIndex].id):\(start.x),\(start.y):\(target.x),\(target.y):\(state.buildings.count)"
+        let personID = state.people[personIndex].id
         let path: [GridPoint]
-        if let cached = farmerPathCache[key] {
-            path = cached
+        if let route = farmerRoutes[personID], route.target == target, let index = route.path.firstIndex(of: start) {
+            path = Array(route.path[index...])
+        } else if start == target {
+            path = [start]
         } else {
             let mask = state.unitBlockedMask()
-            path = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) ?? [start, target]
-            if farmerPathCache.count > 200 {
-                farmerPathCache.removeAll(keepingCapacity: true)
+            if let found = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                path = found
+                if farmerRoutes.count > 200 {
+                    farmerRoutes.removeAll(keepingCapacity: true)
+                }
+                farmerRoutes[personID] = (target, path)
+            } else {
+                path = [start, target]
             }
-            farmerPathCache[key] = path
         }
         let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(
             on: state,

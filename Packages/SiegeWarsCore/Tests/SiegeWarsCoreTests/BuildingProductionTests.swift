@@ -60,4 +60,36 @@ final class BuildingProductionTests: XCTestCase {
         bakery.inputBuffer.add(.water, 1)
         XCTAssertNil(BuildingProduction.missingInputLine(for: bakery))
     }
+
+    func testBuildingInspectorStaysCompactUntilInfoIsOpened() throws {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let menus = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/UI/Menus.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(menus.contains("showInfo"))
+        XCTAssertTrue(menus.contains("compactBar"))
+        XCTAssertTrue(menus.contains("infoDrawer"))
+        XCTAssertTrue(menus.contains("frame(maxWidth: .infinity, maxHeight: 84"))
+        XCTAssertTrue(menus.contains("title: \"Info\""))
+        XCTAssertTrue(menus.contains("title: \"Wyburz\""))
+        XCTAssertTrue(menus.contains("\"Wstrzymaj\""))
+        XCTAssertTrue(menus.contains("padding(.trailing, minimapClearance)"))
+        XCTAssertFalse(menus.contains("Wstrzymaj pracę"))
+        let infoRange = try XCTUnwrap(menus.range(of: "private var infoDrawer"))
+        let producesRange = try XCTUnwrap(menus.range(of: "production.producesLine"))
+        XCTAssertGreaterThan(producesRange.lowerBound, infoRange.lowerBound)
+
+        let hud = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/UI/RootView.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(hud.contains("BuildingPanel(building: building, minimapClearance: villageMinimapClearance)"))
+        XCTAssertTrue(hud.contains(".padding(.leading, villageRailClearance)"))
+    }
 }

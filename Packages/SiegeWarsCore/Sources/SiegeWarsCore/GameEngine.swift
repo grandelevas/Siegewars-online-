@@ -411,6 +411,8 @@ public final class GameEngine: @unchecked Sendable {
 
     public func tick(realDelta: Double) {
         let delta = realDelta * max(0.1, state.simulationSpeed)
+        Pathfinding.beginTickBudget()
+        defer { Pathfinding.endTickBudget() }
         Simulation.advance(&state, delta: delta)
         if var battle {
             BattleEngine.tick(state: &battle, dt: realDelta)
@@ -424,6 +426,7 @@ public final class GameEngine: @unchecked Sendable {
 
     public func skipOffline(hours: Double) {
         let safeHours = hours.isFinite ? max(0, hours) : 0
+        Pathfinding.endTickBudget()
         Simulation.advance(&state, delta: safeHours * 3600)
         state.statusMessage = "Przesymulowano \(Int(safeHours)) h."
     }
@@ -749,7 +752,6 @@ public enum Persistence {
     public static func encode(_ state: GameState) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(state)
     }
 

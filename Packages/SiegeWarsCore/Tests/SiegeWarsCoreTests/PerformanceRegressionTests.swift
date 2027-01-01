@@ -102,5 +102,126 @@ final class PerformanceRegressionTests: XCTestCase {
         XCTAssertTrue(finding.contains("neighborDX"))
         XCTAssertTrue(finding.contains("cachedCosts"))
         XCTAssertFalse(finding.contains("for neighbor in point.neighbors8"))
+        XCTAssertTrue(finding.contains("maxExpansions"))
+        XCTAssertTrue(finding.contains("tickSearchBudget"))
+
+        let session = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Game/GameSession.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(session.contains("saveQueue.async"))
+        XCTAssertTrue(castle.contains("buildingNodes"))
+        XCTAssertTrue(castle.contains("buildingNodeSignatures"))
+        XCTAssertFalse(castle.contains("buildingRoot.childNodes.forEach { $0.removeFromParentNode() }"))
+    }
+
+    func testLargeVillageTicksStayWithinFrameBudgetAtDawn() {
+        let engine = makeEngine()
+        populateLargeVillage(engine)
+        XCTAssertGreaterThanOrEqual(engine.state.people.count, 124)
+        XCTAssertGreaterThanOrEqual(engine.state.buildings.count, 40)
+
+        engine.state.gameTime = DayNightCycle.cycleSeconds - 0.2
+        for _ in 0..<4 {
+            engine.tick(realDelta: 1.0 / 30.0)
+        }
+        var samples: [Double] = []
+        samples.reserveCapacity(24)
+        for _ in 0..<24 {
+            let started = Date()
+            engine.tick(realDelta: 1.0 / 30.0)
+            samples.append(Date().timeIntervalSince(started))
+        }
+        let average = samples.reduce(0, +) / Double(samples.count)
+        let peak = samples.max() ?? 1
+        // Debug CI machines are slower than a phone frame. These ceilings still
+        // catch the multi-hundred-millisecond dawn stalls from unbounded A*.
+        XCTAssertLessThan(average, 0.045, "tick average \(average)s exceeded the village budget")
+        XCTAssertLessThan(peak, 0.150, "peak tick \(peak)s stalled the village loop")
+        XCTAssertTrue(samples.allSatisfy { $0 < 0.150 }, "a village tick exceeded the 150ms stall ceiling")
+    }
+
+    func testPathfindingStopsQuicklyWhenTheGoalIsUnreachable() {
+        var terrain = Array(repeating: Terrain.plains, count: 100 * 100)
+        for y in 0..<100 {
+            terrain[y * 100 + 50] = .water
+        }
+        let map = GameMap(terrain: terrain, trees: Array(repeating: false, count: 10_000), seed: 3)
+        let started = Date()
+        let path = Pathfinding.findPath(
+            from: GridPoint(2, 2),
+            to: GridPoint(90, 90),
+            map: map,
+            blocked: { point in !map.terrain(at: point).isWalkableForCarrier }
+        )
+        XCTAssertNil(path)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.050)
+    }
+
+    func testSparsePathSaveRoundTripsWithoutDenseTenThousandArrays() throws {
+        let engine = makeEngine()
+        let tile = firstPlains(engine: engine)
+        for _ in 0..<Int(Catalog.pathEstablishedWear) {
+            DesirePaths.recordStep(&engine.state, at: tile)
+        }
+        let data = try engine.exportJSON()
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(object["pathWear"])
+        XCTAssertNotNil(object["pathWearSparse"])
+        let restored = GameEngine()
+        try restored.importJSON(data)
+        XCTAssertEqual(DesirePaths.surface(on: restored.state, at: tile), .dirt)
+        XCTAssertEqual(restored.state.pathWear.count, restored.state.map.size * restored.state.map.size)
+    }
+
+    private func populateLargeVillage(_ engine: GameEngine) {
+        DesirePaths.ensureStorage(&engine.state)
+        var nextOrigin = 8
+        let kinds: [BuildingKind] = [
+            .woodcutter, .sawmill, .wheatFarm, .mill, .bakery, .waterworks, .hunter,
+            .fisher, .quarry, .granary, .barracks, .wall, .defenseTower
+        ]
+        while engine.state.buildings.count < 48 {
+            let kind = kinds[engine.state.buildings.count % kinds.count]
+            let origin = GridPoint(nextOrigin % 80 + 8, (nextOrigin / 7) % 70 + 10)
+            nextOrigin += 3
+            if engine.state.building(at: origin) != nil { continue }
+            if kind == .wall {
+                if engine.state.map.terrain(at: origin) != .plains { continue }
+            } else if Placement.validate(kind: kind, origin: origin, rotation: 0, state: engine.state) != nil {
+                continue
+            }
+            let id = engine.state.allocateBuildingID()
+            var building = Building(
+                id: id,
+                kind: kind,
+                origin: origin,
+                rotation: 0,
+                phase: .active,
+                progress: 1,
+                neededPlanks: 0,
+                neededStone: 0,
+                buildOrder: id
+            )
+            if let profession = Catalog.definition(for: kind).profession {
+                let personID = engine.state.allocatePersonID()
+                var person = Person(id: personID, x: Double(origin.x), y: Double(origin.y))
+                person.profession = profession
+                person.buildingID = id
+                engine.state.people.append(person)
+                building.workerIDs.append(personID)
+            }
+            engine.state.buildings.append(building)
+        }
+        while engine.state.people.count < 124 {
+            let id = engine.state.allocatePersonID()
+            engine.state.people.append(Person(id: id, x: 50, y: 50))
+        }
+        for y in 40..<60 {
+            for x in 40..<60 {
+                DesirePaths.recordStep(&engine.state, at: GridPoint(x, y), amount: 8)
+            }
+        }
+        WallLink.refreshWallRotations(&engine.state)
     }
 }

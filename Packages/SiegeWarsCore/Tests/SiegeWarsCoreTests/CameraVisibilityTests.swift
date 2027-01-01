@@ -108,9 +108,26 @@ final class CameraVisibilityTests: XCTestCase {
         XCTAssertTrue(terrain.contains("pathOverlay-"))
         XCTAssertTrue(terrain.contains("writesToDepthBuffer = false"))
         XCTAssertTrue(terrain.contains("wrapS = .repeat"))
+        XCTAssertTrue(terrain.contains("Punch overlay holes over water"))
+        XCTAssertTrue(terrain.contains("sample.waterDepth"))
         XCTAssertFalse(terrain.contains("SCNPlane"))
         XCTAssertFalse(terrain.contains("SCNShaderModifier"))
         XCTAssertFalse(terrain.contains("node.name?.hasPrefix(\"terrainChunk-\")"))
+
+        let water = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Water3DBuilder.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(water.contains("node.renderingOrder = 12"))
+        XCTAssertTrue(water.contains("Heightfield3D.waterLevel") || water.contains("waterDepth"))
+        XCTAssertFalse(water.contains("SCNShaderModifier"))
+
+        let battle = try String(
+            contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Battle3DScene.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(battle.contains("Water3DBuilder.build"))
+        XCTAssertTrue(battle.contains("Terrain3DBuilder.build"))
 
         let castleScene = try String(
             contentsOf: repo.appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),

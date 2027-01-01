@@ -78,16 +78,8 @@ public enum Placement {
     public static func nearestSourceDistance(building: Building, map: GameMap) -> Int {
         let wanted = Catalog.definition(for: building.kind).gatherTerrain
         guard !wanted.isEmpty else { return 0 }
-        let candidates: [GridPoint]
-        if building.kind == .woodcutter {
-            candidates = map.treeEntities.filter { $0.stage == .mature }.map(\.tile)
-        } else if building.kind == .hunter {
-            candidates = map.treePoints()
-        } else {
-            candidates = wanted.flatMap { map.points(of: $0) }
-        }
-        if let nearest = map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates) {
-            return building.center.manhattan(to: nearest)
+        if let target = VillageLife.workTarget(building: building, map: map) {
+            return building.center.manhattan(to: target)
         }
         return 40
     }

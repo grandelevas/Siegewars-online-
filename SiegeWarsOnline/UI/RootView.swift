@@ -117,7 +117,7 @@ struct PlayScreen: View {
                         .padding(.leading, villageRailClearance)
                 }
                 if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
-                    BuildingPanel(building: building)
+                    BuildingPanel(building: building, minimapClearance: villageMinimapClearance)
                         .padding(.leading, villageRailClearance)
                 }
                 if session.selectedPathInspection != nil, session.selectedBuildingID == nil, !session.hasSelectedUnit, session.placingKind == nil, !session.layoutEditMode {
@@ -160,11 +160,20 @@ struct HUDBar: View {
         let state = session.state
         HStack(alignment: .center, spacing: 7) {
             clockChip(state)
-            chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
-            chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
-            chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
-            chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
-            chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
+            Button {
+                session.openCastlePanel(statistics: true)
+            } label: {
+                HStack(alignment: .center, spacing: 7) {
+                    chip("Deski", state.castleStorage.amount(of: .planks), icon: "icon_planks")
+                    chip("Kamień", state.castleStorage.amount(of: .stone), icon: "icon_stone")
+                    chip("Chleb", state.castleStorage.amount(of: .bread), icon: "icon_bread")
+                    chip("Mięso", state.castleStorage.amount(of: .meat), icon: "icon_meat")
+                    chip("Ryby", state.castleStorage.amount(of: .fish), icon: "icon_fish")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Statystyki produkcji i zużycia")
+            .disabled(state.phase == .mapSelect)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Ludzie \(state.assignedWorkerCount)/\(state.people.count)  Wojsko \(state.soldiers.count)/\(state.militaryCap)")
                 Text("Sakiewka \(state.treasury)  Poz. \(state.progress.level)  SP \(state.progress.sp)")
@@ -443,7 +452,7 @@ struct SideMenuRail: View {
                 session.showBuildQueue = true
             }
             MedievalTileButton(title: "Zamek", systemImage: "building.columns.fill", tint: MedievalTheme.goldSoft, compact: true) {
-                session.showWarehouse = true
+                session.openCastlePanel(statistics: false)
             }
             MedievalTileButton(title: "Wojsko", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, compact: true) {
                 session.showBarracks = true

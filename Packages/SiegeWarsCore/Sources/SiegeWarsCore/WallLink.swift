@@ -100,6 +100,32 @@ public enum WallLink {
         }
     }
 
+    /// True when any tile on that face of a multi-tile defense sits next to a wall, gate, or tower.
+    public static func towerFaceConnections(
+        origin: GridPoint,
+        size: GridSize,
+        occupancy: (GridPoint) -> BuildingKind?
+    ) -> Neighbors {
+        var north = false
+        var south = false
+        var east = false
+        var west = false
+        for dx in 0..<max(size.width, 1) {
+            if connector(occupancy(GridPoint(origin.x + dx, origin.y - 1))) != nil { north = true }
+            if connector(occupancy(GridPoint(origin.x + dx, origin.y + size.height))) != nil { south = true }
+        }
+        for dy in 0..<max(size.height, 1) {
+            if connector(occupancy(GridPoint(origin.x - 1, origin.y + dy))) != nil { west = true }
+            if connector(occupancy(GridPoint(origin.x + size.width, origin.y + dy))) != nil { east = true }
+        }
+        return Neighbors(
+            north: north ? .wall : nil,
+            south: south ? .wall : nil,
+            east: east ? .wall : nil,
+            west: west ? .wall : nil
+        )
+    }
+
     public static func refreshWallRotations(_ state: inout GameState) {
         for index in state.buildings.indices where state.buildings[index].kind == .wall {
             let tile = state.buildings[index].origin

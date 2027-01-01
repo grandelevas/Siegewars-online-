@@ -71,6 +71,7 @@ public struct GameState: Codable, Equatable, Sendable {
         case selectedRecipe, pendingOpponent, lastScoutReport, lastBattleResult, lastSideWasAttack
         case statusMessage, wildlife, hunterOutings, plantingZones, fieldUnits, nextWildlifeID, nextFieldUnitID
         case hunterOrders, scoutIntel, pathWear, pathGrade, pathIdle, pathDecayElapsed, wheatPatches, nextWheatID
+        case pathWearSparse, pathGradeSparse, pathIdleSparse
     }
 
     public init(
@@ -205,12 +206,125 @@ public struct GameState: Codable, Equatable, Sendable {
         nextFieldUnitID = try c.decodeIfPresent(Int.self, forKey: .nextFieldUnitID) ?? 1
         hunterOrders = try c.decodeIfPresent([Int: GridPoint].self, forKey: .hunterOrders) ?? [:]
         scoutIntel = try c.decodeIfPresent([String: ScoutIntel].self, forKey: .scoutIntel) ?? [:]
-        pathWear = try c.decodeIfPresent([UInt8].self, forKey: .pathWear) ?? []
-        pathGrade = try c.decodeIfPresent([UInt8].self, forKey: .pathGrade) ?? []
-        pathIdle = try c.decodeIfPresent([Float].self, forKey: .pathIdle) ?? []
+        let tileCount = max(0, map.size * map.size)
+        pathWear = Self.decodeSparseBytes(
+            dense: try c.decodeIfPresent([UInt8].self, forKey: .pathWear),
+            sparse: try c.decodeIfPresent([Int].self, forKey: .pathWearSparse),
+            count: tileCount
+        )
+        pathGrade = Self.decodeSparseBytes(
+            dense: try c.decodeIfPresent([UInt8].self, forKey: .pathGrade),
+            sparse: try c.decodeIfPresent([Int].self, forKey: .pathGradeSparse),
+            count: tileCount
+        )
+        pathIdle = Self.decodeSparseFloats(
+            dense: try c.decodeIfPresent([Float].self, forKey: .pathIdle),
+            sparse: try c.decodeIfPresent([Double].self, forKey: .pathIdleSparse),
+            count: tileCount
+        )
         pathDecayElapsed = try c.decodeIfPresent(Double.self, forKey: .pathDecayElapsed) ?? 0
         wheatPatches = try c.decodeIfPresent([WheatPatch].self, forKey: .wheatPatches) ?? []
         nextWheatID = try c.decodeIfPresent(Int.self, forKey: .nextWheatID) ?? 1
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(map, forKey: .map)
+        try c.encode(mapLocked, forKey: .mapLocked)
+        try c.encode(phase, forKey: .phase)
+        try c.encode(buildings, forKey: .buildings)
+        try c.encode(people, forKey: .people)
+        try c.encode(soldiers, forKey: .soldiers)
+        try c.encode(castleStorage, forKey: .castleStorage)
+        try c.encode(treasury, forKey: .treasury)
+        try c.encode(donkeys, forKey: .donkeys)
+        try c.encode(assignedDonkeyPersonIDs, forKey: .assignedDonkeyPersonIDs)
+        try c.encode(haulQueue, forKey: .haulQueue)
+        try c.encode(carrierTasks, forKey: .carrierTasks)
+        try c.encode(training, forKey: .training)
+        try c.encode(nextIDs, forKey: .nextIDs)
+        try c.encode(buildCounter, forKey: .buildCounter)
+        try c.encode(tick, forKey: .tick)
+        try c.encode(gameTime, forKey: .gameTime)
+        try c.encode(villageAgeSeconds, forKey: .villageAgeSeconds)
+        try c.encode(foodTimer, forKey: .foodTimer)
+        try c.encode(houseGrowth, forKey: .houseGrowth)
+        try c.encode(tutorial, forKey: .tutorial)
+        try c.encode(progress, forKey: .progress)
+        try c.encode(lastSavedAt, forKey: .lastSavedAt)
+        try c.encode(simulationSpeed, forKey: .simulationSpeed)
+        try c.encode(selectedRecipe, forKey: .selectedRecipe)
+        try c.encodeIfPresent(pendingOpponent, forKey: .pendingOpponent)
+        try c.encodeIfPresent(lastScoutReport, forKey: .lastScoutReport)
+        try c.encodeIfPresent(lastBattleResult, forKey: .lastBattleResult)
+        try c.encode(lastSideWasAttack, forKey: .lastSideWasAttack)
+        try c.encode(statusMessage, forKey: .statusMessage)
+        try c.encode(wildlife, forKey: .wildlife)
+        try c.encode(hunterOutings, forKey: .hunterOutings)
+        try c.encode(plantingZones, forKey: .plantingZones)
+        try c.encode(fieldUnits, forKey: .fieldUnits)
+        try c.encode(nextWildlifeID, forKey: .nextWildlifeID)
+        try c.encode(nextFieldUnitID, forKey: .nextFieldUnitID)
+        try c.encode(hunterOrders, forKey: .hunterOrders)
+        try c.encode(scoutIntel, forKey: .scoutIntel)
+        try c.encode(Self.encodeSparseBytes(pathWear), forKey: .pathWearSparse)
+        try c.encode(Self.encodeSparseBytes(pathGrade), forKey: .pathGradeSparse)
+        try c.encode(Self.encodeSparseFloats(pathIdle), forKey: .pathIdleSparse)
+        try c.encode(pathDecayElapsed, forKey: .pathDecayElapsed)
+        try c.encode(wheatPatches, forKey: .wheatPatches)
+        try c.encode(nextWheatID, forKey: .nextWheatID)
+    }
+
+    private static func encodeSparseBytes(_ values: [UInt8]) -> [Int] {
+        var packed: [Int] = []
+        packed.reserveCapacity(64)
+        for (index, value) in values.enumerated() where value != 0 {
+            packed.append(index)
+            packed.append(Int(value))
+        }
+        return packed
+    }
+
+    private static func encodeSparseFloats(_ values: [Float]) -> [Double] {
+        var packed: [Double] = []
+        packed.reserveCapacity(64)
+        for (index, value) in values.enumerated() where value != 0 {
+            packed.append(Double(index))
+            packed.append(Double(value))
+        }
+        return packed
+    }
+
+    private static func decodeSparseBytes(dense: [UInt8]?, sparse: [Int]?, count: Int) -> [UInt8] {
+        if let dense, !dense.isEmpty { return dense }
+        guard count > 0 else { return dense ?? [] }
+        var values = Array(repeating: UInt8(0), count: count)
+        guard let sparse else { return dense ?? [] }
+        var i = 0
+        while i + 1 < sparse.count {
+            let index = sparse[i]
+            if index >= 0 && index < count {
+                values[index] = UInt8(clamping: sparse[i + 1])
+            }
+            i += 2
+        }
+        return values
+    }
+
+    private static func decodeSparseFloats(dense: [Float]?, sparse: [Double]?, count: Int) -> [Float] {
+        if let dense, !dense.isEmpty { return dense }
+        guard count > 0 else { return dense ?? [] }
+        var values = Array(repeating: Float(0), count: count)
+        guard let sparse else { return dense ?? [] }
+        var i = 0
+        while i + 1 < sparse.count {
+            let index = Int(sparse[i])
+            if index >= 0 && index < count {
+                values[index] = Float(sparse[i + 1])
+            }
+            i += 2
+        }
+        return values
     }
 
     public static func newGame(seed: UInt64 = UInt64(Date().timeIntervalSince1970)) -> GameState {
@@ -358,29 +472,11 @@ public struct GameState: Codable, Equatable, Sendable {
     }
 
     public func unitBlockedMask() -> [Bool] {
-        var mask = Array(repeating: false, count: map.size * map.size)
-        for i in map.terrain.indices {
-            mask[i] = !map.terrain[i].isWalkableForUnit
-        }
-        for building in buildings where building.kind != .gate {
-            for tile in building.tiles where map.inBounds(tile) {
-                mask[map.index(tile)] = true
-            }
-        }
-        return mask
+        BlockedMaskCache.mask(for: self, units: true)
     }
 
     public func carrierBlockedMask() -> [Bool] {
-        var mask = Array(repeating: false, count: map.size * map.size)
-        for i in map.terrain.indices {
-            mask[i] = !map.terrain[i].isWalkableForCarrier
-        }
-        for building in buildings where building.kind != .gate {
-            for tile in building.tiles where map.inBounds(tile) {
-                mask[map.index(tile)] = true
-            }
-        }
-        return mask
+        BlockedMaskCache.mask(for: self, units: false)
     }
 
     public func building(at point: GridPoint) -> Building? {
@@ -428,5 +524,60 @@ public struct GameState: Codable, Equatable, Sendable {
 
     public func fieldUnit(id: Int) -> FieldUnit? {
         fieldUnits.first { $0.id == id }
+    }
+}
+
+private enum BlockedMaskCache {
+    private static let lock = NSLock()
+    private static var key = ""
+    private static var unitMask: [Bool] = []
+    private static var carrierMask: [Bool] = []
+
+    static func mask(for state: GameState, units: Bool) -> [Bool] {
+        let nextKey = cacheKey(state)
+        lock.lock()
+        if key == nextKey {
+            let hit = units ? unitMask : carrierMask
+            if hit.count == state.map.size * state.map.size {
+                lock.unlock()
+                return hit
+            }
+        }
+        lock.unlock()
+
+        let count = state.map.size * state.map.size
+        var unitsBuilt = Array(repeating: false, count: count)
+        var carriersBuilt = Array(repeating: false, count: count)
+        for i in state.map.terrain.indices {
+            unitsBuilt[i] = !state.map.terrain[i].isWalkableForUnit
+            carriersBuilt[i] = !state.map.terrain[i].isWalkableForCarrier
+        }
+        for building in state.buildings where building.kind != .gate {
+            for tile in building.tiles where state.map.inBounds(tile) {
+                let index = state.map.index(tile)
+                unitsBuilt[index] = true
+                carriersBuilt[index] = true
+            }
+        }
+
+        lock.lock()
+        key = nextKey
+        unitMask = unitsBuilt
+        carrierMask = carriersBuilt
+        lock.unlock()
+        return units ? unitsBuilt : carriersBuilt
+    }
+
+    private static func cacheKey(_ state: GameState) -> String {
+        var hasher = 2_166_136_261
+        hasher = hasher &* 16_777_619 &+ Int(state.map.seed % 1_000_000_007)
+        hasher = hasher &* 16_777_619 &+ state.buildings.count
+        for building in state.buildings {
+            hasher = hasher &* 16_777_619 &+ building.id
+            hasher = hasher &* 16_777_619 &+ building.origin.x
+            hasher = hasher &* 16_777_619 &+ building.origin.y
+            hasher = hasher &* 16_777_619 &+ building.rotation
+        }
+        return "\(hasher)"
     }
 }

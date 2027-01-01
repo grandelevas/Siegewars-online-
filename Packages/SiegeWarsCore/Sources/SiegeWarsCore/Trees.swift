@@ -183,7 +183,11 @@ public enum ForestEcology {
             }
             remaining.append(tree)
         }
+        let flagsChanged = remaining.count != map.treeEntities.count
+            || zip(remaining, map.treeEntities).contains { $0.stage != $1.stage || $0.tile != $1.tile }
         map.treeEntities = remaining
-        map.syncTreeFlags()
+        if flagsChanged {
+            map.syncTreeFlags()
+        }
     }
 }

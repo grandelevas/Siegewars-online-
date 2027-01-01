@@ -12,6 +12,7 @@ public enum VillageLife {
     public static let donkeyYawOffset: Double = 0
 
     private static var workerPathCache: [String: [GridPoint]] = [:]
+    private static var workTargetCache: [String: GridPoint] = [:]
 
     public static func civiliansAreSleeping(at gameTime: Double) -> Bool {
         DayNightCycle.phase(at: gameTime) == .night
@@ -148,6 +149,8 @@ public enum VillageLife {
         }
         if let found, found.count >= 2 {
             path = found
+        } else if Pathfinding.lastSearchSkippedBudget {
+            return [start, goal]
         } else {
             path = [start, goal]
         }
@@ -176,19 +179,28 @@ public enum VillageLife {
     }
 
     public static func workTarget(building: Building, map: GameMap) -> GridPoint? {
+        let key = "\(map.seed):\(building.id):\(building.kind.rawValue):\(building.origin.x),\(building.origin.y):\(map.treeEntities.count)"
+        if let cached = workTargetCache[key] {
+            return cached
+        }
+        let found: GridPoint?
         if building.kind == .fisher || building.kind == .waterworks {
-            return shorelineTile(near: building.center, map: map)
+            found = shorelineTile(near: building.center, map: map)
+        } else if building.kind == .woodcutter || building.kind == .forester {
+            found = ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        } else {
+            let wanted = Catalog.definition(for: building.kind).gatherTerrain
+            guard !wanted.isEmpty else { return nil }
+            let candidates = wanted.flatMap { map.points(of: $0) }
+            found = map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
         }
-        if building.kind == .woodcutter {
-            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
+        if let found {
+            if workTargetCache.count > 300 {
+                workTargetCache.removeAll(keepingCapacity: true)
+            }
+            workTargetCache[key] = found
         }
-        if building.kind == .forester {
-            return ForestEcology.nearestMatureTree(on: map, from: building.center)?.tile
-        }
-        let wanted = Catalog.definition(for: building.kind).gatherTerrain
-        guard !wanted.isEmpty else { return nil }
-        let candidates = wanted.flatMap { map.points(of: $0) }
-        return map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
+        return found
     }
 
     public static func builderAssignments(in state: GameState) -> [BuilderAssignment] {
@@ -245,8 +257,26 @@ public enum VillageLife {
     }
 
     public static func forestClusters(on map: GameMap) -> [[GridPoint]] {
-        forestClusters(from: Set(map.treeEntities.filter { $0.stage == .mature }.map(\.tile)))
+        let mature = map.treeEntities.filter { $0.stage == .mature }
+        let key = "\(map.seed):\(map.treeEntities.count):\(mature.count)"
+        clusterLock.lock()
+        if clusterCacheKey == key {
+            let hit = clusterCache
+            clusterLock.unlock()
+            return hit
+        }
+        clusterLock.unlock()
+        let built = forestClusters(from: Set(mature.map(\.tile)))
+        clusterLock.lock()
+        clusterCacheKey = key
+        clusterCache = built
+        clusterLock.unlock()
+        return built
     }
+
+    private static let clusterLock = NSLock()
+    private static var clusterCacheKey = ""
+    private static var clusterCache: [[GridPoint]] = []
 
     private static func forestClusters(from mature: Set<GridPoint>) -> [[GridPoint]] {
         var remaining = mature
@@ -271,10 +301,22 @@ public enum VillageLife {
     }
 
     public static func wildlifeHomeClusterIndex(animal: Wildlife, clusters: [[GridPoint]]) -> Int? {
+        wildlifeHomeClusterIndex(animal: animal, clusterSets: clusters.map { Set($0) })
+    }
+
+    static func wildlifeHomeClusterIndex(animal: Wildlife, clusterSets: [Set<GridPoint>]) -> Int? {
         let home = GridPoint(Int(animal.homeX.rounded()), Int(animal.homeY.rounded()))
-        return clusters.firstIndex { cluster in
-            cluster.contains { $0.manhattan(to: home) <= 3 }
+        for (index, tiles) in clusterSets.enumerated() {
+            for dy in -3...3 {
+                for dx in -3...3 {
+                    if abs(dx) + abs(dy) > 3 { continue }
+                    if tiles.contains(GridPoint(home.x + dx, home.y + dy)) {
+                        return index
+                    }
+                }
+            }
         }
+        return nil
     }
 
     public static func shouldSpawnWildlife(
@@ -285,7 +327,8 @@ public enum VillageLife {
     ) -> Bool {
         guard cluster.count >= 4 else { return false }
         guard wildlife.count < wildlifeCap else { return false }
-        let local = wildlife.filter { wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == clusterIndex }.count
+        let clusterSets = clusters.map { Set($0) }
+        let local = wildlife.filter { wildlifeHomeClusterIndex(animal: $0, clusterSets: clusterSets) == clusterIndex }.count
         return local < Catalog.wildlifePerForestCluster
     }
 

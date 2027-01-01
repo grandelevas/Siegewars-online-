@@ -310,7 +310,8 @@ enum Terrain3DBuilder {
                 if coverWeight > 0.0001 {
                     color /= coverWeight
                 }
-                var alpha = min(1, dirtW + sandW + rockW + snowW)
+                // Keep rock, snow, sand, and trails readable over permanent meadow.
+                var alpha = min(1, (dirtW + sandW + rockW + snowW) * 1.18)
 
                 let coverIndex = py * size + px
                 let cover = coverage.amount[coverIndex]
@@ -330,6 +331,13 @@ enum Terrain3DBuilder {
                     let soil = dirtRGB * SIMD3(0.78, 0.62, 0.38) + SIMD3(0.08, 0.04, 0.01)
                     color = mix(color, soil, 0.82)
                     alpha = max(alpha, 0.78)
+                }
+
+                // Punch overlay holes over water so lakes, rivers, and ponds stay visible.
+                let depth = Float(max(0, sample.waterDepth))
+                if depth > 0.002 || sample.height < Heightfield3D.waterLevel {
+                    let fade = min(1, max(depth, Float(Heightfield3D.waterLevel - sample.height)) / 0.10)
+                    alpha *= (1 - fade)
                 }
 
                 let i = coverIndex * 4

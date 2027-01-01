@@ -5,6 +5,56 @@ public enum Pathfinding {
     public static let faintOrthoCost = 88
     public static let dirtOrthoCost = 75
     public static let stoneOrthoCost = 60
+    /// Hard stop so a blocked 100×100 search cannot flood the whole map.
+    public static let maxExpansions = 2_400
+    /// Live village ticks may start only a few new A* searches.
+    public static let tickSearchBudget = 4
+
+    private static let budgetLock = NSLock()
+    private static var budgetRemaining = Int.max
+    private static var budgetSkip = false
+
+    public static var tickBudgetExhausted: Bool {
+        budgetLock.lock()
+        defer { budgetLock.unlock() }
+        return budgetRemaining <= 0
+    }
+
+    public static var lastSearchSkippedBudget: Bool {
+        budgetLock.lock()
+        defer { budgetLock.unlock() }
+        return budgetSkip
+    }
+
+    public static func beginTickBudget(_ limit: Int = tickSearchBudget) {
+        budgetLock.lock()
+        budgetRemaining = max(0, limit)
+        budgetSkip = false
+        budgetLock.unlock()
+    }
+
+    public static func endTickBudget() {
+        budgetLock.lock()
+        budgetRemaining = Int.max
+        budgetSkip = false
+        budgetLock.unlock()
+    }
+
+    private static func consumeSearchBudget() -> Bool {
+        budgetLock.lock()
+        defer { budgetLock.unlock() }
+        if budgetRemaining == Int.max {
+            budgetSkip = false
+            return true
+        }
+        if budgetRemaining <= 0 {
+            budgetSkip = true
+            return false
+        }
+        budgetRemaining -= 1
+        budgetSkip = false
+        return true
+    }
 
     public static func findPath(
         from start: GridPoint,
@@ -37,30 +87,36 @@ public enum Pathfinding {
         map: GameMap,
         blockedMask: [Bool],
         allowGoalBlocked: Bool = false,
-        stepCosts: [Int]? = nil
+        stepCosts: [Int]? = nil,
+        minOrtho knownMinOrtho: Int? = nil
     ) -> [GridPoint]? {
         if start == goal { return [start] }
         guard map.inBounds(start), map.inBounds(goal) else { return nil }
+        guard consumeSearchBudget() else { return nil }
 
+        let buffers = SearchBuffers.current()
         let count = map.size * map.size
-        var cameFrom = Array(repeating: -1, count: count)
-        var gScore = Array(repeating: Int.max, count: count)
-        var closed = Array(repeating: false, count: count)
-        var heap = MinHeap()
+        buffers.prepare(count: count)
+        buffers.heap.removeAll(keepingCapacity: true)
         let weighted = stepCosts?.count == count
         let costs = weighted ? stepCosts! : []
-        let minOrtho = weighted ? minimumCost(in: costs) : grassOrthoCost
+        let minOrtho = knownMinOrtho ?? (weighted ? minimumCost(in: costs) : grassOrthoCost)
 
         let startIndex = map.index(start)
-        gScore[startIndex] = 0
-        heap.push(HeapNode(index: startIndex, f: heuristic(start, goal, minOrtho: minOrtho)))
+        buffers.cameFrom[startIndex] = -1
+        buffers.gScore[startIndex] = 0
+        buffers.seen[startIndex] = buffers.generation
+        buffers.heap.push(HeapNode(index: startIndex, f: heuristic(start, goal, minOrtho: minOrtho)))
 
         let size = map.size
-        while let current = heap.pop() {
-            if closed[current.index] { continue }
-            closed[current.index] = true
+        var expansions = 0
+        while let current = buffers.heap.pop() {
+            if buffers.closed[current.index] == buffers.generation { continue }
+            buffers.closed[current.index] = buffers.generation
+            expansions += 1
+            if expansions > maxExpansions { return nil }
             if current.index == map.index(goal) {
-                return reconstruct(cameFrom: cameFrom, map: map, current: current.index)
+                return reconstruct(cameFrom: buffers.cameFrom, map: map, current: current.index)
             }
             let cx = current.index % size
             let cy = current.index / size
@@ -71,7 +127,7 @@ public enum Pathfinding {
                 let ny = cy + neighborDY[direction]
                 if nx < 0 || ny < 0 || nx >= size || ny >= size { continue }
                 let nIndex = ny * size + nx
-                if closed[nIndex] { continue }
+                if buffers.closed[nIndex] == buffers.generation { continue }
                 let isGoal = nx == goal.x && ny == goal.y
                 if blockedMask[nIndex] && !(isGoal && allowGoalBlocked) { continue }
                 let diagonal = neighborDX[direction] != 0 && neighborDY[direction] != 0
@@ -82,12 +138,14 @@ public enum Pathfinding {
                 }
                 let ortho = weighted ? max(1, costs[nIndex]) : grassOrthoCost
                 let step = diagonal ? (ortho * 14) / 10 : ortho
-                let tentative = gScore[current.index] + step
-                if tentative < gScore[nIndex] {
-                    cameFrom[nIndex] = current.index
-                    gScore[nIndex] = tentative
-                    let neighbor = GridPoint(nx, ny)
-                    heap.push(HeapNode(index: nIndex, f: tentative + heuristic(neighbor, goal, minOrtho: minOrtho)))
+                let currentScore = buffers.gScore[current.index]
+                let tentative = currentScore + step
+                let known = buffers.seen[nIndex] == buffers.generation ? buffers.gScore[nIndex] : Int.max
+                if tentative < known {
+                    buffers.seen[nIndex] = buffers.generation
+                    buffers.cameFrom[nIndex] = current.index
+                    buffers.gScore[nIndex] = tentative
+                    buffers.heap.push(HeapNode(index: nIndex, f: tentative + heuristic(nx, ny, goal, minOrtho: minOrtho)))
                 }
             }
         }
@@ -100,7 +158,27 @@ public enum Pathfinding {
         map: GameMap,
         blocked: (GridPoint) -> Bool
     ) -> GridPoint? {
-        if map.inBounds(target) && !blocked(target) {
+        nearestWalkable(to: target, from: start, map: map, isBlocked: blocked)
+    }
+
+    public static func nearestWalkable(
+        to target: GridPoint,
+        from start: GridPoint,
+        map: GameMap,
+        blockedMask: [Bool]
+    ) -> GridPoint? {
+        nearestWalkable(to: target, from: start, map: map, isBlocked: { point in
+            blockedMask[map.index(point)]
+        })
+    }
+
+    private static func nearestWalkable(
+        to target: GridPoint,
+        from start: GridPoint,
+        map: GameMap,
+        isBlocked: (GridPoint) -> Bool
+    ) -> GridPoint? {
+        if map.inBounds(target) && !isBlocked(target) {
             return target
         }
         var best: GridPoint?
@@ -109,7 +187,7 @@ public enum Pathfinding {
             for dy in -radius...radius {
                 for dx in -radius...radius {
                     let point = GridPoint(target.x + dx, target.y + dy)
-                    guard map.inBounds(point), !blocked(point) else { continue }
+                    guard map.inBounds(point), !isBlocked(point) else { continue }
                     let dist = start.manhattan(to: point)
                     if dist < bestDist {
                         bestDist = dist
@@ -196,9 +274,12 @@ public enum Pathfinding {
     private static func gradeHash(_ grades: [UInt8], count: Int) -> Int {
         var hasher = 2_166_136_261
         hasher = hasher &* 16_777_619 &+ count
+        var nonzero = 0
         for i in 0..<min(count, grades.count) where grades[i] != 0 {
             hasher = hasher &* 16_777_619 &+ i &+ Int(grades[i])
+            nonzero += 1
         }
+        hasher = hasher &* 16_777_619 &+ nonzero
         return hasher
     }
 
@@ -209,19 +290,25 @@ public enum Pathfinding {
         blockedMask: [Bool],
         allowGoalBlocked: Bool = false
     ) -> [GridPoint]? {
-        findPath(
+        let resolved = cachedCosts(for: state)
+        return findPath(
             from: start,
             to: goal,
             map: state.map,
             blockedMask: blockedMask,
             allowGoalBlocked: allowGoalBlocked,
-            stepCosts: stepCosts(for: state)
+            stepCosts: resolved.values,
+            minOrtho: resolved.minCost
         )
     }
 
     private static func heuristic(_ a: GridPoint, _ b: GridPoint, minOrtho: Int = grassOrthoCost) -> Int {
-        let dx = abs(a.x - b.x)
-        let dy = abs(a.y - b.y)
+        heuristic(a.x, a.y, b, minOrtho: minOrtho)
+    }
+
+    private static func heuristic(_ ax: Int, _ ay: Int, _ b: GridPoint, minOrtho: Int) -> Int {
+        let dx = abs(ax - b.x)
+        let dy = abs(ay - b.y)
         let diag = (minOrtho * 14) / 10
         return minOrtho * (dx + dy) + (diag - 2 * minOrtho) * min(dx, dy)
     }
@@ -236,6 +323,47 @@ public enum Pathfinding {
         return path.reversed()
     }
 
+    /// Reused A* tables. Generation stamps avoid clearing 10,000 slots on every search.
+    /// Thread-local so parallel XCTest cases do not serialize on one global buffer.
+    private final class SearchBuffers {
+        var generation = 1
+        var cameFrom: [Int] = []
+        var gScore: [Int] = []
+        var seen: [Int] = []
+        var closed: [Int] = []
+        var heap = MinHeap()
+
+        private static let threadKey = "siegewars.pathfinding.buffers"
+
+        static func current() -> SearchBuffers {
+            if let existing = Thread.current.threadDictionary[threadKey] as? SearchBuffers {
+                return existing
+            }
+            let created = SearchBuffers()
+            Thread.current.threadDictionary[threadKey] = created
+            return created
+        }
+
+        func prepare(count: Int) {
+            if cameFrom.count != count {
+                cameFrom = Array(repeating: -1, count: count)
+                gScore = Array(repeating: Int.max, count: count)
+                seen = Array(repeating: 0, count: count)
+                closed = Array(repeating: 0, count: count)
+                generation = 1
+            }
+            if heap.nodes.capacity < 256 {
+                heap.nodes.reserveCapacity(512)
+            }
+            generation += 1
+            if generation == Int.max {
+                seen = Array(repeating: 0, count: count)
+                closed = Array(repeating: 0, count: count)
+                generation = 1
+            }
+        }
+    }
+
     private struct HeapNode {
         var index: Int
         var f: Int
@@ -243,6 +371,10 @@ public enum Pathfinding {
 
     private struct MinHeap {
         var nodes: [HeapNode] = []
+
+        mutating func removeAll(keepingCapacity: Bool) {
+            nodes.removeAll(keepingCapacity: keepingCapacity)
+        }
 
         mutating func push(_ node: HeapNode) {
             nodes.append(node)

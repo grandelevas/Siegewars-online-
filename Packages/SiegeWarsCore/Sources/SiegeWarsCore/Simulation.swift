@@ -74,8 +74,9 @@ enum Simulation {
         tickFieldUnits(&state, dt: safeDT)
         if civiliansAwake {
             enqueueHauls(&state)
-            assignCarriers(&state)
+            // Finish arrived drop-off paths before new haul searches spend the tick budget.
             moveCarriers(&state, dt: safeDT)
+            assignCarriers(&state)
             runBuilders(&state, dt: safeDT)
             runConstruction(&state, dt: safeDT)
         }
@@ -262,6 +263,11 @@ enum Simulation {
     }
 
     static func runProduction(_ state: inout GameState, dt: Double) {
+        var peopleIndex: [Int: Int] = [:]
+        peopleIndex.reserveCapacity(state.people.count)
+        for (index, person) in state.people.enumerated() {
+            peopleIndex[person.id] = index
+        }
         for i in state.buildings.indices {
             guard state.buildings[i].isOperational, !state.buildings[i].isPaused else { continue }
             let def = state.buildings[i].definition
@@ -290,7 +296,8 @@ enum Simulation {
 
             var speed = 0.0
             for workerID in workers {
-                if let person = state.people.first(where: { $0.id == workerID }), let profession = def.profession {
+                if let personIndex = peopleIndex[workerID], let profession = def.profession {
+                    let person = state.people[personIndex]
                     let level = person.experienceLevel(for: profession)
                     speed += Catalog.experienceSpeedMultiplier(level: level) * person.efficiency
                 }
@@ -311,7 +318,7 @@ enum Simulation {
             state.buildings[i].productionProgress += (dt * speed) / cycle
 
             for workerID in workers {
-                if let pIndex = state.people.firstIndex(where: { $0.id == workerID }), let profession = def.profession {
+                if let pIndex = peopleIndex[workerID], let profession = def.profession {
                     state.people[pIndex].experience[profession.rawValue, default: 0] += dt
                     animateWorker(&state, personIndex: pIndex, building: state.buildings[i], dt: dt)
                 }
@@ -408,10 +415,14 @@ enum Simulation {
         guard !clusters.isEmpty else { return }
         var rng = SeededRNG(seed: state.map.seed &+ UInt64(state.tick) &+ 17)
         let plantedTiles = Set(state.map.treeEntities.filter { $0.planted && $0.stage == .mature }.map(\.tile))
+        let clusterSets = clusters.map { Set($0) }
+        var homes = state.wildlife.map { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusterSets: clusterSets) }
+        var counts = Array(repeating: 0, count: clusters.count)
+        for home in homes {
+            if let home { counts[home] += 1 }
+        }
         let order = clusters.indices.sorted { lhs, rhs in
-            let leftCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == lhs }.count
-            let rightCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == rhs }.count
-            if leftCount != rightCount { return leftCount < rightCount }
+            if counts[lhs] != counts[rhs] { return counts[lhs] < counts[rhs] }
             let leftPlanted = clusters[lhs].contains { plantedTiles.contains($0) }
             let rightPlanted = clusters[rhs].contains { plantedTiles.contains($0) }
             if leftPlanted != rightPlanted { return leftPlanted && !rightPlanted }
@@ -420,14 +431,13 @@ enum Simulation {
         for index in order {
             let cluster = clusters[index]
             if state.wildlife.count >= VillageLife.wildlifeCap {
-                let local = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == index }.count
                 let plantedCluster = cluster.contains { plantedTiles.contains($0) }
-                if plantedCluster && local == 0, cluster.count >= 4 {
+                if plantedCluster && counts[index] == 0, cluster.count >= 4 {
                     if let donor = state.wildlife.indices.max(by: { lhs, rhs in
-                        let left = VillageLife.wildlifeHomeClusterIndex(animal: state.wildlife[lhs], clusters: clusters) ?? -1
-                        let right = VillageLife.wildlifeHomeClusterIndex(animal: state.wildlife[rhs], clusters: clusters) ?? -1
-                        let leftCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == left }.count
-                        let rightCount = state.wildlife.filter { VillageLife.wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == right }.count
+                        let left = homes[lhs] ?? -1
+                        let right = homes[rhs] ?? -1
+                        let leftCount = left >= 0 ? counts[left] : 0
+                        let rightCount = right >= 0 ? counts[right] : 0
                         return leftCount < rightCount
                     }) {
                         let tile = cluster[rng.int(in: 0..<cluster.count)]
@@ -435,20 +445,22 @@ enum Simulation {
                         state.wildlife[donor].y = Double(tile.y) + 0.5
                         state.wildlife[donor].homeX = state.wildlife[donor].x
                         state.wildlife[donor].homeY = state.wildlife[donor].y
+                        if let previous = homes[donor] { counts[previous] -= 1 }
+                        homes[donor] = index
+                        counts[index] += 1
                     }
                 }
                 continue
             }
-            guard VillageLife.shouldSpawnWildlife(
-                cluster: cluster,
-                wildlife: state.wildlife,
-                clusters: clusters,
-                clusterIndex: index
-            ) else { continue }
+            guard cluster.count >= 4, counts[index] < Catalog.wildlifePerForestCluster else { continue }
             let tile = cluster[rng.int(in: 0..<cluster.count)]
             let kind: WildlifeKind = rng.bool() ? .deer : .rabbit
             let id = state.allocateWildlifeID()
-            state.wildlife.append(Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5))
+            let spawned = Wildlife(id: id, kind: kind, x: Double(tile.x) + 0.5, y: Double(tile.y) + 0.5)
+            state.wildlife.append(spawned)
+            let home = VillageLife.wildlifeHomeClusterIndex(animal: spawned, clusterSets: clusterSets)
+            homes.append(home)
+            if let home { counts[home] += 1 }
         }
         spawnWildlifeInPlantedForests(&state, rng: &rng)
         if state.wildlife.count > VillageLife.wildlifeCap {
@@ -865,6 +877,9 @@ enum Simulation {
         pruneConstructionHauls(&state)
         enqueueConstructionHauls(&state)
 
+        let incoming = pendingIncomingIndex(state)
+        var haulKeys = haulKeySet(state)
+
         // Building inputs from warehouse or producers
         for building in state.buildings where building.isOperational && !building.isPaused {
             let def = building.definition
@@ -872,28 +887,30 @@ enum Simulation {
             let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
             let cap = Catalog.bufferCapacity(base: max(def.inputBufferBase, 20), level: building.level)
             for (good, needed) in recipe.inputs {
-                let have = building.inputBuffer.amount(of: good) + pendingIncoming(state, buildingID: building.id, good: good)
+                let have = building.inputBuffer.amount(of: good) + (incoming[building.id]?[good] ?? 0)
                 if have < needed && building.inputBuffer.total < cap {
                     if let producer = producer(of: good, in: state, excluding: building.id) {
-                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput)
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     } else if state.castleStorage.amount(of: good) > 0 {
-                        enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput)
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     }
                 }
             }
         }
 
         // Outputs to consumers or warehouse
+        let granaryID = state.buildings.first(where: { $0.isOperational && $0.kind == .granary })?.id
+        let castleID = state.castle?.id
         for building in state.buildings where building.isOperational {
             for good in Good.warehouseGoods {
                 let amount = building.outputBuffer.amount(of: good)
                 guard amount > 0 else { continue }
                 if let consumer = consumer(of: good, in: state, excluding: building.id) {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput)
-                } else if let granary = state.buildings.first(where: { $0.isOperational && $0.kind == .granary }) {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granary.id, purpose: .warehouse)
-                } else if let castle = state.castle {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castle.id, purpose: .warehouse)
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput, existing: &haulKeys)
+                } else if let granaryID {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granaryID, purpose: .warehouse, existing: &haulKeys)
+                } else if let castleID {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: castleID, purpose: .warehouse, existing: &haulKeys)
                 }
             }
         }
@@ -951,8 +968,37 @@ enum Simulation {
     }
 
     static func pendingIncoming(_ state: GameState, buildingID: Int, good: Good) -> Int {
-        state.haulQueue.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
-            + state.carrierTasks.filter { $0.toBuildingID == buildingID && $0.good == good }.reduce(0) { $0 + $1.amount }
+        pendingIncomingIndex(state)[buildingID]?[good] ?? 0
+    }
+
+    static func pendingIncomingIndex(_ state: GameState) -> [Int: [Good: Int]] {
+        var index: [Int: [Good: Int]] = [:]
+        for request in state.haulQueue {
+            guard let buildingID = request.toBuildingID else { continue }
+            index[buildingID, default: [:]][request.good, default: 0] += request.amount
+        }
+        for task in state.carrierTasks {
+            guard let buildingID = task.toBuildingID else { continue }
+            guard let good = task.good else { continue }
+            index[buildingID, default: [:]][good, default: 0] += task.amount
+        }
+        return index
+    }
+
+    static func haulKeySet(_ state: GameState) -> Set<String> {
+        var keys = Set<String>()
+        for request in state.haulQueue {
+            keys.insert(haulKey(good: request.good, from: request.fromBuildingID, to: request.toBuildingID, purpose: request.purpose))
+        }
+        for task in state.carrierTasks {
+            guard let good = task.good else { continue }
+            keys.insert(haulKey(good: good, from: task.fromBuildingID, to: task.toBuildingID, purpose: task.purpose))
+        }
+        return keys
+    }
+
+    static func haulKey(good: Good, from: Int?, to: Int?, purpose: HaulPurpose) -> String {
+        "\(good.rawValue):\(from ?? -1):\(to ?? -1):\(purpose.rawValue)"
     }
 
     static func producer(of good: Good, in state: GameState, excluding: Int) -> Building? {
@@ -971,9 +1017,22 @@ enum Simulation {
     }
 
     static func enqueueIfNeeded(_ state: inout GameState, good: Good, amount: Int, from: Int?, to: Int?, purpose: HaulPurpose) {
-        let exists = state.haulQueue.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
-            || state.carrierTasks.contains { $0.good == good && $0.fromBuildingID == from && $0.toBuildingID == to && $0.purpose == purpose }
-        if exists { return }
+        var existing = haulKeySet(state)
+        enqueueIfNeeded(&state, good: good, amount: amount, from: from, to: to, purpose: purpose, existing: &existing)
+    }
+
+    static func enqueueIfNeeded(
+        _ state: inout GameState,
+        good: Good,
+        amount: Int,
+        from: Int?,
+        to: Int?,
+        purpose: HaulPurpose,
+        existing: inout Set<String>
+    ) {
+        let key = haulKey(good: good, from: from, to: to, purpose: purpose)
+        if existing.contains(key) { return }
+        existing.insert(key)
         let id = state.allocateHaulID()
         state.haulQueue.append(HaulRequest(id: id, good: good, amount: amount, fromBuildingID: from, toBuildingID: to, purpose: purpose, createdTick: state.tick))
     }
@@ -987,7 +1046,13 @@ enum Simulation {
         var orderedHauls = snapshot.haulQueue
         orderedHauls.sort { BuildQueue.haulRanksHigher($0, $1, state: snapshot) }
         state.haulQueue = orderedHauls
+        var assignedThisTick = 0
         while !idle.isEmpty && !state.haulQueue.isEmpty {
+            if Pathfinding.tickBudgetExhausted || assignedThisTick >= Pathfinding.tickSearchBudget {
+                deferred.append(contentsOf: state.haulQueue)
+                state.haulQueue.removeAll()
+                break
+            }
             let request = state.haulQueue.removeFirst()
             if request.purpose == .construction, !constructionGoodAvailable(state, good: request.good) {
                 deferred.append(request)
@@ -999,11 +1064,17 @@ enum Simulation {
             guard let path = pathToBuilding(from: walkableStart, buildingID: request.fromBuildingID ?? state.castle?.id, state: state, mask: mask) else {
                 idle.insert(person, at: 0)
                 deferred.append(request)
+                if Pathfinding.tickBudgetExhausted {
+                    deferred.append(contentsOf: state.haulQueue)
+                    state.haulQueue.removeAll()
+                    break
+                }
                 continue
             }
             let hasDonkey = state.assignedDonkeyPersonIDs.contains(person.id)
             let capacity = hasDonkey ? Catalog.carrierCapacityDonkey : Catalog.carrierCapacityFoot
             DesirePaths.recordStep(&state, at: walkableStart)
+            assignedThisTick += 1
             state.carrierTasks.append(
                 CarrierTask(
                     personID: person.id,
@@ -1044,7 +1115,8 @@ enum Simulation {
     static func pathToBuilding(from start: GridPoint, buildingID: Int?, state: GameState, mask: [Bool]) -> [GridPoint]? {
         guard let buildingID, let building = state.building(id: buildingID) else { return nil }
         let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
-        for tile in tiles.prefix(8) {
+        for tile in tiles.prefix(3) {
+            if Pathfinding.tickBudgetExhausted { return nil }
             if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 return path
             }
@@ -1093,12 +1165,18 @@ enum Simulation {
     }
 
     static func moveCarriers(_ state: inout GameState, dt: Double) {
+        var peopleIndex: [Int: Int] = [:]
+        peopleIndex.reserveCapacity(state.people.count)
+        for (index, person) in state.people.enumerated() {
+            peopleIndex[person.id] = index
+        }
         for i in state.carrierTasks.indices {
             let taskBefore = state.carrierTasks[i]
             let tile: GridPoint
             if taskBefore.path.indices.contains(taskBefore.pathIndex) {
                 tile = taskBefore.path[taskBefore.pathIndex]
-            } else if let person = state.people.first(where: { $0.id == taskBefore.personID }) {
+            } else if let personIndex = peopleIndex[taskBefore.personID] {
+                let person = state.people[personIndex]
                 tile = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
             } else {
                 tile = GridPoint(50, 50)
@@ -1113,7 +1191,7 @@ enum Simulation {
                 DesirePaths.recordStep(&state, at: stepped)
             }
             let task = state.carrierTasks[i]
-            if let personIndex = state.people.firstIndex(where: { $0.id == task.personID }) {
+            if let personIndex = peopleIndex[task.personID] {
                 let pose = Motion.interpolate(path: task.path, pathIndex: task.pathIndex, moveProgress: task.moveProgress)
                 state.people[personIndex].x = pose.x
                 state.people[personIndex].y = pose.y
@@ -1122,22 +1200,35 @@ enum Simulation {
         }
 
         var finished: [Int] = []
+        let mask = state.carrierBlockedMask()
         for i in state.carrierTasks.indices {
             let task = state.carrierTasks[i]
             let arrived = task.pathIndex >= max(0, task.path.count - 1)
             guard arrived else { continue }
             if task.phase == .toPickup {
+                if Pathfinding.tickBudgetExhausted {
+                    continue
+                }
                 if pickupCargo(&state, taskIndex: i) {
                     if let drop = dropoffPoint(for: state.carrierTasks[i], state: state) {
                         let current = state.carrierTasks[i].path.last ?? drop
-                        let start = Pathfinding.nearestWalkable(to: current, from: current, map: state.map, blocked: { state.isCarrierBlocked($0) }) ?? current
-                        let mask = state.carrierBlockedMask()
+                        let start = Pathfinding.nearestWalkable(to: current, from: current, map: state.map, blockedMask: mask) ?? current
                         if let path = pathToBuilding(from: start, buildingID: state.carrierTasks[i].toBuildingID ?? state.castle?.id, state: state, mask: mask) {
                             state.carrierTasks[i].path = path
                             state.carrierTasks[i].pathIndex = 0
                             state.carrierTasks[i].phase = .toDropoff
                             state.carrierTasks[i].moveProgress = 0
                             DesirePaths.recordStep(&state, at: start)
+                        } else if Pathfinding.lastSearchSkippedBudget || Pathfinding.tickBudgetExhausted {
+                            if let good = state.carrierTasks[i].good {
+                                if let from = state.carrierTasks[i].fromBuildingID, let bIndex = state.buildingIndex(id: from),
+                                   state.buildings[bIndex].kind != .castle && state.buildings[bIndex].kind != .granary {
+                                    state.buildings[bIndex].outputBuffer.add(good, state.carrierTasks[i].amount)
+                                } else {
+                                    state.castleStorage.add(good, state.carrierTasks[i].amount)
+                                }
+                            }
+                            continue
                         } else {
                             if let good = state.carrierTasks[i].good {
                                 state.castleStorage.add(good, state.carrierTasks[i].amount)

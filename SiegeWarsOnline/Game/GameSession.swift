@@ -43,6 +43,7 @@ final class GameSession: ObservableObject {
     @Published var showBuildMenu = false
     @Published var showBuildQueue = false
     @Published var showWarehouse = false
+    @Published var warehouseShowsStatistics = false
     @Published var showBarracks = false
     @Published var showSettings = false
     @Published var showPrototype = false
@@ -51,6 +52,9 @@ final class GameSession: ObservableObject {
     @Published var isCatchingUp = false
     @Published var isSkippingTime = false
     private var didBootstrap = false
+    private let saveQueue = DispatchQueue(label: "siegewars.save", qos: .utility)
+    private var saveInFlight = false
+    private var saveQueued = false
 
     let engine = GameEngine()
     private var timer: Timer?
@@ -128,6 +132,11 @@ final class GameSession: ObservableObject {
         if engine.state.tick % 20 == 0 {
             save()
         }
+    }
+
+    func openCastlePanel(statistics: Bool = false) {
+        warehouseShowsStatistics = statistics
+        showWarehouse = true
     }
 
     func bump() {
@@ -822,12 +831,32 @@ final class GameSession: ObservableObject {
     }
 
     func save() {
-        do {
-            let data = try engine.exportJSON()
-            try data.write(to: saveURL(), options: .atomic)
-            engine.markSaved()
-        } catch {
-            alertText = "Nie udało się zapisać gry."
+        if saveInFlight {
+            saveQueued = true
+            return
+        }
+        saveInFlight = true
+        let snapshot = engine.state
+        let url = saveURL()
+        saveQueue.async { [weak self] in
+            do {
+                let data = try Persistence.encode(snapshot)
+                try data.write(to: url, options: .atomic)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.engine.markSaved()
+                    self.saveInFlight = false
+                    if self.saveQueued {
+                        self.saveQueued = false
+                        self.save()
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.alertText = "Nie udało się zapisać gry."
+                    self?.saveInFlight = false
+                }
+            }
         }
     }
 
