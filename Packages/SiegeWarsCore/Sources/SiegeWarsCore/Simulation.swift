@@ -4,21 +4,36 @@ enum Simulation {
     /// Upper bound so a corrupted save or huge skip cannot spin forever.
     static let maxAdvanceSeconds: Double = 48 * 3600
     static let maxAdvanceSteps: Int = 12_000
+    static let skipSearchBudget = 48
+    static let skipAssignBudget = 48
     static var builderPathCache: [String: [GridPoint]] = [:]
+    static let builderPathLock = NSLock()
+    /// True while `skipOffline` / offline catch-up is advancing a snapshot.
+    static var fastForwarding = false
 
-    static func advance(_ state: inout GameState, delta: Double) {
+    static func advance(_ state: inout GameState, delta: Double, fastForward: Bool = false) {
         guard delta.isFinite, delta > 0 else { return }
         guard state.phase == .playing || state.phase == .mapSelect else { return }
         if !state.mapLocked { return }
         DesirePaths.migrate(&state, seedLegacyIfMissing: false)
 
+        let previousFastForward = fastForwarding
+        fastForwarding = fastForward
+        defer { fastForwarding = previousFastForward }
+
         var remaining = min(delta, maxAdvanceSeconds)
         var steps = 0
         while remaining > 0.0001 && steps < maxAdvanceSteps {
-            let step = macroStep(remaining: remaining)
+            let step = macroStep(remaining: remaining, fastForward: fastForward)
             let untilPhase = DayNightCycle.secondsUntilPhaseChange(at: state.gameTime)
             let dt = min(step, remaining, untilPhase)
+            if fastForward {
+                Pathfinding.beginTickBudget(skipSearchBudget)
+            }
             tick(&state, dt: dt)
+            if fastForward {
+                Pathfinding.endTickBudget()
+            }
             remaining -= dt
             steps += 1
         }
@@ -30,7 +45,16 @@ enum Simulation {
         sanitize(&state)
     }
 
-    static func macroStep(remaining: Double) -> Double {
+    static func macroStep(remaining: Double, fastForward: Bool = false) -> Double {
+        if fastForward {
+            if remaining > 600 {
+                return 180
+            }
+            if remaining > 60 {
+                return 20
+            }
+            return min(1.0, remaining)
+        }
         if remaining > 12 * 3600 {
             return 45
         }
@@ -59,8 +83,10 @@ enum Simulation {
         assignWorkers(&state)
         assignDonkeys(&state)
         ForestEcology.advanceGrowth(&state.map, dt: safeDT)
-        tickWildlife(&state, dt: safeDT)
-        if state.wildlife.isEmpty || state.tick % 8 == 0 {
+        if !fastForwarding {
+            tickWildlife(&state, dt: safeDT)
+        }
+        if state.wildlife.isEmpty || state.tick % (fastForwarding ? 16 : 8) == 0 {
             spawnWildlifeIfNeeded(&state)
         }
         let civiliansAwake = VillageLife.civiliansMayWork(state)
@@ -71,19 +97,28 @@ enum Simulation {
         } else {
             parkCiviliansForNight(&state)
         }
-        tickFieldUnits(&state, dt: safeDT)
+        if !fastForwarding {
+            tickFieldUnits(&state, dt: safeDT)
+        }
         if civiliansAwake {
-            enqueueHauls(&state)
-            // Finish arrived drop-off paths before new haul searches spend the tick budget.
-            moveCarriers(&state, dt: safeDT)
-            assignCarriers(&state)
-            runBuilders(&state, dt: safeDT)
+            let haulPasses = fastForwarding ? 2 : 1
+            for _ in 0..<haulPasses {
+                enqueueHauls(&state)
+                // Finish arrived drop-off paths before new haul searches spend the tick budget.
+                moveCarriers(&state, dt: safeDT)
+                assignCarriers(&state)
+            }
+            if !fastForwarding {
+                runBuilders(&state, dt: safeDT)
+            }
             runConstruction(&state, dt: safeDT)
         }
         runTraining(&state, dt: safeDT)
         maybeProduceDonkeysNeed(&state)
         tickPathDecay(&state, dt: safeDT)
-        TutorialLogic.refresh(&state)
+        if !fastForwarding {
+            TutorialLogic.refresh(&state)
+        }
         if state.haulQueue.count > 400 {
             state.haulQueue = Array(state.haulQueue.prefix(400))
         }
@@ -320,11 +355,24 @@ enum Simulation {
             for workerID in workers {
                 if let pIndex = peopleIndex[workerID], let profession = def.profession {
                     state.people[pIndex].experience[profession.rawValue, default: 0] += dt
-                    animateWorker(&state, personIndex: pIndex, building: state.buildings[i], dt: dt)
+                    if !fastForwarding {
+                        animateWorker(&state, personIndex: pIndex, building: state.buildings[i], dt: dt)
+                    }
                 }
             }
 
-            if state.buildings[i].productionProgress >= 1 {
+            var completedCycles = 0
+            while state.buildings[i].productionProgress >= 1 && completedCycles < 64 {
+                completedCycles += 1
+                let latestOutputSpace = Catalog.bufferCapacity(base: def.outputBufferBase, level: state.buildings[i].level)
+                if !recipe.outputs.isEmpty && state.buildings[i].outputBuffer.total >= latestOutputSpace {
+                    state.buildings[i].productionProgress = min(state.buildings[i].productionProgress, 0.999)
+                    break
+                }
+                if !recipe.inputs.isEmpty && !state.buildings[i].inputBuffer.has(recipe.inputs) {
+                    state.buildings[i].productionProgress = min(state.buildings[i].productionProgress, 0.999)
+                    break
+                }
                 state.buildings[i].productionProgress -= 1
                 completeCycle(&state, buildingIndex: i, recipe: recipe)
             }
@@ -658,11 +706,15 @@ enum Simulation {
             Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.x.rounded() ?? Double(goal.x)),
             Int(state.people.first(where: { $0.id == state.hunterOutings[outingIndex].personID })?.y.rounded() ?? Double(goal.y))
         )
-        let mask = state.unitBlockedMask()
-        if let path = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true) {
-            state.hunterOutings[outingIndex].path = path
+        if fastForwarding {
+            state.hunterOutings[outingIndex].path = start == goal ? [start] : [start, goal]
         } else {
-            state.hunterOutings[outingIndex].path = [start, goal]
+            let mask = state.unitBlockedMask()
+            if let path = Pathfinding.findPath(from: start, to: goal, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                state.hunterOutings[outingIndex].path = path
+            } else {
+                state.hunterOutings[outingIndex].path = [start, goal]
+            }
         }
         state.hunterOutings[outingIndex].pathIndex = 0
         state.hunterOutings[outingIndex].moveProgress = 0
@@ -836,13 +888,18 @@ enum Simulation {
             let walkableGoal = nearestWalkable(to: target, mask: mask, map: state.map) ?? target
             let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.buildings.count)"
             let path: [GridPoint]?
-            if let cached = builderPathCache[cacheKey] {
-                path = cached
+            builderPathLock.lock()
+            let cachedBuilderPath = builderPathCache[cacheKey]
+            builderPathLock.unlock()
+            if let cachedBuilderPath {
+                path = cachedBuilderPath
             } else if let found = Pathfinding.findPath(from: walkableStart, to: walkableGoal, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                builderPathLock.lock()
                 if builderPathCache.count > 300 {
                     builderPathCache.removeAll(keepingCapacity: true)
                 }
                 builderPathCache[cacheKey] = found
+                builderPathLock.unlock()
                 path = found
             } else {
                 path = nil
@@ -1047,8 +1104,9 @@ enum Simulation {
         orderedHauls.sort { BuildQueue.haulRanksHigher($0, $1, state: snapshot) }
         state.haulQueue = orderedHauls
         var assignedThisTick = 0
+        let assignBudget = fastForwarding ? skipAssignBudget : Pathfinding.tickSearchBudget
         while !idle.isEmpty && !state.haulQueue.isEmpty {
-            if Pathfinding.tickBudgetExhausted || assignedThisTick >= Pathfinding.tickSearchBudget {
+            if Pathfinding.tickBudgetExhausted || assignedThisTick >= assignBudget {
                 deferred.append(contentsOf: state.haulQueue)
                 state.haulQueue.removeAll()
                 break
@@ -1115,6 +1173,12 @@ enum Simulation {
     static func pathToBuilding(from start: GridPoint, buildingID: Int?, state: GameState, mask: [Bool]) -> [GridPoint]? {
         guard let buildingID, let building = state.building(id: buildingID) else { return nil }
         let tiles = accessTiles(for: building, state: state).sorted { start.manhattan(to: $0) < start.manhattan(to: $1) }
+        if fastForwarding {
+            if let tile = tiles.first {
+                return start == tile ? [start] : [start, tile]
+            }
+            return nil
+        }
         for tile in tiles.prefix(3) {
             if Pathfinding.tickBudgetExhausted { return nil }
             if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
@@ -1149,11 +1213,12 @@ enum Simulation {
     }
 
     static func accessTiles(for building: Building, state: GameState) -> [GridPoint] {
+        let mask = state.carrierBlockedMask()
         var candidates: [GridPoint] = []
         var seen: Set<GridPoint> = []
         for tile in building.tiles {
             for neighbor in tile.neighbors4 {
-                if state.map.inBounds(neighbor) && !state.isCarrierBlocked(neighbor) && seen.insert(neighbor).inserted {
+                if state.map.inBounds(neighbor), !mask[state.map.index(neighbor)], seen.insert(neighbor).inserted {
                     candidates.append(neighbor)
                 }
             }
@@ -1183,12 +1248,20 @@ enum Simulation {
             }
             let base = taskBefore.hasDonkey ? Catalog.carrierSpeedDonkey : Catalog.carrierSpeedFoot
             let speed = base * DesirePaths.speedMultiplier(on: state, at: tile)
-            state.carrierTasks[i].moveProgress += speed * dt
-            while state.carrierTasks[i].moveProgress >= 1 && state.carrierTasks[i].pathIndex < state.carrierTasks[i].path.count - 1 {
-                state.carrierTasks[i].moveProgress -= 1
-                state.carrierTasks[i].pathIndex += 1
-                let stepped = state.carrierTasks[i].path[state.carrierTasks[i].pathIndex]
-                DesirePaths.recordStep(&state, at: stepped)
+            if fastForwarding {
+                state.carrierTasks[i].pathIndex = max(0, state.carrierTasks[i].path.count - 1)
+                state.carrierTasks[i].moveProgress = 0
+                if let end = state.carrierTasks[i].path.last {
+                    DesirePaths.recordStep(&state, at: end)
+                }
+            } else {
+                state.carrierTasks[i].moveProgress += speed * dt
+                while state.carrierTasks[i].moveProgress >= 1 && state.carrierTasks[i].pathIndex < state.carrierTasks[i].path.count - 1 {
+                    state.carrierTasks[i].moveProgress -= 1
+                    state.carrierTasks[i].pathIndex += 1
+                    let stepped = state.carrierTasks[i].path[state.carrierTasks[i].pathIndex]
+                    DesirePaths.recordStep(&state, at: stepped)
+                }
             }
             let task = state.carrierTasks[i]
             if let personIndex = peopleIndex[task.personID] {

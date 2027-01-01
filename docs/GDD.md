@@ -85,7 +85,7 @@
 - Nieużywane drogi z czasem niszczeją: wydeptana ścieżka zarasta trawą, a bruk najpierw wraca do ziemi i dopiero potem znika. Ruch odświeża pole. Fartuch wokół budynku zostaje utrzymany, dopóki budynek stoi; po przesunięciu albo wyburzeniu zarasta jak zwykła ścieżka.
 - Budynki, mury, las, góry i woda blokują przejście.
 - Pracownicy surowcowi wchodzą do źródła: drwal, leśniczy i myśliwy do lasu, kamieniarz i górnicy w góry, a rybak i pracownik ujęcia wody nad brzeg. Pracownik chodzi do najbliższego drzewa, złoża albo brzegu i wraca z towarem do budynku. Na mapie 3D widać marsz i pracę: drwal rąbie tylko stojąc przy drzewie, rybak łowi przy brzegu, a budowniczowie pracują na placu po dostawie materiałów.
-- W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Nad domami i budynkami unosi się animowane Zzz. Śpiący pracownicy nie przechwytują stuknięcia — budynek da się zaznaczyć dniem i nocą. Wojsko, zwiad i bitwy działają bez zmian.
+- W nocy (6 h) cywile śpią: produkcja, transport i budowa stają i wracają o świcie. Animowane Zzz unosi się nad zamkiem i domami z cywilnymi mieszkańcami oraz nad cywilnymi miejscami pracy, których pracownicy śpią. Mury, bramy, wieże i budynki wojskowe nie dostają dymka Zzz — wojsko nie śpi. Śpiący pracownicy nie przechwytują stuknięcia — budynek da się zaznaczyć dniem i nocą. Wojsko, zwiad i bitwy działają bez zmian.
 - Gdy posadzone przez leśniczego drzewa dorosną, w nowym lesie pojawiają się jelenie i króliki, z limitem na skupisko.
 - Tragarz bez osła niesie jeden towar. Tragarz z osłem niesie cztery towary i porusza się szybciej.
 - Osły nie jedzą, nie mają limitu i są automatycznie przydzielane tragarzom.

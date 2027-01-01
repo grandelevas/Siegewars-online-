@@ -110,6 +110,8 @@ final class PerformanceRegressionTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(session.contains("saveQueue.async"))
+        XCTAssertTrue(session.contains("let worker = GameEngine(state: snapshot)"))
+        XCTAssertTrue(castle.contains("session.isSkippingTime || session.isCatchingUp"))
         XCTAssertTrue(castle.contains("buildingNodes"))
         XCTAssertTrue(castle.contains("buildingNodeSignatures"))
         XCTAssertFalse(castle.contains("buildingRoot.childNodes.forEach { $0.removeFromParentNode() }"))

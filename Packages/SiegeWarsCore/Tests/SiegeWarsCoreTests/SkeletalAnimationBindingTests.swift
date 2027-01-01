@@ -158,7 +158,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.20\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.21\""))
 
         let village = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),
@@ -169,6 +169,8 @@ final class SkeletalAnimationBindingTests: XCTestCase {
         XCTAssertTrue(village.contains("VillageLife.animationLOD"))
         XCTAssertTrue(village.contains("node.castsShadow = false"))
         XCTAssertTrue(village.contains("sleepBillboard()"))
+        XCTAssertTrue(village.contains("BuildingMapStatus.showsSleepBadge"))
+        XCTAssertFalse(village.contains("if night, building.phase == .active || building.isQueuedConstruction"))
         XCTAssertTrue(village.contains("missingResourceBillboard()"))
         XCTAssertFalse(village.contains("Brak surowca"))
         XCTAssertFalse(village.contains("hitTest("))

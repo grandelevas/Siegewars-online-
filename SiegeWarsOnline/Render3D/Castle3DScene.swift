@@ -94,6 +94,10 @@ final class Castle3DScene: Scene3DWorld {
     func tick(time: TimeInterval, viewSize: CGSize) {
         guard let session = sessionProvider?() else { return }
         if library.isReady { modelsReady = true }
+        if session.isSkippingTime || session.isCatchingUp {
+            _ = viewSize
+            return
+        }
         rebuildWorldIfNeeded(session)
         refreshWheat(session)
         recenterOnVillageIfNeeded(session)
@@ -1319,13 +1323,14 @@ final class Castle3DScene: Scene3DWorld {
         let signature = session.state.buildings.map { building in
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
             let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
-            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(building.origin.x),\(building.origin.y)"
-        }.joined(separator: "|") + "|night:\(night)"
+            let sleep = BuildingMapStatus.showsSleepBadge(for: building, in: session.state)
+            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(sleep):\(building.workerIDs.count):\(building.origin.x),\(building.origin.y)"
+        }.joined(separator: "|") + "|night:\(night)|pop:\(session.state.people.count)"
         guard signature != statusSignature else { return }
         statusSignature = signature
         statusRoot.childNodes.forEach { $0.removeFromParentNode() }
         for building in session.state.buildings {
-            if night, building.phase == .active || building.isQueuedConstruction {
+            if BuildingMapStatus.showsSleepBadge(for: building, in: session.state) {
                 let sleep = GroundMarkers3D.sleepBillboard()
                 sleep.position = World3D.footprintCenter(
                     map: session.state.map,

@@ -78,10 +78,14 @@ final class GameSession: ObservableObject {
         guard !didBootstrap else { return }
         didBootstrap = true
         isCatchingUp = true
-        let engine = self.engine
-        await Task.detached(priority: .userInitiated) {
-            engine.applyOfflineCatchUp()
+        let snapshot = engine.state
+        let now = Date()
+        let updated = await Task.detached(priority: .userInitiated) {
+            let worker = GameEngine(state: snapshot)
+            worker.applyOfflineCatchUp(now: now)
+            return worker.state
         }.value
+        engine.replaceState(updated)
         isCatchingUp = false
         save()
         startLoop()
@@ -93,11 +97,14 @@ final class GameSession: ObservableObject {
         isCatchingUp = true
         timer?.invalidate()
         timer = nil
-        let engine = self.engine
+        let snapshot = engine.state
         Task { @MainActor in
-            await Task.detached(priority: .userInitiated) {
-                engine.skipOffline(hours: hours)
+            let updated = await Task.detached(priority: .userInitiated) {
+                let worker = GameEngine(state: snapshot)
+                worker.skipOffline(hours: hours)
+                return worker.state
             }.value
+            self.engine.replaceState(updated)
             self.isSkippingTime = false
             self.isCatchingUp = false
             self.bump()

@@ -443,7 +443,7 @@ public final class GameEngine: @unchecked Sendable {
     public func skipOffline(hours: Double) {
         let safeHours = hours.isFinite ? max(0, hours) : 0
         Pathfinding.endTickBudget()
-        Simulation.advance(&state, delta: safeHours * 3600)
+        Simulation.advance(&state, delta: safeHours * 3600, fastForward: true)
         state.statusMessage = "Przesymulowano \(Int(safeHours)) h."
     }
 
@@ -451,7 +451,8 @@ public final class GameEngine: @unchecked Sendable {
         let elapsed = now.timeIntervalSince(state.lastSavedAt)
         guard elapsed.isFinite, elapsed > 2 else { return }
         let capped = min(elapsed, Simulation.maxAdvanceSeconds)
-        Simulation.advance(&state, delta: capped)
+        Pathfinding.endTickBudget()
+        Simulation.advance(&state, delta: capped, fastForward: true)
         state.statusMessage = "Nadrobiiono \(Int(capped / 60)) min offline."
         state.lastSavedAt = now
     }

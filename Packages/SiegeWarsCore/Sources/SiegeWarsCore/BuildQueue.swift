@@ -143,6 +143,28 @@ public enum VillageLaborStatus {
 }
 
 public enum BuildingMapStatus {
+    /// Floating `Zzz` badge. Fortifications and military buildings never sleep.
+    /// Night badges stay on civilian houses, staffed civilian workplaces, and a
+    /// castle that still shelters civilian residents. Paused civilian workplaces
+    /// keep the resting badge by day as well.
+    public static func showsSleepBadge(for building: Building, in state: GameState) -> Bool {
+        if building.kind.isMilitary || building.definition.isDefense {
+            return false
+        }
+        if building.phase == .active, building.isPaused, building.isWorkplace {
+            return true
+        }
+        guard VillageLife.civiliansAreSleeping(at: state.gameTime) else { return false }
+        guard building.phase == .active else { return false }
+        if building.kind.isCivilianHousing {
+            return VillageLife.civilianResidents(in: building, state: state) > 0
+        }
+        if building.isWorkplace {
+            return !building.workerIDs.isEmpty
+        }
+        return false
+    }
+
     public static func stall(for building: Building, in state: GameState) -> BuildingStall? {
         guard building.phase == .active else { return nil }
         if building.isPaused && building.isWorkplace {

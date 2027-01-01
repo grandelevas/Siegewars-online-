@@ -99,6 +99,7 @@ public struct GameMap: Codable, Equatable, Sendable {
             }
         }
         syncTreeFlags()
+        VillageLife.invalidateWorkTargetCache()
     }
 
     public mutating func syncTreeFlags() {

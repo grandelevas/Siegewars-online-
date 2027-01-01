@@ -63,6 +63,9 @@ public enum DesirePaths {
     private static var allowedSeed: UInt64?
     private static var allowedSize = 0
     private static var allowedMask: [Bool] = []
+    private static let apronLock = NSLock()
+    private static var apronKey = ""
+    private static var apronMask: [Bool] = []
 
     public static func tileCount(for map: GameMap) -> Int {
         max(0, map.size * map.size)
@@ -366,6 +369,15 @@ public enum DesirePaths {
     }
 
     public static func maintainedApronMask(_ state: GameState) -> [Bool] {
+        let key = "\(state.map.seed):\(state.buildings.count):\(state.buildings.map { "\($0.id):\($0.phase.rawValue):\($0.origin.x),\($0.origin.y)" }.joined(separator: "|"))"
+        apronLock.lock()
+        if apronKey == key, apronMask.count == tileCount(for: state.map) {
+            let hit = apronMask
+            apronLock.unlock()
+            return hit
+        }
+        apronLock.unlock()
+
         let count = tileCount(for: state.map)
         var mask = Array(repeating: false, count: count)
         let occupied = state.occupiedTiles()
@@ -378,6 +390,10 @@ public enum DesirePaths {
                 }
             }
         }
+        apronLock.lock()
+        apronKey = key
+        apronMask = mask
+        apronLock.unlock()
         return mask
     }
 
