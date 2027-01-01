@@ -188,6 +188,7 @@ enum WallMesh3D {
         } else {
             library.requestLoad("buildings/wall")
             let node = SCNNode(geometry: fallbackWallGeometry)
+            node.name = "placeholder-wall"
             node.position.y = fallbackHeight * 0.5
             if axis == .northSouth {
                 node.eulerAngles.y = Float.pi / 2

@@ -554,10 +554,8 @@ final class Castle3DScene: Scene3DWorld {
 
     private func refreshBuildings(_ session: GameSession, time: TimeInterval) {
         let reloc = session.relocatingBuildingID ?? -1
-        let signature = "reloc:\(reloc) ready:\(library.isReady) rev:\(library.revision) count:\(session.state.buildings.count)"
+        buildingSignature = "reloc:\(reloc) ready:\(library.isReady) rev:\(library.revision) count:\(session.state.buildings.count)"
         var liveIDs = Set<Int>()
-        var dirty = signature != buildingSignature
-        buildingSignature = signature
 
         for building in session.state.buildings {
             liveIDs.insert(building.id)
@@ -568,12 +566,23 @@ final class Castle3DScene: Scene3DWorld {
                 }
                 continue
             }
-            let nodeSignature = buildingNodeSignature(building, session: session)
-            if buildingNodeSignatures[building.id] == nodeSignature, buildingNodes[building.id] != nil {
+            let loadedKeys = loadedModelKeys(for: building)
+            let requiredKeys = BuildingVisualSync.requiredStaticModelKeys(kind: building.kind, phase: building.phase)
+            let nodeSignature = buildingNodeSignature(building, session: session, loadedModelKeys: loadedKeys)
+            let existing = buildingNodes[building.id]
+            let needsRebuild = BuildingVisualSync.shouldRebuildNode(
+                existingSignature: buildingNodeSignatures[building.id],
+                newSignature: nodeSignature,
+                nodePresent: existing != nil
+            ) || BuildingVisualSync.mustRefreshPlaceholder(
+                showingFallback: existing.map(nodeShowsFallbackPlaceholder) ?? false,
+                requiredKeys: requiredKeys,
+                loadedModelKeys: loadedKeys
+            )
+            if !needsRebuild {
                 continue
             }
-            dirty = true
-            buildingNodes[building.id]?.removeFromParentNode()
+            existing?.removeFromParentNode()
             let node = makeBuildingNode(building, session: session)
             buildingNodes[building.id] = node
             buildingNodeSignatures[building.id] = nodeSignature
@@ -584,26 +593,56 @@ final class Castle3DScene: Scene3DWorld {
             node.removeFromParentNode()
             buildingNodes.removeValue(forKey: id)
             buildingNodeSignatures.removeValue(forKey: id)
-            dirty = true
         }
-        _ = dirty
         _ = time
     }
 
-    private func buildingNodeSignature(_ building: Building, session: GameSession) -> String {
-        var signature = "\(building.id):\(building.kind.rawValue):\(building.phase.rawValue):\(building.rotation):\(building.level):\(building.origin.x),\(building.origin.y)"
+    private func loadedModelKeys(for building: Building) -> Set<String> {
+        Set(
+            BuildingVisualSync.requiredStaticModelKeys(kind: building.kind, phase: building.phase)
+                .filter { library.hasStaticAsset($0) }
+        )
+    }
+
+    private func nodeShowsFallbackPlaceholder(_ node: SCNNode) -> Bool {
+        if node.name?.hasPrefix("placeholder-") == true {
+            return true
+        }
+        var found = false
+        node.enumerateChildNodes { child, stop in
+            if child.name?.hasPrefix("placeholder-") == true {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    private func buildingNodeSignature(_ building: Building, session: GameSession, loadedModelKeys: Set<String>) -> String {
+        var wallNeighborToken: String?
+        var towerConnectionCount: Int?
         if building.kind == .wall {
             let links = WallLink.neighbors(at: building.origin, state: session.state)
-            signature += ":\(links.north?.rawValue ?? "-"),\(links.south?.rawValue ?? "-"),\(links.east?.rawValue ?? "-"),\(links.west?.rawValue ?? "-")"
+            wallNeighborToken = "\(links.north?.rawValue ?? "-"),\(links.south?.rawValue ?? "-"),\(links.east?.rawValue ?? "-"),\(links.west?.rawValue ?? "-")"
         } else if building.kind == .defenseTower {
             let faces = WallLink.towerFaceConnections(
                 origin: building.origin,
                 size: building.footprint,
                 occupancy: WallMesh3D.occupancy(from: session.state.buildings)
             )
-            signature += ":\(faces.connectionCount)"
+            towerConnectionCount = faces.connectionCount
         }
-        return signature
+        return BuildingVisualSync.nodeSignature(
+            id: building.id,
+            kind: building.kind,
+            phase: building.phase,
+            rotation: building.rotation,
+            level: building.level,
+            origin: building.origin,
+            wallNeighborToken: wallNeighborToken,
+            towerConnectionCount: towerConnectionCount,
+            loadedModelKeys: loadedModelKeys
+        )
     }
 
     private func makeBuildingNode(_ building: Building, session: GameSession) -> SCNNode {

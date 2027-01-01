@@ -372,7 +372,7 @@ struct UnitCommandBar: View {
                         .clashText()
                 }
                 Spacer(minLength: 8)
-                MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
+                MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true, iconOnly: true) {
                     session.deselectUnits()
                     session.bump()
                 }
