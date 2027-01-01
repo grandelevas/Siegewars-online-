@@ -117,7 +117,7 @@ struct PlayScreen: View {
                         .padding(.leading, villageRailClearance)
                 }
                 if let id = session.selectedBuildingID, let building = session.state.building(id: id), !session.layoutEditMode, session.placingKind == nil {
-                    BuildingPanel(building: building)
+                    BuildingPanel(building: building, minimapClearance: villageMinimapClearance)
                         .padding(.leading, villageRailClearance)
                 }
                 if session.selectedPathInspection != nil, session.selectedBuildingID == nil, !session.hasSelectedUnit, session.placingKind == nil, !session.layoutEditMode {

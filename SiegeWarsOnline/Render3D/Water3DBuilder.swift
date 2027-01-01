@@ -68,6 +68,8 @@ enum Water3DBuilder {
         let node = SCNNode(geometry: geometry)
         node.name = "water3D"
         node.castsShadow = false
+        // Draw after the path overlay so shoreline sand cannot cover the water plane.
+        node.renderingOrder = 12
         return node
     }
 
@@ -86,9 +88,9 @@ enum Water3DBuilder {
     private static func waterVertexColor(depth: Float, shoreline: Bool) -> SIMD4<Float> {
         let d = max(depth, 0)
         let shore = max(0, min(1, 1 - d / 1.6))
-        let shallow = SIMD3<Float>(0.55, 0.86, 0.78)
-        let turquoise = SIMD3<Float>(0.12, 0.68, 0.70)
-        let deep = SIMD3<Float>(0.05, 0.32, 0.40)
+        let shallow = SIMD3<Float>(0.62, 0.92, 0.86)
+        let turquoise = SIMD3<Float>(0.16, 0.76, 0.78)
+        let deep = SIMD3<Float>(0.07, 0.40, 0.52)
         var rgb = mix(shallow, turquoise, min(1, d / 1.1))
         rgb = mix(rgb, deep, min(1, max(0, (d - 1.1) / 2.2)))
         let foam = shoreline ? max(0, min(1, (0.22 - d) / 0.22)) * 0.72 : shore * 0.18
@@ -113,9 +115,11 @@ enum Water3DBuilder {
         material.metalness.contents = 0.08
         material.roughness.contents = 0.12
         material.specular.contents = UIColor(white: 0.92, alpha: 1)
-        material.transparency = 0.78
+        material.transparency = 0.92
+        material.transparencyMode = .aOne
         material.blendMode = .alpha
         material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = true
         material.isDoubleSided = true
         material.locksAmbientWithDiffuse = true
         return material
@@ -181,9 +185,9 @@ private struct WaterMaps {
                 let caustic = pow(max(0, sin(u * 40) * sin(v * 36)), 4)
                 height[y * size + x] = wave * 0.65 + caustic * 0.35
                 let i = (y * size + x) * 4
-                diffuse[i] = UInt8(min(255, Int((0.10 + wave * 0.08 + caustic * 0.10) * 255)))
-                diffuse[i + 1] = UInt8(min(255, Int((0.62 + wave * 0.10 + caustic * 0.12) * 255)))
-                diffuse[i + 2] = UInt8(min(255, Int((0.66 + wave * 0.08 + caustic * 0.10) * 255)))
+                diffuse[i] = UInt8(min(255, Int((0.18 + wave * 0.10 + caustic * 0.12) * 255)))
+                diffuse[i + 1] = UInt8(min(255, Int((0.72 + wave * 0.10 + caustic * 0.12) * 255)))
+                diffuse[i + 2] = UInt8(min(255, Int((0.76 + wave * 0.08 + caustic * 0.10) * 255)))
                 diffuse[i + 3] = 255
             }
         }
