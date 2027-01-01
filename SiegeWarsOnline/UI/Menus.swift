@@ -846,7 +846,7 @@ struct BuildingPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 actionTiles
             }
-            MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
+            MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true, iconOnly: true) {
                 session.selectedBuildingID = nil
                 session.bump()
             }
@@ -1102,7 +1102,7 @@ struct PathPanel: View {
                         session.upgradeSelectedPath()
                     }
                 }
-                MedievalTileButton(title: "×", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true) {
+                MedievalTileButton(title: "Zamknij", systemImage: "xmark", tint: MedievalTheme.crimson, compact: true, iconOnly: true) {
                     session.deselectPath()
                     session.bump()
                 }
