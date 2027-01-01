@@ -55,6 +55,12 @@ final class GameSession: ObservableObject {
     private let saveQueue = DispatchQueue(label: "siegewars.save", qos: .utility)
     private var saveInFlight = false
     private var saveQueued = false
+    private var cachedWallOccupancy: Set<GridPoint>?
+    private var cachedWallOccupancyBuildingCount = -1
+    private var cachedWallLinePlan: WallLine.Plan?
+    private var cachedWallLinePlanStart: GridPoint?
+    private var cachedWallLinePlanEnd: GridPoint?
+    private var cachedWallLinePlanBuildingCount = -1
 
     let engine = GameEngine()
     private var timer: Timer?
@@ -485,6 +491,7 @@ final class GameSession: ObservableObject {
             wallLineStart = draft.origin
             wallLineEnd = draft.origin
             wallLineAwaitingEnd = true
+            invalidateWallLineCache()
             placementHint = "Wskaż początek muru, potem koniec. Możesz też przeciągnąć linię."
         } else if let deposit = DepositKind.matching(building: kind) {
             let tiles = Deposits.highlightTiles(for: kind, on: state.map)
@@ -502,7 +509,18 @@ final class GameSession: ObservableObject {
     var wallLinePlan: WallLine.Plan? {
         guard placingKind == .wall, let start = wallLineStart ?? previewOrigin else { return nil }
         let end = wallLineEnd ?? start
-        return WallLine.plan(from: start, to: end, state: state)
+        if let cached = cachedWallLinePlan,
+           cachedWallLinePlanStart == start,
+           cachedWallLinePlanEnd == end,
+           cachedWallLinePlanBuildingCount == state.buildings.count {
+            return cached
+        }
+        let plan = WallLine.plan(from: start, to: end, state: state, occupied: wallOccupancy())
+        cachedWallLinePlan = plan
+        cachedWallLinePlanStart = start
+        cachedWallLinePlanEnd = end
+        cachedWallLinePlanBuildingCount = state.buildings.count
+        return plan
     }
 
     func tapWallLine(_ point: GridPoint) {
@@ -512,6 +530,9 @@ final class GameSession: ObservableObject {
             previewOrigin = point
             wallLineAwaitingEnd = true
             placementHint = "Wskaż koniec muru albo przeciągnij linię."
+        } else if wallLineEnd == point {
+            wallLineAwaitingEnd = false
+            return
         } else {
             wallLineEnd = point
             previewOrigin = wallLineStart
@@ -522,6 +543,10 @@ final class GameSession: ObservableObject {
     }
 
     func beginWallLineDrag(at point: GridPoint) {
+        if wallLineStart == point, wallLineEnd == point, wallLineAwaitingEnd {
+            draggingBuilding = true
+            return
+        }
         wallLineStart = point
         wallLineEnd = point
         previewOrigin = point
@@ -533,8 +558,10 @@ final class GameSession: ObservableObject {
     func dragWallLine(to point: GridPoint) {
         guard placingKind == .wall else { return }
         if wallLineStart == nil {
-            wallLineStart = point
+            beginWallLineDrag(at: point)
+            return
         }
+        if wallLineEnd == point { return }
         wallLineEnd = point
         previewOrigin = wallLineStart
         wallLineAwaitingEnd = true
@@ -638,6 +665,26 @@ final class GameSession: ObservableObject {
         wallLineEnd = nil
         wallLineAwaitingEnd = false
         draggingBuilding = false
+        invalidateWallLineCache()
+    }
+
+    private func wallOccupancy() -> Set<GridPoint> {
+        if let cachedWallOccupancy, cachedWallOccupancyBuildingCount == state.buildings.count {
+            return cachedWallOccupancy
+        }
+        let occupied = state.occupiedTiles()
+        cachedWallOccupancy = occupied
+        cachedWallOccupancyBuildingCount = state.buildings.count
+        return occupied
+    }
+
+    private func invalidateWallLineCache() {
+        cachedWallOccupancy = nil
+        cachedWallOccupancyBuildingCount = -1
+        cachedWallLinePlan = nil
+        cachedWallLinePlanStart = nil
+        cachedWallLinePlanEnd = nil
+        cachedWallLinePlanBuildingCount = -1
     }
 
     func cancelPlacement() {

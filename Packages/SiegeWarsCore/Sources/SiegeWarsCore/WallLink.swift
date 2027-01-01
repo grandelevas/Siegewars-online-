@@ -127,9 +127,16 @@ public enum WallLink {
     }
 
     public static func refreshWallRotations(_ state: inout GameState) {
+        var occupancy: [GridPoint: BuildingKind] = [:]
+        occupancy.reserveCapacity(state.buildings.count)
+        for building in state.buildings where isConnector(building.kind) {
+            for tile in building.tiles {
+                occupancy[tile] = building.kind
+            }
+        }
         for index in state.buildings.indices where state.buildings[index].kind == .wall {
             let tile = state.buildings[index].origin
-            state.buildings[index].rotation = neighbors(at: tile, state: state).quarterTurns
+            state.buildings[index].rotation = neighbors(at: tile) { occupancy[$0] }.quarterTurns
         }
     }
 

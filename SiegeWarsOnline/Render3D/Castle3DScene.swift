@@ -15,8 +15,12 @@ final class Castle3DScene: Scene3DWorld {
     private let buildingRoot = SCNNode()
     private let unitRoot = SCNNode()
     private let overlayRoot = SCNNode()
+    private let wallGhostRoot = SCNNode()
     private let statusRoot = SCNNode()
     private let markerRoot = SCNNode()
+    private var wallGhostPool: [SCNNode] = []
+    private var wallGhostSignature = ""
+    private var lastWallDragTile: GridPoint?
     private var mapSeed: UInt64?
     private var treeSignature = ""
     private var buildingSignature = ""
@@ -68,9 +72,10 @@ final class Castle3DScene: Scene3DWorld {
 
     init() {
         lighting.install(in: scnScene)
-        [terrainRoot, waterRoot, natureRoot, wheatRoot, buildingRoot, unitRoot, overlayRoot, statusRoot, markerRoot].forEach {
+        [terrainRoot, waterRoot, natureRoot, wheatRoot, buildingRoot, unitRoot, overlayRoot, wallGhostRoot, statusRoot, markerRoot].forEach {
             scnScene.rootNode.addChildNode($0)
         }
+        wallGhostRoot.name = "wallGhostRoot"
         terrainRoot.name = "terrain3D"
         Task.detached(priority: .userInitiated) { [weak self] in
             await Model3DLibrary.shared.loadIfNeeded()
@@ -95,6 +100,7 @@ final class Castle3DScene: Scene3DWorld {
         refreshBuildings(session, time: time)
         refreshUnits(session, time: time)
         refreshOverlay(session)
+        refreshWallLineGhost(session)
         refreshStatusOverlays(session)
         refreshGroundMarkers(session)
         followGroundMarkers(session)
@@ -237,6 +243,7 @@ final class Castle3DScene: Scene3DWorld {
             field: field
         ) else { return }
         if began {
+            lastWallDragTile = tile
             var hitID: Int?
             if session.layoutEditMode {
                 hitID = Scene3DHit.village(
@@ -250,9 +257,16 @@ final class Castle3DScene: Scene3DWorld {
             }
             session.beginBuildingDrag(fingerTile: tile, hitBuildingID: hitID)
         } else if ended {
-            session.dragBuilding(to: tile)
+            if session.placingKind != .wall || lastWallDragTile != tile {
+                session.dragBuilding(to: tile)
+            }
+            lastWallDragTile = nil
             session.endBuildingDrag()
         } else {
+            if session.placingKind == .wall, lastWallDragTile == tile {
+                return
+            }
+            lastWallDragTile = tile
             session.dragBuilding(to: tile)
         }
     }
@@ -1114,9 +1128,6 @@ final class Castle3DScene: Scene3DWorld {
             "\(session.placingKind?.rawValue ?? "-")",
             "\(session.placingRotation)",
             "\(session.previewOrigin?.x ?? -1),\(session.previewOrigin?.y ?? -1)",
-            "\(session.wallLineStart?.x ?? -1),\(session.wallLineStart?.y ?? -1)",
-            "\(session.wallLineEnd?.x ?? -1),\(session.wallLineEnd?.y ?? -1)",
-            "\(session.wallLinePlan?.segmentCount ?? -1)",
             "\(session.selectedBuildingID ?? -1)",
             "\(session.relocatingBuildingID ?? -1)",
             "\(session.relocatingRotation)",
@@ -1146,76 +1157,121 @@ final class Castle3DScene: Scene3DWorld {
             overlayRoot.addChildNode(marker)
         }
         if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
-            if building.kind == .wall {
-                addWallGhost(
-                    session: session,
-                    tile: origin,
-                    valid: session.relocationPreviewIsValid,
-                    extraWallTiles: [origin],
-                    ignoringBuildingID: building.id
-                )
-            } else {
+            if building.kind != .wall {
                 addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
             }
             SCNTransaction.commit()
             return
         }
-        if session.placingKind == .wall, let plan = session.wallLinePlan {
-            addWallLineGhost(session: session, plan: plan)
-        } else if let origin = session.previewOrigin, let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
+        if session.placingKind != .wall,
+           let origin = session.previewOrigin,
+           let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
             addGhost(session: session, kind: kind, origin: origin, rotation: kind == .castle ? 0 : session.placingRotation, valid: session.placementPreviewIsValid)
         }
         SCNTransaction.commit()
     }
 
-    private func addWallLineGhost(session: GameSession, plan: WallLine.Plan) {
-        let validSet = Set(plan.validTiles)
-        let previewTiles = Set(plan.tiles)
-        for tile in plan.tiles where session.state.map.inBounds(tile) {
-            let valid = validSet.contains(tile)
-            addWallGhost(
-                session: session,
-                tile: tile,
-                valid: valid,
-                extraWallTiles: previewTiles,
-                ignoringBuildingID: nil
-            )
-            overlayRoot.addChildNode(
-                tileMarker(
-                    map: session.state.map,
-                    tile: tile,
-                    color: valid ? UIColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 0.4) : UIColor(red: 0.85, green: 0.2, blue: 0.18, alpha: 0.4),
-                    radius: 1.15
-                )
-            )
+    /// Lightweight wall-line preview. Reuses pooled `SCNBox` nodes and only
+    /// moves them when the hovered tile list actually changes.
+    private func refreshWallLineGhost(_ session: GameSession) {
+        let plan = session.placingKind == .wall ? session.wallLinePlan : nil
+        let relocationTile: GridPoint?
+        let relocationValid: Bool
+        if session.layoutEditMode, let building = session.relocatingBuilding, building.kind == .wall, let origin = session.previewOrigin {
+            relocationTile = origin
+            relocationValid = session.relocationPreviewIsValid
+        } else {
+            relocationTile = nil
+            relocationValid = false
         }
-        if session.state.map.inBounds(plan.start) {
-            overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: plan.start, color: UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 0.55), radius: 0.72))
+
+        let signature: String
+        if let plan {
+            signature = "line:\(plan.start.x),\(plan.start.y):\(plan.end.x),\(plan.end.y):\(plan.validTiles.count):\(plan.blockedTiles.count):\(plan.tiles.count)"
+        } else if let relocationTile {
+            signature = "reloc:\(relocationTile.x),\(relocationTile.y):\(relocationValid)"
+        } else {
+            signature = ""
         }
-        if session.state.map.inBounds(plan.end) {
-            overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: plan.end, color: UIColor(red: 0.95, green: 0.82, blue: 0.28, alpha: 0.55), radius: 0.72))
+        guard signature != wallGhostSignature else { return }
+        wallGhostSignature = signature
+
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        if let plan {
+            let valid = Set(plan.validTiles)
+            let tiles = plan.tiles.filter { session.state.map.inBounds($0) }
+            ensureWallGhostPool(count: tiles.count)
+            for (index, tile) in tiles.enumerated() {
+                let node = wallGhostPool[index]
+                node.isHidden = false
+                node.geometry = valid.contains(tile) ? Self.wallGhostValidGeometry : Self.wallGhostInvalidGeometry
+                node.position = World3D.tileCenter(map: session.state.map, tile, lift: 1.2)
+            }
+            hideWallGhosts(from: tiles.count)
+        } else if let relocationTile, session.state.map.inBounds(relocationTile) {
+            ensureWallGhostPool(count: 1)
+            let node = wallGhostPool[0]
+            node.isHidden = false
+            node.geometry = relocationValid ? Self.wallGhostValidGeometry : Self.wallGhostInvalidGeometry
+            node.position = World3D.tileCenter(map: session.state.map, relocationTile, lift: 1.2)
+            hideWallGhosts(from: 1)
+        } else {
+            hideWallGhosts(from: 0)
+        }
+        SCNTransaction.commit()
+    }
+
+    private func ensureWallGhostPool(count: Int) {
+        while wallGhostPool.count < count {
+            let node = SCNNode(geometry: Self.wallGhostValidGeometry)
+            node.name = "wallGhost"
+            node.castsShadow = false
+            wallGhostRoot.addChildNode(node)
+            wallGhostPool.append(node)
         }
     }
 
-    private func addWallGhost(
-        session: GameSession,
-        tile: GridPoint,
-        valid: Bool,
-        extraWallTiles: Set<GridPoint>,
-        ignoringBuildingID: Int?
-    ) {
-        let connections = WallLink.neighbors(
-            at: tile,
-            state: session.state,
-            extraWallTiles: extraWallTiles,
-            ignoringBuildingID: ignoringBuildingID
-        )
-        let ghost = WallMesh3D.makeWallNode(library: library, connections: connections)
-        Material3D.applyGhost(ghost, valid: valid)
-        ghost.position = World3D.tileCenter(map: session.state.map, tile)
-        ghost.name = "ghost"
-        overlayRoot.addChildNode(ghost)
+    private func hideWallGhosts(from index: Int) {
+        guard index < wallGhostPool.count else { return }
+        for i in index..<wallGhostPool.count {
+            wallGhostPool[i].isHidden = true
+        }
     }
+
+    private static let wallGhostValidMaterial: SCNMaterial = {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.diffuse.contents = UIColor(red: 0.28, green: 0.78, blue: 0.38, alpha: 0.55)
+        material.transparency = 0.55
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        return material
+    }()
+
+    private static let wallGhostInvalidMaterial: SCNMaterial = {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.diffuse.contents = UIColor(red: 0.86, green: 0.22, blue: 0.2, alpha: 0.55)
+        material.transparency = 0.55
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        return material
+    }()
+
+    private static let wallGhostValidGeometry: SCNBox = {
+        let box = SCNBox(width: 2.4, height: 2.4, length: 1.15, chamferRadius: 0.04)
+        box.materials = [wallGhostValidMaterial]
+        return box
+    }()
+
+    private static let wallGhostInvalidGeometry: SCNBox = {
+        let box = SCNBox(width: 2.4, height: 2.4, length: 1.15, chamferRadius: 0.04)
+        box.materials = [wallGhostInvalidMaterial]
+        return box
+    }()
 
     private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {
         let size = Catalog.definition(for: kind).footprint.rotated(rotation)
