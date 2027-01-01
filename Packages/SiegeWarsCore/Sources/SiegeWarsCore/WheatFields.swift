@@ -185,11 +185,15 @@ public enum WheatFields {
             path = [start]
         } else {
             let mask = state.unitBlockedMask()
-            path = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) ?? [start, target]
-            if farmerRoutes.count > 200 {
-                farmerRoutes.removeAll(keepingCapacity: true)
+            if let found = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                path = found
+                if farmerRoutes.count > 200 {
+                    farmerRoutes.removeAll(keepingCapacity: true)
+                }
+                farmerRoutes[personID] = (target, path)
+            } else {
+                path = [start, target]
             }
-            farmerRoutes[personID] = (target, path)
         }
         let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(
             on: state,

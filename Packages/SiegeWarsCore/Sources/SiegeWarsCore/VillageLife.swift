@@ -149,6 +149,8 @@ public enum VillageLife {
         }
         if let found, found.count >= 2 {
             path = found
+        } else if Pathfinding.lastSearchSkippedBudget {
+            return [start, goal]
         } else {
             path = [start, goal]
         }
@@ -299,10 +301,22 @@ public enum VillageLife {
     }
 
     public static func wildlifeHomeClusterIndex(animal: Wildlife, clusters: [[GridPoint]]) -> Int? {
+        wildlifeHomeClusterIndex(animal: animal, clusterSets: clusters.map { Set($0) })
+    }
+
+    static func wildlifeHomeClusterIndex(animal: Wildlife, clusterSets: [Set<GridPoint>]) -> Int? {
         let home = GridPoint(Int(animal.homeX.rounded()), Int(animal.homeY.rounded()))
-        return clusters.firstIndex { cluster in
-            cluster.contains { $0.manhattan(to: home) <= 3 }
+        for (index, tiles) in clusterSets.enumerated() {
+            for dy in -3...3 {
+                for dx in -3...3 {
+                    if abs(dx) + abs(dy) > 3 { continue }
+                    if tiles.contains(GridPoint(home.x + dx, home.y + dy)) {
+                        return index
+                    }
+                }
+            }
         }
+        return nil
     }
 
     public static func shouldSpawnWildlife(
@@ -313,7 +327,8 @@ public enum VillageLife {
     ) -> Bool {
         guard cluster.count >= 4 else { return false }
         guard wildlife.count < wildlifeCap else { return false }
-        let local = wildlife.filter { wildlifeHomeClusterIndex(animal: $0, clusters: clusters) == clusterIndex }.count
+        let clusterSets = clusters.map { Set($0) }
+        let local = wildlife.filter { wildlifeHomeClusterIndex(animal: $0, clusterSets: clusterSets) == clusterIndex }.count
         return local < Catalog.wildlifePerForestCluster
     }
 

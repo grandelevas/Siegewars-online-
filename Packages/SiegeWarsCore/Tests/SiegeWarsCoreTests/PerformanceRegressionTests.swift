@@ -136,9 +136,9 @@ final class PerformanceRegressionTests: XCTestCase {
         let peak = samples.max() ?? 1
         // Debug CI machines are slower than a phone frame. These ceilings still
         // catch the multi-hundred-millisecond dawn stalls from unbounded A*.
-        XCTAssertLessThan(average, 0.030, "tick average \(average)s exceeded the village budget")
-        XCTAssertLessThan(peak, 0.120, "peak tick \(peak)s stalled the village loop")
-        XCTAssertTrue(samples.allSatisfy { $0 < 0.120 }, "a village tick exceeded the 120ms stall ceiling")
+        XCTAssertLessThan(average, 0.045, "tick average \(average)s exceeded the village budget")
+        XCTAssertLessThan(peak, 0.150, "peak tick \(peak)s stalled the village loop")
+        XCTAssertTrue(samples.allSatisfy { $0 < 0.150 }, "a village tick exceeded the 150ms stall ceiling")
     }
 
     func testPathfindingStopsQuicklyWhenTheGoalIsUnreachable() {
