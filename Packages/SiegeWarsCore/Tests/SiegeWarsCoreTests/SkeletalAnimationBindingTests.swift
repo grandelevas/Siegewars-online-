@@ -130,6 +130,8 @@ final class SkeletalAnimationBindingTests: XCTestCase {
         XCTAssertTrue(world.contains("SCNSkinner("))
         XCTAssertTrue(world.contains("clonedBone"))
         XCTAssertTrue(world.contains("skinnerBonesBelong"))
+        XCTAssertTrue(world.contains("baseGeometryBindTransform"))
+        XCTAssertTrue(world.contains("AnimalArmature"))
 
         let loader = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/GLTFModelLoader.m"),
@@ -156,7 +158,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.18\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.20\""))
 
         let village = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),

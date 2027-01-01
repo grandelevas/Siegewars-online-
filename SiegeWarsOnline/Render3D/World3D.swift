@@ -212,8 +212,17 @@ enum SceneKitClone {
                     if let skeleton = skinner.skeleton {
                         rebuilt.skeleton = clonedBone(skeleton)
                     } else {
-                        rebuilt.skeleton = clone.childNode(withName: "root", recursively: true) ?? clone
+                        // Quaternius animals omit `skin.skeleton`. SceneKit then
+                        // treats the mesh node as the skeleton, even though the
+                        // leg joints live under AnimalArmature / Main / root.
+                        rebuilt.skeleton =
+                            clone.childNode(withName: "AnimalArmature", recursively: true)
+                            ?? clone.childNode(withName: "Armature", recursively: true)
+                            ?? clone.childNode(withName: "Main", recursively: true)
+                            ?? clone.childNode(withName: "root", recursively: true)
+                            ?? clone
                     }
+                    rebuilt.baseGeometryBindTransform = skinner.baseGeometryBindTransform
                     cloned.geometry = geometry
                     cloned.skinner = rebuilt
                 }
