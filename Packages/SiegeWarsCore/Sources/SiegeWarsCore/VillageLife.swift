@@ -255,8 +255,26 @@ public enum VillageLife {
     }
 
     public static func forestClusters(on map: GameMap) -> [[GridPoint]] {
-        forestClusters(from: Set(map.treeEntities.filter { $0.stage == .mature }.map(\.tile)))
+        let mature = map.treeEntities.filter { $0.stage == .mature }
+        let key = "\(map.seed):\(map.treeEntities.count):\(mature.count)"
+        clusterLock.lock()
+        if clusterCacheKey == key {
+            let hit = clusterCache
+            clusterLock.unlock()
+            return hit
+        }
+        clusterLock.unlock()
+        let built = forestClusters(from: Set(mature.map(\.tile)))
+        clusterLock.lock()
+        clusterCacheKey = key
+        clusterCache = built
+        clusterLock.unlock()
+        return built
     }
+
+    private static let clusterLock = NSLock()
+    private static var clusterCacheKey = ""
+    private static var clusterCache: [[GridPoint]] = []
 
     private static func forestClusters(from mature: Set<GridPoint>) -> [[GridPoint]] {
         var remaining = mature

@@ -8,7 +8,7 @@ public enum Pathfinding {
     /// Hard stop so a blocked 100×100 search cannot flood the whole map.
     public static let maxExpansions = 2_400
     /// Live village ticks may start only a few new A* searches.
-    public static let tickSearchBudget = 6
+    public static let tickSearchBudget = 4
 
     private static let budgetLock = NSLock()
     private static var budgetRemaining = Int.max
@@ -77,28 +77,30 @@ public enum Pathfinding {
         guard map.inBounds(start), map.inBounds(goal) else { return nil }
         guard consumeSearchBudget() else { return nil }
 
+        SearchBuffers.lock.lock()
+        defer { SearchBuffers.lock.unlock() }
         let count = map.size * map.size
-        var cameFrom = Array(repeating: -1, count: count)
-        var gScore = Array(repeating: Int.max, count: count)
-        var closed = Array(repeating: false, count: count)
+        SearchBuffers.prepare(count: count)
         var heap = MinHeap()
         let weighted = stepCosts?.count == count
         let costs = weighted ? stepCosts! : []
         let minOrtho = weighted ? minimumCost(in: costs) : grassOrthoCost
 
         let startIndex = map.index(start)
-        gScore[startIndex] = 0
+        SearchBuffers.cameFrom[startIndex] = -1
+        SearchBuffers.gScore[startIndex] = 0
+        SearchBuffers.seen[startIndex] = SearchBuffers.generation
         heap.push(HeapNode(index: startIndex, f: heuristic(start, goal, minOrtho: minOrtho)))
 
         let size = map.size
         var expansions = 0
         while let current = heap.pop() {
-            if closed[current.index] { continue }
-            closed[current.index] = true
+            if SearchBuffers.closed[current.index] == SearchBuffers.generation { continue }
+            SearchBuffers.closed[current.index] = SearchBuffers.generation
             expansions += 1
             if expansions > maxExpansions { return nil }
             if current.index == map.index(goal) {
-                return reconstruct(cameFrom: cameFrom, map: map, current: current.index)
+                return reconstruct(cameFrom: SearchBuffers.cameFrom, map: map, current: current.index)
             }
             let cx = current.index % size
             let cy = current.index / size
@@ -109,7 +111,7 @@ public enum Pathfinding {
                 let ny = cy + neighborDY[direction]
                 if nx < 0 || ny < 0 || nx >= size || ny >= size { continue }
                 let nIndex = ny * size + nx
-                if closed[nIndex] { continue }
+                if SearchBuffers.closed[nIndex] == SearchBuffers.generation { continue }
                 let isGoal = nx == goal.x && ny == goal.y
                 if blockedMask[nIndex] && !(isGoal && allowGoalBlocked) { continue }
                 let diagonal = neighborDX[direction] != 0 && neighborDY[direction] != 0
@@ -120,10 +122,13 @@ public enum Pathfinding {
                 }
                 let ortho = weighted ? max(1, costs[nIndex]) : grassOrthoCost
                 let step = diagonal ? (ortho * 14) / 10 : ortho
-                let tentative = gScore[current.index] + step
-                if tentative < gScore[nIndex] {
-                    cameFrom[nIndex] = current.index
-                    gScore[nIndex] = tentative
+                let currentScore = SearchBuffers.gScore[current.index]
+                let tentative = currentScore + step
+                let known = SearchBuffers.seen[nIndex] == SearchBuffers.generation ? SearchBuffers.gScore[nIndex] : Int.max
+                if tentative < known {
+                    SearchBuffers.seen[nIndex] = SearchBuffers.generation
+                    SearchBuffers.cameFrom[nIndex] = current.index
+                    SearchBuffers.gScore[nIndex] = tentative
                     let neighbor = GridPoint(nx, ny)
                     heap.push(HeapNode(index: nIndex, f: tentative + heuristic(neighbor, goal, minOrtho: minOrtho)))
                 }
@@ -275,6 +280,32 @@ public enum Pathfinding {
             path.append(map.point(at: cursor))
         }
         return path.reversed()
+    }
+
+    /// Reused A* tables. Generation stamps avoid clearing 10,000 slots on every search.
+    private enum SearchBuffers {
+        static let lock = NSLock()
+        static var generation = 1
+        static var cameFrom: [Int] = []
+        static var gScore: [Int] = []
+        static var seen: [Int] = []
+        static var closed: [Int] = []
+
+        static func prepare(count: Int) {
+            if cameFrom.count != count {
+                cameFrom = Array(repeating: -1, count: count)
+                gScore = Array(repeating: Int.max, count: count)
+                seen = Array(repeating: 0, count: count)
+                closed = Array(repeating: 0, count: count)
+                generation = 1
+            }
+            generation += 1
+            if generation == Int.max {
+                seen = Array(repeating: 0, count: count)
+                closed = Array(repeating: 0, count: count)
+                generation = 1
+            }
+        }
     }
 
     private struct HeapNode {
