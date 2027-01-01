@@ -75,6 +75,7 @@ struct MedievalTileButton: View {
     var selected: Bool = false
     var compact: Bool = false
     var fillsWidth: Bool = false
+    var iconOnly: Bool = false
     var action: () -> Void
 
     var body: some View {
@@ -87,12 +88,14 @@ struct MedievalTileButton: View {
                         .frame(width: compact ? 16 : 20, height: compact ? 16 : 20)
                 } else {
                     Image(systemName: systemImage)
-                        .font(.system(size: compact ? 15 : 18, weight: .bold))
+                        .font(.system(size: iconOnly ? (compact ? 18 : 20) : (compact ? 15 : 18), weight: .bold))
                 }
-                Text(title)
-                    .font(.system(size: compact ? 10 : 11, weight: .heavy))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if !iconOnly {
+                    Text(title)
+                        .font(.system(size: compact ? 10 : 11, weight: .heavy))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .foregroundStyle(.white)
             .frame(minWidth: compact ? 50 : 70, maxWidth: fillsWidth ? .infinity : nil, minHeight: compact ? 42 : 58)

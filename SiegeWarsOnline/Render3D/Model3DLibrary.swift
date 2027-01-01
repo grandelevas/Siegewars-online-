@@ -75,6 +75,12 @@ final class Model3DLibrary: @unchecked Sendable {
         }
     }
 
+    func hasStaticAsset(_ key: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return staticRoots[key] != nil
+    }
+
     func instantiateStatic(_ key: String) -> SCNNode? {
         lock.lock()
         let root = staticRoots[key]
