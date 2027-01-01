@@ -235,19 +235,35 @@ public final class GameEngine: @unchecked Sendable {
         guard plan.hasEnoughStone(in: state) else {
             return .insufficientResources
         }
+        let def = Catalog.definition(for: .wall)
+        var occupied = state.occupiedTiles()
         var placed = 0
         for tile in plan.validTiles {
-            if placeBuilding(kind: .wall, origin: tile, rotation: 0) == nil {
-                placed += 1
-            }
+            guard occupied.insert(tile).inserted else { continue }
+            let id = state.allocateBuildingID()
+            state.buildCounter += 1
+            state.buildings.append(
+                Building(
+                    id: id,
+                    kind: .wall,
+                    origin: tile,
+                    rotation: 0,
+                    neededPlanks: def.planksCost,
+                    neededStone: def.stoneCost,
+                    buildOrder: state.buildCounter
+                )
+            )
+            placed += 1
         }
         if placed == 0 {
             return .occupied
         }
+        BuildQueue.normalizeRanks(&state)
         WallLink.refreshWallRotations(&state)
         state.statusMessage = placed == 1
             ? "Plac budowy: Mur."
             : "Plac budowy: Mur ×\(placed)."
+        TutorialLogic.refresh(&state)
         return nil
     }
 

@@ -16,7 +16,8 @@ public enum Placement {
         kind: BuildingKind,
         origin: GridPoint,
         rotation: Int,
-        state: GameState
+        state: GameState,
+        occupied: Set<GridPoint>? = nil
     ) -> PlacementError? {
         if kind == .castle {
             if state.mapLocked { return .castleAlreadyPlaced }
@@ -25,7 +26,7 @@ public enum Placement {
         }
 
         let tiles = footprintTiles(kind: kind, origin: origin, rotation: rotation)
-        let occupied = state.occupiedTiles()
+        let occupied = occupied ?? state.occupiedTiles()
         for tile in tiles {
             if !state.map.inBounds(tile) { return .outOfBounds }
             if occupied.contains(tile) { return .occupied }

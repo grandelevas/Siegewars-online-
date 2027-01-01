@@ -249,6 +249,45 @@ final class WallLineTests: XCTestCase {
         }
     }
 
+    func testThirtySegmentWallLinePlansAndPlacesInMilliseconds() {
+        let engine = makeEngine()
+        var start: GridPoint?
+        var end: GridPoint?
+        outer: for y in 8..<90 {
+            for x in 4..<68 {
+                let candidate = GridPoint(x, y)
+                let finish = GridPoint(x + 29, y)
+                let run = WallLine.tiles(from: candidate, to: finish)
+                if run.count == 30, run.allSatisfy({ WallLine.isValidWallTile($0, state: engine.state) }) {
+                    start = candidate
+                    end = finish
+                    break outer
+                }
+            }
+        }
+        guard let start, let end else {
+            XCTFail("No 30-tile plains run for a wall line")
+            return
+        }
+
+        engine.state.castleStorage = Inventory([.stone: 200])
+        let occupied = engine.state.occupiedTiles()
+        let planStarted = Date()
+        var lastPlan = WallLine.plan(from: start, to: end, state: engine.state, occupied: occupied)
+        for _ in 0..<40 {
+            lastPlan = WallLine.plan(from: start, to: end, state: engine.state, occupied: occupied)
+        }
+        let planElapsed = Date().timeIntervalSince(planStarted)
+        XCTAssertEqual(lastPlan.segmentCount, 30)
+        XCTAssertLessThan(planElapsed, 0.050, "40 cached 30-segment wall plans took \(planElapsed)s")
+
+        let placeStarted = Date()
+        XCTAssertNil(engine.placeWallLine(from: start, to: end))
+        let placeElapsed = Date().timeIntervalSince(placeStarted)
+        XCTAssertEqual(engine.state.buildings.filter { $0.kind == .wall }.count, 30)
+        XCTAssertLessThan(placeElapsed, 0.050, "placing a 30-segment wall line took \(placeElapsed)s")
+    }
+
     func testWallPlacementHUDAndMeshesStayCompactAndContinuous() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
@@ -266,8 +305,17 @@ final class WallLineTests: XCTestCase {
         let village = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"), encoding: .utf8)
         XCTAssertTrue(village.contains("WallMesh3D.makeWallNode"))
         XCTAssertTrue(village.contains("WallLink.neighbors"))
+        XCTAssertTrue(village.contains("wallGhostPool"))
+        XCTAssertTrue(village.contains("wallGhostValidGeometry"))
+        XCTAssertTrue(village.contains("refreshWallLineGhost"))
+        XCTAssertFalse(village.contains("addWallLineGhost"))
         XCTAssertFalse(village.contains("SCNShaderModifier"))
         XCTAssertFalse(village.contains("import GLTFKit2"))
+
+        let session = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/Game/GameSession.swift"), encoding: .utf8)
+        XCTAssertTrue(session.contains("if wallLineEnd == point { return }"))
+        XCTAssertTrue(session.contains("cachedWallLinePlan"))
+        XCTAssertTrue(session.contains("occupied: wallOccupancy()"))
 
         let mesh = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/Render3D/WallMesh3D.swift"), encoding: .utf8)
         XCTAssertTrue(mesh.contains("spanMeters = tileMeters * 1.08"))

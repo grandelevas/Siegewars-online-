@@ -48,15 +48,21 @@ public enum WallLine {
         candidateRuns(from: start, to: end).first ?? [start]
     }
 
-    public static func plan(from start: GridPoint, to end: GridPoint, state: GameState) -> Plan {
+    public static func plan(
+        from start: GridPoint,
+        to end: GridPoint,
+        state: GameState,
+        occupied: Set<GridPoint>? = nil
+    ) -> Plan {
+        let occupied = occupied ?? state.occupiedTiles()
         let runs = candidateRuns(from: start, to: end)
         let chosen = runs.max { lhs, rhs in
-            validCount(lhs, state: state) < validCount(rhs, state: state)
+            validCount(lhs, state: state, occupied: occupied) < validCount(rhs, state: state, occupied: occupied)
         } ?? [start]
         var valid: [GridPoint] = []
         var blocked: [GridPoint] = []
         for tile in chosen {
-            if isValidWallTile(tile, state: state) {
+            if isValidWallTile(tile, state: state, occupied: occupied) {
                 valid.append(tile)
             } else {
                 blocked.append(tile)
@@ -80,12 +86,16 @@ public enum WallLine {
         return (def.planksCost * segments, def.stoneCost * segments)
     }
 
-    public static func isValidWallTile(_ tile: GridPoint, state: GameState) -> Bool {
-        Placement.validate(kind: .wall, origin: tile, rotation: 0, state: state) == nil
+    public static func isValidWallTile(
+        _ tile: GridPoint,
+        state: GameState,
+        occupied: Set<GridPoint>? = nil
+    ) -> Bool {
+        Placement.validate(kind: .wall, origin: tile, rotation: 0, state: state, occupied: occupied) == nil
     }
 
-    private static func validCount(_ tiles: [GridPoint], state: GameState) -> Int {
-        tiles.reduce(0) { $0 + (isValidWallTile($1, state: state) ? 1 : 0) }
+    private static func validCount(_ tiles: [GridPoint], state: GameState, occupied: Set<GridPoint>) -> Int {
+        tiles.reduce(0) { $0 + (isValidWallTile($1, state: state, occupied: occupied) ? 1 : 0) }
     }
 
     private static func candidateRuns(from start: GridPoint, to end: GridPoint) -> [[GridPoint]] {
