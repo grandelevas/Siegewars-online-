@@ -239,11 +239,22 @@ final class Battle3DScene: Scene3DWorld {
         for building in battle.buildings where building.hp > 0 {
             let explored = battle.fog.isExplored(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) || battle.scoutReveal.contains(building.id)
             guard explored else { continue }
+            let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
+            let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
+            let size = GridSize(width, height)
+            if building.kind == .wall {
+                let connections = WallLink.neighbors(at: building.origin, occupancy: WallMesh3D.occupancy(from: battle.buildings))
+                let wall = WallMesh3D.makeWallNode(library: library, connections: connections)
+                wall.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
+                    wall.opacity = 0.55
+                }
+                GroundMarkers3D.attachContactShadow(to: wall, radius: 1.3, y: 0.05)
+                buildingRoot.addChildNode(wall)
+                continue
+            }
             guard let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") else {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
-                let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
-                let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
-                let size = GridSize(width, height)
                 let box = SCNBox(
                     width: CGFloat(max(size.width, 1)) * CGFloat(Heightfield3D.metersPerTile) * 0.72,
                     height: building.kind == .castle ? 6.4 : 3.2,
@@ -262,9 +273,6 @@ final class Battle3DScene: Scene3DWorld {
                 buildingRoot.addChildNode(placeholder)
                 continue
             }
-            let width = (building.tiles.map(\.x).max() ?? building.origin.x) - building.origin.x + 1
-            let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
-            let size = GridSize(width, height)
             model.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
             model.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             let damage = 1 - Float(building.hp) / Float(max(1, building.maxHP))

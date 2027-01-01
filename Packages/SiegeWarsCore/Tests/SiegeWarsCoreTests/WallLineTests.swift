@@ -121,4 +121,143 @@ final class WallLineTests: XCTestCase {
         XCTAssertNotNil(engine.state.building(at: end))
         XCTAssertEqual(engine.state.buildings.filter { $0.kind == .wall }.count, 3)
     }
+
+    func testConfirmRequiresEnoughStoneForTheWholeLine() {
+        let engine = makeEngine()
+        let start = firstValidWall(engine: engine)
+        var end = start
+        for delta in 1...4 {
+            let candidate = GridPoint(start.x + delta, start.y)
+            if WallLine.isValidWallTile(candidate, state: engine.state) {
+                end = candidate
+            }
+        }
+        let plan = WallLine.plan(from: start, to: end, state: engine.state)
+        XCTAssertGreaterThan(plan.neededStone, 0)
+        XCTAssertTrue(plan.canConfirm(in: engine.state))
+
+        engine.state.castleStorage = Inventory([.stone: plan.neededStone - 1])
+        let short = WallLine.plan(from: start, to: end, state: engine.state)
+        XCTAssertTrue(short.isValid)
+        XCTAssertFalse(short.hasEnoughStone(in: engine.state))
+        XCTAssertFalse(short.canConfirm(in: engine.state))
+        XCTAssertEqual(engine.placeWallLine(from: start, to: end), .insufficientResources)
+        XCTAssertNil(engine.state.building(at: start))
+    }
+
+    func testWallLinkOrientsStraightRunsAndMarksCornersJunctionsAndStructures() {
+        var occupancy: [GridPoint: BuildingKind] = [:]
+        for x in 4...8 {
+            occupancy[GridPoint(x, 6)] = .wall
+        }
+        occupancy[GridPoint(8, 7)] = .wall
+        occupancy[GridPoint(8, 8)] = .wall
+        occupancy[GridPoint(3, 6)] = .gate
+        occupancy[GridPoint(8, 5)] = .defenseTower
+
+        func neighbors(_ x: Int, _ y: Int) -> WallLink.Neighbors {
+            WallLink.neighbors(at: GridPoint(x, y)) { occupancy[$0] }
+        }
+
+        let straight = neighbors(6, 6)
+        XCTAssertEqual(straight.primaryAxis, .eastWest)
+        XCTAssertEqual(straight.quarterTurns, 0)
+        XCTAssertEqual(straight.yawRadians, 0)
+        XCTAssertFalse(straight.needsPillar)
+        XCTAssertTrue(straight.runsEastWest)
+        XCTAssertFalse(straight.runsNorthSouth)
+
+        let corner = neighbors(8, 6)
+        XCTAssertTrue(corner.isCorner)
+        XCTAssertTrue(corner.needsPillar)
+        XCTAssertTrue(corner.runsEastWest)
+        XCTAssertTrue(corner.runsNorthSouth)
+
+        occupancy[GridPoint(8, 6)] = .wall
+        occupancy[GridPoint(7, 6)] = .wall
+        occupancy[GridPoint(9, 6)] = .wall
+        occupancy[GridPoint(8, 7)] = .wall
+        let junction = neighbors(8, 6)
+        XCTAssertTrue(junction.isJunction)
+        XCTAssertTrue(junction.needsPillar)
+
+        let gateJoin = neighbors(4, 6)
+        XCTAssertEqual(gateJoin.west, .gate)
+        XCTAssertTrue(gateJoin.touchesStructure)
+        XCTAssertTrue(gateJoin.needsPillar)
+
+        occupancy[GridPoint(10, 10)] = .wall
+        occupancy[GridPoint(10, 11)] = .wall
+        occupancy[GridPoint(10, 12)] = .wall
+        let vertical = neighbors(10, 11)
+        XCTAssertEqual(vertical.primaryAxis, .northSouth)
+        XCTAssertEqual(vertical.quarterTurns, 1)
+        XCTAssertEqual(vertical.yawRadians, Float.pi / 2, accuracy: 0.0001)
+        XCTAssertFalse(vertical.needsPillar)
+
+        let isolated = WallLink.neighbors(at: GridPoint(20, 20)) { _ in nil }
+        XCTAssertTrue(isolated.isIsolated)
+        XCTAssertTrue(isolated.needsPillar)
+        XCTAssertEqual(isolated.primaryAxis, .eastWest)
+    }
+
+    func testPlacedWallLineStoresNeighborAwareRotations() {
+        let engine = makeEngine()
+        var start: GridPoint?
+        var end: GridPoint?
+        outer: for y in 0..<86 {
+            for x in 0..<90 {
+                let candidate = GridPoint(x, y)
+                let next = GridPoint(x, y + 3)
+                if WallLine.isValidWallTile(candidate, state: engine.state),
+                   WallLine.isValidWallTile(GridPoint(x, y + 1), state: engine.state),
+                   WallLine.isValidWallTile(GridPoint(x, y + 2), state: engine.state),
+                   WallLine.isValidWallTile(next, state: engine.state) {
+                    start = candidate
+                    end = next
+                    break outer
+                }
+            }
+        }
+        guard let start, let end else {
+            XCTFail("No vertical wall run")
+            return
+        }
+        XCTAssertNil(engine.placeWallLine(from: start, to: end))
+        let walls = engine.state.buildings.filter {
+            $0.kind == .wall && $0.origin.x == start.x && $0.origin.y >= start.y && $0.origin.y <= end.y
+        }
+        XCTAssertEqual(walls.count, 4)
+        for wall in walls {
+            XCTAssertEqual(wall.rotation, 1, "vertical wall at \(wall.origin) should face north-south")
+        }
+    }
+
+    func testWallPlacementHUDAndMeshesStayCompactAndContinuous() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let hud = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/UI/RootView.swift"), encoding: .utf8)
+        XCTAssertTrue(hud.contains("wallLineStatusPill"))
+        XCTAssertTrue(hud.contains("villageMinimapClearance"))
+        XCTAssertTrue(hud.contains("fixedSize(horizontal: true, vertical: false)"))
+        XCTAssertTrue(hud.contains("MedievalTileButton(title: confirmTitle, systemImage: \"checkmark\", tint: MedievalTheme.moss, enabled: session.placementPreviewIsValid, compact: true)"))
+        XCTAssertTrue(hud.contains("MedievalTileButton(title: \"Anuluj\", systemImage: \"xmark\", tint: MedievalTheme.crimson, compact: true)"))
+
+        let village = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"), encoding: .utf8)
+        XCTAssertTrue(village.contains("WallMesh3D.makeWallNode"))
+        XCTAssertTrue(village.contains("WallLink.neighbors"))
+        XCTAssertFalse(village.contains("SCNShaderModifier"))
+        XCTAssertFalse(village.contains("import GLTFKit2"))
+
+        let mesh = try String(contentsOf: root.appendingPathComponent("SiegeWarsOnline/Render3D/WallMesh3D.swift"), encoding: .utf8)
+        XCTAssertTrue(mesh.contains("spanMeters = tileMeters * 1.08"))
+        XCTAssertTrue(mesh.contains("needsPillar"))
+        XCTAssertTrue(mesh.contains("pillarGeometry"))
+        XCTAssertFalse(mesh.contains("SCNShaderModifier"))
+        XCTAssertFalse(mesh.contains("import GLTFKit2"))
+    }
 }

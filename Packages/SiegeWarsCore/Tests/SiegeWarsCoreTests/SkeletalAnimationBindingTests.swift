@@ -143,7 +143,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
         )
         XCTAssertTrue(runtime.contains("view.isPlaying = true"))
 
-        for name in ["World3D.swift", "Castle3DScene.swift", "Battle3DScene.swift", "Scout3DScene.swift"] {
+        for name in ["World3D.swift", "Castle3DScene.swift", "Battle3DScene.swift", "Scout3DScene.swift", "WallMesh3D.swift"] {
             let source = try String(
                 contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/\(name)"),
                 encoding: .utf8
@@ -156,7 +156,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.16\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.17\""))
 
         let village = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),

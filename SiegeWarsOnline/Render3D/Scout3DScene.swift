@@ -185,8 +185,15 @@ final class Scout3DScene: Scene3DWorld {
             let height = (building.tiles.map(\.y).max() ?? building.origin.y) - building.origin.y + 1
             let size = GridSize(width, height)
             let node: SCNNode
-            if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
+            if building.kind == .wall {
+                let connections = WallLink.neighbors(
+                    at: building.origin,
+                    occupancy: WallMesh3D.occupancy(from: scout.opponent.buildings)
+                )
+                node = WallMesh3D.makeWallNode(library: library, connections: connections)
+            } else if let model = library.instantiateStatic("buildings/\(building.kind.rawValue)") {
                 node = model
+                node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             } else {
                 library.requestLoad("buildings/\(building.kind.rawValue)")
                 let box = SCNBox(
@@ -198,9 +205,9 @@ final class Scout3DScene: Scene3DWorld {
                 box.firstMaterial?.diffuse.contents = UIColor(red: 0.58, green: 0.46, blue: 0.32, alpha: 1)
                 node = SCNNode(geometry: box)
                 node.position.y += building.kind == .castle ? 3.2 : 1.6
+                node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             }
             node.position = World3D.footprintCenter(map: map, origin: building.origin, size: size)
-            node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             if !scout.fog.isVisible(x: Double(building.center.x) + 0.5, y: Double(building.center.y) + 0.5) {
                 node.opacity = 0.55
             }
@@ -212,7 +219,9 @@ final class Scout3DScene: Scene3DWorld {
                 node.addChildNode(marker)
             }
             GroundMarkers3D.attachContactShadow(to: node, radius: CGFloat(max(size.width, size.height)) * 1.2, y: 0.05)
-            BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
+            if building.kind != .wall {
+                BuildingLevel3D.decorate(node, kind: building.kind, level: building.level, footprint: size)
+            }
             buildingRoot.addChildNode(node)
         }
     }
