@@ -42,6 +42,9 @@ enum Simulation {
             state.gameTime += remaining
             state.villageAgeSeconds += remaining
         }
+        if fastForward {
+            spawnWildlifeIfNeeded(&state)
+        }
         sanitize(&state)
     }
 
@@ -86,7 +89,7 @@ enum Simulation {
         if !fastForwarding {
             tickWildlife(&state, dt: safeDT)
         }
-        if state.wildlife.isEmpty || state.tick % (fastForwarding ? 16 : 8) == 0 {
+        if !fastForwarding, state.wildlife.isEmpty || state.tick % 8 == 0 {
             spawnWildlifeIfNeeded(&state)
         }
         let civiliansAwake = VillageLife.civiliansMayWork(state)
