@@ -11,8 +11,16 @@ public enum VillageLife {
     /// Quaternius donkey bind pose faces +Z, matching `World3D.yawFacing`.
     public static let donkeyYawOffset: Double = 0
 
+    private static let pathCacheLock = NSLock()
     private static var workerPathCache: [String: [GridPoint]] = [:]
-    private static var workTargetCache: [String: GridPoint] = [:]
+    private static var workTargetCache: [String: GridPoint?] = [:]
+
+    public static func invalidateWorkTargetCache() {
+        pathCacheLock.lock()
+        workTargetCache.removeAll(keepingCapacity: true)
+        workerPathCache.removeAll(keepingCapacity: true)
+        pathCacheLock.unlock()
+    }
 
     public static func civiliansAreSleeping(at gameTime: Double) -> Bool {
         DayNightCycle.phase(at: gameTime) == .night
@@ -20,6 +28,31 @@ public enum VillageLife {
 
     public static func civiliansMayWork(_ state: GameState) -> Bool {
         !civiliansAreSleeping(at: state.gameTime)
+    }
+
+    /// Civilians housed in this building. Castle quarters fill first, then houses
+    /// in build order. Soldiers never count as sleeping residents.
+    public static func civilianResidents(in building: Building, state: GameState) -> Int {
+        guard building.isOperational, building.kind.isCivilianHousing else { return 0 }
+        var remaining = state.people.count
+        let housing = state.buildings
+            .filter { $0.isOperational && $0.kind.isCivilianHousing }
+            .sorted { lhs, rhs in
+                if lhs.kind == .castle && rhs.kind != .castle { return true }
+                if rhs.kind == .castle && lhs.kind != .castle { return false }
+                if lhs.buildOrder != rhs.buildOrder { return lhs.buildOrder < rhs.buildOrder }
+                return lhs.id < rhs.id
+            }
+        for candidate in housing {
+            let capacity = Catalog.housing(for: candidate.kind, level: candidate.level)
+            let assigned = min(capacity, remaining)
+            if candidate.id == building.id {
+                return assigned
+            }
+            remaining -= assigned
+            if remaining <= 0 { return 0 }
+        }
+        return 0
     }
 
     public static func workAction(for profession: Profession?) -> VisualAction {
@@ -127,9 +160,12 @@ public enum VillageLife {
 
     private static func workerPath(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
         let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.buildings.count ?? 0)"
+        pathCacheLock.lock()
         if let cached = workerPathCache[key] {
+            pathCacheLock.unlock()
             return cached
         }
+        pathCacheLock.unlock()
         let mask: [Bool]
         if let state {
             mask = state.unitBlockedMask()
@@ -154,10 +190,12 @@ public enum VillageLife {
         } else {
             path = [start, goal]
         }
+        pathCacheLock.lock()
         if workerPathCache.count > 400 {
             workerPathCache.removeAll(keepingCapacity: true)
         }
         workerPathCache[key] = path
+        pathCacheLock.unlock()
         return path
     }
 
@@ -179,10 +217,14 @@ public enum VillageLife {
     }
 
     public static func workTarget(building: Building, map: GameMap) -> GridPoint? {
-        let key = "\(map.seed):\(building.id):\(building.kind.rawValue):\(building.origin.x),\(building.origin.y):\(map.treeEntities.count)"
-        if let cached = workTargetCache[key] {
+        let key = "\(map.seed):\(building.id):\(building.kind.rawValue):\(building.origin.x),\(building.origin.y)"
+        pathCacheLock.lock()
+        if workTargetCache.keys.contains(key) {
+            let cached = workTargetCache[key] ?? nil
+            pathCacheLock.unlock()
             return cached
         }
+        pathCacheLock.unlock()
         let found: GridPoint?
         if building.kind == .fisher || building.kind == .waterworks {
             found = shorelineTile(near: building.center, map: map)
@@ -194,12 +236,12 @@ public enum VillageLife {
             let candidates = wanted.flatMap { map.points(of: $0) }
             found = map.nearestPoint(from: building.center, matching: { _ in true }, candidates: candidates)
         }
-        if let found {
-            if workTargetCache.count > 300 {
-                workTargetCache.removeAll(keepingCapacity: true)
-            }
-            workTargetCache[key] = found
+        pathCacheLock.lock()
+        if workTargetCache.count > 300 {
+            workTargetCache.removeAll(keepingCapacity: true)
         }
+        workTargetCache[key] = found
+        pathCacheLock.unlock()
         return found
     }
 

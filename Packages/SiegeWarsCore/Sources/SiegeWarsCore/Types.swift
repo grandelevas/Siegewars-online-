@@ -315,6 +315,21 @@ public enum BuildingKind: String, Codable, CaseIterable, Sendable {
     public var polishName: String {
         Catalog.definition(for: self).polishName
     }
+
+    /// Walls, gates, and watchtowers. Garrisoned troops stay on duty at night.
+    public var isFortification: Bool {
+        self == .wall || self == .gate || self == .defenseTower
+    }
+
+    /// Barracks and defensive works. Military units never take a night sleep badge.
+    public var isMilitary: Bool {
+        self == .barracks || isFortification
+    }
+
+    /// Castle quarters and village houses that shelter civilian residents.
+    public var isCivilianHousing: Bool {
+        self == .castle || self == .smallHouse || self == .mediumHouse || self == .largeHouse
+    }
 }
 
 public enum BuildingSizeClass: String, Codable, Sendable {

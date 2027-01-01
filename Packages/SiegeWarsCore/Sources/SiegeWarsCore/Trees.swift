@@ -130,6 +130,7 @@ public enum ForestEcology {
         map.treeEntities[index].stage = .stump
         map.treeEntities[index].growth = 0
         map.syncTreeFlags()
+        VillageLife.invalidateWorkTargetCache()
         return map.treeEntities[index]
     }
 
@@ -153,12 +154,14 @@ public enum ForestEcology {
         )
         map.treeEntities.append(tree)
         map.syncTreeFlags()
+        VillageLife.invalidateWorkTargetCache()
         return tree
     }
 
     public static func advanceGrowth(_ map: inout GameMap, dt: Double) {
         var remaining: [TreeEntity] = []
         remaining.reserveCapacity(map.treeEntities.count)
+        var matured = false
         for var tree in map.treeEntities {
             switch tree.stage {
             case .sapling:
@@ -172,6 +175,7 @@ public enum ForestEcology {
                 if tree.growth >= 1 {
                     tree.stage = .mature
                     tree.growth = 1
+                    matured = true
                 }
             case .stump:
                 tree.growth += dt / Catalog.stumpClearSeconds
@@ -188,6 +192,9 @@ public enum ForestEcology {
         map.treeEntities = remaining
         if flagsChanged {
             map.syncTreeFlags()
+        }
+        if matured {
+            VillageLife.invalidateWorkTargetCache()
         }
     }
 }

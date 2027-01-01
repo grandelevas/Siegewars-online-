@@ -173,26 +173,36 @@ public enum WheatFields {
         return best
     }
 
+    private static let farmerRouteLock = NSLock()
     private static var farmerRoutes: [Int: (target: GridPoint, path: [GridPoint])] = [:]
 
     private static func walkFarmer(_ state: inout GameState, personIndex: Int, toward target: GridPoint, dt: Double) {
         let start = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
         let personID = state.people[personIndex].id
         let path: [GridPoint]
-        if let route = farmerRoutes[personID], route.target == target, let index = route.path.firstIndex(of: start) {
+        farmerRouteLock.lock()
+        let cachedRoute = farmerRoutes[personID]
+        farmerRouteLock.unlock()
+        if let route = cachedRoute, route.target == target, let index = route.path.firstIndex(of: start) {
             path = Array(route.path[index...])
         } else if start == target {
             path = [start]
         } else {
-            let mask = state.unitBlockedMask()
-            if let found = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) {
-                path = found
-                if farmerRoutes.count > 200 {
-                    farmerRoutes.removeAll(keepingCapacity: true)
-                }
-                farmerRoutes[personID] = (target, path)
-            } else {
+            if Simulation.fastForwarding {
                 path = [start, target]
+            } else {
+                let mask = state.unitBlockedMask()
+                if let found = Pathfinding.findPath(from: start, to: target, state: state, blockedMask: mask, allowGoalBlocked: true) {
+                    path = found
+                    farmerRouteLock.lock()
+                    if farmerRoutes.count > 200 {
+                        farmerRoutes.removeAll(keepingCapacity: true)
+                    }
+                    farmerRoutes[personID] = (target, path)
+                    farmerRouteLock.unlock()
+                } else {
+                    path = [start, target]
+                }
             }
         }
         let speed = Catalog.carrierSpeedFoot * DesirePaths.speedMultiplier(
