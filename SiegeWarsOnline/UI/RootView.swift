@@ -140,7 +140,7 @@ struct PlayScreen: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            MinimapView(mode: .village, side: 92)
+            MinimapView(session: session, mode: .village, side: 92)
                 .padding(.trailing, 8)
                 .padding(.top, VillageLaborStatus.showsNoFreeCarriersWarning(in: session.state) ? 78 : 42)
         }

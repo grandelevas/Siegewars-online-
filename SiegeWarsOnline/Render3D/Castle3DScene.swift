@@ -136,7 +136,7 @@ final class Castle3DScene: Scene3DWorld {
 
     func cameraFocus(for session: GameSession) -> SCNVector3 {
         World3D.position(
-            map: session.state.map,
+            field: cachedField(for: session.state.map),
             gridX: Double(session.cameraCenterTile.x) + 0.5,
             gridY: Double(session.cameraCenterTile.y) + 0.5
         )
@@ -355,7 +355,7 @@ final class Castle3DScene: Scene3DWorld {
 
     private func rebuildWorldIfNeeded(_ session: GameSession) {
         let map = session.state.map
-        let signature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+        let signature = Self.treeVisualSignature(map)
         let pathSig = DesirePaths.visualSignature(session.state)
             + "|" + session.state.wheatPatches.map { "\($0.tile.x),\($0.tile.y)" }.joined(separator: ",")
         if mapSeed != map.seed || terrainRoot.childNodes.isEmpty {
@@ -368,7 +368,7 @@ final class Castle3DScene: Scene3DWorld {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             treeSignature = ""
-        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 1.0 {
+        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 0.45 {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             if let built = terrainRoot.childNode(withName: "terrain3D", recursively: false) {
@@ -385,13 +385,15 @@ final class Castle3DScene: Scene3DWorld {
     private func rebuildNature(_ session: GameSession) {
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
         let map = session.state.map
-        treeSignature = map.treeEntities.map { "\($0.id):\($0.stage.rawValue):\(Int($0.x * 10)):\(Int($0.y * 10))" }.joined(separator: "|")
+        treeSignature = Self.treeVisualSignature(map)
         guard library.isReady else { return }
+        let field = cachedField(for: map)
 
         for tree in map.treeEntities {
             if let node = makeTree(tree) {
-                node.position = World3D.position(map: map, gridX: tree.x, gridY: tree.y)
+                node.position = World3D.position(field: field, gridX: tree.x, gridY: tree.y)
                 node.name = "tree-\(tree.id)"
+                node.setValue(tree.stage == .sapling, forKey: "sapling")
                 natureRoot.addChildNode(node)
             }
         }
@@ -401,20 +403,41 @@ final class Castle3DScene: Scene3DWorld {
                 let point = GridPoint(x, y)
                 switch map.terrain(at: point) {
                 case .coal:
-                    placeNature("nature/deposit_coal", map: map, point: point, scale: 1.15, yaw: Float(x % 7))
+                    placeNature("nature/deposit_coal", field: field, point: point, scale: 1.15, yaw: Float(x % 7))
                 case .iron:
-                    placeNature("nature/deposit_iron", map: map, point: point, scale: 1.15, yaw: Float(y % 5))
+                    placeNature("nature/deposit_iron", field: field, point: point, scale: 1.15, yaw: Float(y % 5))
                 case .gold:
-                    placeNature("nature/deposit_gold", map: map, point: point, scale: 1.2, yaw: Float((x + y) % 6))
+                    placeNature("nature/deposit_gold", field: field, point: point, scale: 1.2, yaw: Float((x + y) % 6))
                 case .stone:
-                    placeNature("nature/rock_\(1 + (x + y) % 3)", map: map, point: point, scale: 1.35, yaw: Float(x % 8) * 0.4)
+                    placeNature("nature/rock_\(1 + (x + y) % 3)", field: field, point: point, scale: 1.35, yaw: Float(x % 8) * 0.4)
                 default:
                     break
                 }
             }
         }
 
-        scatterGroundCover(map: map)
+        scatterGroundCover(map: map, field: field)
+    }
+
+    private static func treeVisualSignature(_ map: GameMap) -> String {
+        var hasher = 2_166_136_261
+        hasher = hasher &* 16_777_619 &+ map.treeEntities.count
+        for tree in map.treeEntities {
+            hasher = hasher &* 16_777_619 &+ tree.id
+            hasher = hasher &* 16_777_619 &+ Self.treeStageCode(tree.stage)
+            hasher = hasher &* 16_777_619 &+ Int(tree.x * 10)
+            hasher = hasher &* 16_777_619 &+ Int(tree.y * 10)
+        }
+        return "\(map.treeEntities.count):\(hasher)"
+    }
+
+    private static func treeStageCode(_ stage: TreeStage) -> Int {
+        switch stage {
+        case .sapling: return 1
+        case .growing: return 2
+        case .mature: return 3
+        case .stump: return 4
+        }
     }
 
     private func refreshWheat(_ session: GameSession) {
@@ -434,7 +457,7 @@ final class Castle3DScene: Scene3DWorld {
             }
             wheatRoot.childNode(withName: "wheat-\(patch.id)", recursively: false)?.removeFromParentNode()
             let node = wheatNode(patch)
-            node.position = World3D.tileCenter(map: map, patch.tile, lift: 0.02)
+            node.position = World3D.tileCenter(field: cachedField(for: map), patch.tile, lift: 0.02)
             node.name = "wheat-\(patch.id)"
             wheatRoot.addChildNode(node)
             wheatStages[patch.id] = patch.stage
@@ -544,7 +567,7 @@ final class Castle3DScene: Scene3DWorld {
         return node
     }
 
-    private func scatterGroundCover(map: GameMap) {
+    private func scatterGroundCover(map: GameMap, field: Heightfield3D.Field) {
         var rng = SeededRNG(seed: map.seed &+ 91)
         let chunks = Heightfield3D.chunkCount(mapSize: map.size)
         for cy in 0..<chunks {
@@ -576,7 +599,7 @@ final class Castle3DScene: Scene3DWorld {
                     guard let node = library.instantiateStatic(key) else { continue }
                     let ox = 0.2 + Double(rng.int(in: 0..<60)) / 100
                     let oy = 0.2 + Double(rng.int(in: 0..<60)) / 100
-                    node.position = World3D.position(map: map, gridX: Double(x) + ox, gridY: Double(y) + oy)
+                    node.position = World3D.position(field: field, gridX: Double(x) + ox, gridY: Double(y) + oy)
                     node.eulerAngles.y = Float(rng.int(in: 0..<12)) * Float(0.5)
                     node.castsShadow = false
                     chunk.addChildNode(node)
@@ -586,9 +609,9 @@ final class Castle3DScene: Scene3DWorld {
         }
     }
 
-    private func placeNature(_ key: String, map: GameMap, point: GridPoint, scale: Float, yaw: Float) {
+    private func placeNature(_ key: String, field: Heightfield3D.Field, point: GridPoint, scale: Float, yaw: Float) {
         guard let node = library.instantiateStatic(key) else { return }
-        node.position = World3D.tileCenter(map: map, point)
+        node.position = World3D.tileCenter(field: field, point)
         node.scale = SCNVector3(scale, scale, scale)
         node.eulerAngles.y = yaw
         node.castsShadow = false
@@ -692,7 +715,7 @@ final class Castle3DScene: Scene3DWorld {
         let node = SCNNode()
         node.name = "building-\(building.id)"
         let size = building.footprint
-        node.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: size)
+        node.position = World3D.footprintCenter(field: cachedField(for: session.state.map), origin: building.origin, size: size)
         if building.kind == .wall {
             let constructing = building.phase == .constructing || building.phase == .upgrading || building.phase == .demolishing
             let connections = WallLink.neighbors(at: building.origin, state: session.state)
@@ -1324,7 +1347,7 @@ final class Castle3DScene: Scene3DWorld {
         }
         if let waypoint = session.waypoint {
             let marker = GroundMarkers3D.moveMarker()
-            marker.position = World3D.tileCenter(map: session.state.map, waypoint, lift: 0.08)
+            marker.position = World3D.tileCenter(field: cachedField(for: session.state.map), waypoint, lift: 0.08)
             overlayRoot.addChildNode(marker)
         }
         SCNTransaction.commit()
@@ -1531,61 +1554,63 @@ final class Castle3DScene: Scene3DWorld {
         guard signature != markerSignature else { return }
         markerSignature = signature
         markerRoot.childNodes.forEach { $0.removeFromParentNode() }
+        let field = cachedField(for: session.state.map)
         if let id = session.selectedBuildingID, let building = session.state.building(id: id) {
             let radius = CGFloat(max(building.footprint.width, building.footprint.height)) * CGFloat(Heightfield3D.metersPerTile) * 0.48
             let ring = GroundMarkers3D.selectionRing(radius: max(radius, 1.2))
-            ring.position = World3D.footprintCenter(map: session.state.map, origin: building.origin, size: building.footprint, lift: 0.08)
+            ring.position = World3D.footprintCenter(field: field, origin: building.origin, size: building.footprint, lift: 0.08)
             markerRoot.addChildNode(ring)
         }
         if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
             let ring = GroundMarkers3D.selectionRing(radius: 0.72)
-            ring.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
             markerRoot.addChildNode(ring)
         }
         if let hunterID = session.selectedHunterID, let hunter = session.state.people.first(where: { $0.id == hunterID }) {
             let ring = GroundMarkers3D.selectionRing(radius: 0.72)
-            ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
             markerRoot.addChildNode(ring)
         }
         if let personID = session.selectedPersonID, session.selectedHunterID == nil, let person = session.state.people.first(where: { $0.id == personID }) {
             let ring = GroundMarkers3D.selectionRing(radius: 0.72)
-            ring.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
             markerRoot.addChildNode(ring)
         }
         if session.hasSelectedUnit, let inspection = session.selectedUnitInspection {
             let tag = GroundMarkers3D.nameTagBillboard(text: inspection.roleName)
             tag.name = "unitNameTag"
             if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
-                tag.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
+                tag.position = World3D.position(field: field, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
             } else if let personID = session.selectedHunterID ?? session.selectedPersonID, let person = session.state.people.first(where: { $0.id == personID }) {
-                tag.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
+                tag.position = World3D.position(field: field, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
             } else {
-                tag.position = World3D.tileCenter(map: session.state.map, session.state.castle?.center ?? GridPoint(50, 50), lift: 2.6)
+                tag.position = World3D.tileCenter(field: field, session.state.castle?.center ?? GridPoint(50, 50), lift: 2.6)
             }
             markerRoot.addChildNode(tag)
         }
     }
 
     private func followGroundMarkers(_ session: GameSession) {
+        let field = cachedField(for: session.state.map)
         if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID),
            let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" && session.selectedBuildingID == nil }) {
-            ring.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 0.07)
         }
         if let hunterID = session.selectedHunterID, let hunter = session.state.people.first(where: { $0.id == hunterID }),
            session.selectedBuildingID == nil, session.selectedFieldUnitID == nil,
            let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" }) {
-            ring.position = World3D.position(map: session.state.map, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: hunter.x + 0.5, gridY: hunter.y + 0.5, lift: 0.07)
         }
         if let personID = session.selectedPersonID, session.selectedHunterID == nil, session.selectedFieldUnitID == nil,
            let person = session.state.people.first(where: { $0.id == personID }),
            let ring = markerRoot.childNodes.first(where: { $0.name == "groundSelectRing" }) {
-            ring.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
+            ring.position = World3D.position(field: field, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 0.07)
         }
         if let tag = markerRoot.childNode(withName: "unitNameTag", recursively: false) {
             if let unitID = session.selectedFieldUnitID, let unit = session.state.fieldUnit(id: unitID) {
-                tag.position = World3D.position(map: session.state.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
+                tag.position = World3D.position(field: field, gridX: unit.x + 0.5, gridY: unit.y + 0.5, lift: 2.3)
             } else if let personID = session.selectedHunterID ?? session.selectedPersonID, let person = session.state.people.first(where: { $0.id == personID }) {
-                tag.position = World3D.position(map: session.state.map, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
+                tag.position = World3D.position(field: field, gridX: person.x + 0.5, gridY: person.y + 0.5, lift: 2.3)
             }
         }
     }
@@ -1649,6 +1674,26 @@ final class Castle3DScene: Scene3DWorld {
                 rankAmongVisible: fullIDs.contains(item.id) ? rank : VillageLife.maxFullSkeletonUnits
             )
             library.pauseAnimations(on: node, paused: lod != .full)
+        }
+        refreshTreeShadowLOD(session)
+    }
+
+    /// Trees outside the sun's orthographic shadow volume cannot contribute a
+    /// visible shadow, so they skip the 2048² shadow pass.
+    private func refreshTreeShadowLOD(_ session: GameSession) {
+        let focusX = session.cameraPose.focusX
+        let focusZ = session.cameraPose.focusZ
+        let radius = max(96.0, session.cameraPose.distance * 0.72) + 24
+        let radius2 = radius * radius
+        natureRoot.enumerateChildNodes { node, _ in
+            guard let name = node.name, name.hasPrefix("tree-") else { return }
+            if (node.value(forKey: "sapling") as? Bool) == true {
+                node.castsShadow = false
+                return
+            }
+            let dx = Double(node.position.x) - focusX
+            let dz = Double(node.position.z) - focusZ
+            node.castsShadow = dx * dx + dz * dz <= radius2
         }
     }
 

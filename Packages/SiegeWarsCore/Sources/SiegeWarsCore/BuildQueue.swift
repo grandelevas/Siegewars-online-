@@ -18,13 +18,21 @@ public enum BuildQueue {
     }
 
     public static func priority(of buildingID: Int?, in state: GameState) -> Int {
-        guard let buildingID, let building = state.building(id: buildingID), building.isQueuedConstruction else {
+        priority(of: buildingID, buildings: state.buildings)
+    }
+
+    public static func priority(of buildingID: Int?, buildings: [Building]) -> Int {
+        guard let buildingID, let building = buildings.first(where: { $0.id == buildingID }), building.isQueuedConstruction else {
             return Int.min / 4
         }
         return building.buildPriority
     }
 
     public static func haulRanksHigher(_ lhs: HaulRequest, _ rhs: HaulRequest, state: GameState) -> Bool {
+        haulRanksHigher(lhs, rhs, buildings: state.buildings)
+    }
+
+    public static func haulRanksHigher(_ lhs: HaulRequest, _ rhs: HaulRequest, buildings: [Building]) -> Bool {
         let leftConstruction = lhs.purpose == .construction
         let rightConstruction = rhs.purpose == .construction
         if leftConstruction != rightConstruction {
@@ -32,13 +40,14 @@ public enum BuildQueue {
         }
         if leftConstruction && rightConstruction {
             if let leftID = lhs.toBuildingID, let rightID = rhs.toBuildingID,
-               let leftBuilding = state.building(id: leftID), let rightBuilding = state.building(id: rightID),
+               let leftBuilding = buildings.first(where: { $0.id == leftID }),
+               let rightBuilding = buildings.first(where: { $0.id == rightID }),
                leftBuilding.isQueuedConstruction, rightBuilding.isQueuedConstruction {
                 if ranksHigher(leftBuilding, rightBuilding) { return true }
                 if ranksHigher(rightBuilding, leftBuilding) { return false }
             } else {
-                let lp = priority(of: lhs.toBuildingID, in: state)
-                let rp = priority(of: rhs.toBuildingID, in: state)
+                let lp = priority(of: lhs.toBuildingID, buildings: buildings)
+                let rp = priority(of: rhs.toBuildingID, buildings: buildings)
                 if lp != rp { return lp > rp }
             }
         }

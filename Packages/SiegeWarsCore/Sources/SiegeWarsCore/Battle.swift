@@ -51,6 +51,10 @@ public struct BattleBuilding: Codable, Equatable, Identifiable, Sendable {
         self.level = max(1, level)
     }
 
+    public func occupies(_ point: GridPoint) -> Bool {
+        tiles.contains(point)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, kind, origin, rotation, hp, maxHP, tiles, level
     }
@@ -244,7 +248,7 @@ public enum BattleEngine {
     }
 
     public static func command(state: inout BattleState, target: GridPoint) {
-        let building = state.buildings.first { $0.tiles.contains(target) && $0.hp > 0 }
+        let building = state.buildings.first { $0.hp > 0 && $0.tiles.contains(target) }
         let unit = state.units.first { !$0.isAttacker && $0.hp > 0 && Int($0.x.rounded()) == target.x && Int($0.y.rounded()) == target.y }
         for i in state.units.indices where state.units[i].selected && state.units[i].hp > 0 {
             if let building {
@@ -516,7 +520,7 @@ public enum BattleEngine {
 
     public static func blocked(_ point: GridPoint, state: BattleState) -> Bool {
         guard state.map.inBounds(point) else { return true }
-        if state.buildings.contains(where: { $0.hp > 0 && $0.kind != .gate && $0.tiles.contains(point) }) {
+        if state.buildings.contains(where: { $0.hp > 0 && $0.kind != .gate && $0.occupies(point) }) {
             return true
         }
         return !state.map.terrain(at: point).isWalkableForUnit

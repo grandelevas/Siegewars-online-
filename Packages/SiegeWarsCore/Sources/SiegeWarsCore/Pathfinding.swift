@@ -233,7 +233,8 @@ public enum Pathfinding {
     }
 
     private static let costLock = NSLock()
-    private static var cachedGradeHash = 0
+    private static var cachedGradeGeneration: UInt64 = .max
+    private static var cachedGradeSeed: UInt64 = 0
     private static var cachedCostValues: [Int] = []
     private static var cachedMinCost = grassOrthoCost
 
@@ -255,9 +256,10 @@ public enum Pathfinding {
 
     private static func cachedCosts(for state: GameState) -> ResolvedCosts {
         let count = max(0, state.map.size * state.map.size)
-        let hash = gradeHash(state.pathGrade, count: count)
         costLock.lock()
-        if hash == cachedGradeHash, cachedCostValues.count == count {
+        if state.pathCostGeneration == cachedGradeGeneration,
+           state.map.seed == cachedGradeSeed,
+           cachedCostValues.count == count {
             let hit = ResolvedCosts(values: cachedCostValues, minCost: cachedMinCost)
             costLock.unlock()
             return hit
@@ -286,23 +288,12 @@ public enum Pathfinding {
         }
 
         costLock.lock()
-        cachedGradeHash = hash
+        cachedGradeGeneration = state.pathCostGeneration
+        cachedGradeSeed = state.map.seed
         cachedCostValues = costs
         cachedMinCost = max(1, lowest)
         costLock.unlock()
         return ResolvedCosts(values: costs, minCost: max(1, lowest))
-    }
-
-    private static func gradeHash(_ grades: [UInt8], count: Int) -> Int {
-        var hasher = 2_166_136_261
-        hasher = hasher &* 16_777_619 &+ count
-        var nonzero = 0
-        for i in 0..<min(count, grades.count) where grades[i] != 0 {
-            hasher = hasher &* 16_777_619 &+ i &+ Int(grades[i])
-            nonzero += 1
-        }
-        hasher = hasher &* 16_777_619 &+ nonzero
-        return hasher
     }
 
     public static func findPath(

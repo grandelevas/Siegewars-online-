@@ -139,7 +139,7 @@ enum BuildingLevel3D {
             } else {
                 node.position = SCNVector3(width * 0.5, y, -depth * 0.5 + t * depth)
             }
-            node.castsShadow = true
+            node.castsShadow = false
             root.addChildNode(node)
         }
     }
@@ -158,7 +158,7 @@ enum BuildingLevel3D {
         let flag = SCNNode(geometry: cloth)
         flag.position = SCNVector3(0.08, 0.35, 0.28)
         node.addChildNode(flag)
-        node.castsShadow = true
+        node.castsShadow = false
         return node
     }
 
@@ -172,7 +172,7 @@ enum BuildingLevel3D {
         box.firstMaterial?.lightingModel = .lambert
         let node = SCNNode(geometry: box)
         node.position = position
-        node.castsShadow = true
+        node.castsShadow = false
         return node
     }
 
@@ -182,7 +182,7 @@ enum BuildingLevel3D {
         box.firstMaterial?.lightingModel = .lambert
         let node = SCNNode(geometry: box)
         node.position = position
-        node.castsShadow = true
+        node.castsShadow = false
         return node
     }
 

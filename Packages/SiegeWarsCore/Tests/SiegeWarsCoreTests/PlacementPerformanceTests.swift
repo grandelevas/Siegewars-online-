@@ -176,7 +176,7 @@ final class PlacementPerformanceTests: XCTestCase {
             contentsOf: repo.appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(version.contains("MARKETING_VERSION: \"2.0.23\""))
+        XCTAssertTrue(version.contains("MARKETING_VERSION: \"2.0.24\""))
     }
 
     private func populateLargeVillage(_ engine: GameEngine) {

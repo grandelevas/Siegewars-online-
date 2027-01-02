@@ -140,7 +140,7 @@ final class Battle3DScene: Scene3DWorld {
                 map: battle.map,
                 field: field
             ) {
-                dragStartWorld = World3D.tileCenter(map: battle.map, tile)
+                dragStartWorld = World3D.tileCenter(field: field, tile)
             }
             return
         }
@@ -156,14 +156,14 @@ final class Battle3DScene: Scene3DWorld {
                 map: battle.map,
                 field: field
                ) {
-                let endWorld = World3D.tileCenter(map: battle.map, endTile)
+                let endWorld = World3D.tileCenter(field: field, endTile)
                 let minX = min(startWorld.x, endWorld.x)
                 let maxX = max(startWorld.x, endWorld.x)
                 let minZ = min(startWorld.z, endWorld.z)
                 let maxZ = max(startWorld.z, endWorld.z)
                 let ids = battle.units.filter { unit in
                     guard unit.isAttacker, unit.hp > 0 else { return false }
-                    let pos = World3D.position(map: battle.map, gridX: unit.x + 0.5, gridY: unit.y + 0.5)
+                    let pos = World3D.position(field: field, gridX: unit.x + 0.5, gridY: unit.y + 0.5)
                     return pos.x >= minX && pos.x <= maxX && pos.z >= minZ && pos.z <= maxZ
                 }.map(\.id)
                 session.engine.selectBattleUnits(ids)
@@ -192,6 +192,7 @@ final class Battle3DScene: Scene3DWorld {
         terrainRoot.childNodes.forEach { $0.removeFromParentNode() }
         waterRoot.childNodes.forEach { $0.removeFromParentNode() }
         natureRoot.childNodes.forEach { $0.removeFromParentNode() }
+        overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
         let terrain = Terrain3DBuilder.build(map: battle.map, buildings: [])
         terrainRoot.addChildNode(terrain)
         waterRoot.addChildNode(Water3DBuilder.build(map: battle.map))
@@ -201,6 +202,7 @@ final class Battle3DScene: Scene3DWorld {
         fogNode = fog
         fogSignature = ""
         guard library.isReady else { return }
+        let field = cachedField(for: battle.map)
         for tree in battle.map.treeEntities {
             let key: String
             if tree.stage == .stump {
@@ -213,18 +215,56 @@ final class Battle3DScene: Scene3DWorld {
                 key = "nature/pine_\(1 + tree.id % 4)"
             }
             guard let node = library.instantiateStatic(key) else { continue }
-            node.position = World3D.position(map: battle.map, gridX: tree.x, gridY: tree.y)
+            node.position = World3D.position(field: field, gridX: tree.x, gridY: tree.y)
+            node.castsShadow = tree.stage != .sapling
             natureRoot.addChildNode(node)
         }
+        overlayRoot.addChildNode(deployOverlay(battle: battle, field: field))
+    }
+
+    /// One merged mesh for the deploy zone instead of a cylinder node per tile.
+    private func deployOverlay(battle: BattleState, field: Heightfield3D.Field) -> SCNNode {
+        var positions: [SCNVector3] = []
+        var indices: [UInt32] = []
+        let segments = 10
+        let radius: Float = 1.2
         for y in battle.deployZoneMinY..<battle.map.size {
             for x in 0..<battle.map.size where battle.map.terrain(at: GridPoint(x, y)) != .water {
-                let marker = SCNCylinder(radius: 1.2, height: 0.03)
-                marker.firstMaterial?.diffuse.contents = UIColor(red: 0.25, green: 0.45, blue: 0.9, alpha: 0.28)
-                let node = SCNNode(geometry: marker)
-                node.position = World3D.tileCenter(map: battle.map, GridPoint(x, y), lift: 0.05)
-                overlayRoot.addChildNode(node)
+                let center = World3D.tileCenter(field: field, GridPoint(x, y), lift: 0.05)
+                let base = UInt32(positions.count)
+                positions.append(center)
+                for segment in 0..<segments {
+                    let angle = Float(segment) / Float(segments) * Float.pi * 2
+                    positions.append(
+                        SCNVector3(
+                            center.x + cos(angle) * radius,
+                            center.y,
+                            center.z + sin(angle) * radius
+                        )
+                    )
+                }
+                for segment in 0..<segments {
+                    let next = (segment + 1) % segments
+                    indices.append(contentsOf: [base, base + 1 + UInt32(segment), base + 1 + UInt32(next)])
+                }
             }
         }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.diffuse.contents = UIColor(red: 0.25, green: 0.45, blue: 0.9, alpha: 0.28)
+        material.lightingModel = .constant
+        material.transparency = 0.28
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.isDoubleSided = true
+        geometry.materials = [material]
+        let node = SCNNode(geometry: geometry)
+        node.name = "deployOverlay"
+        node.castsShadow = false
+        return node
     }
 
     private func refreshBuildings(_ battle: BattleState) {
@@ -245,7 +285,7 @@ final class Battle3DScene: Scene3DWorld {
             if building.kind == .wall {
                 let connections = WallLink.neighbors(at: building.origin, occupancy: WallMesh3D.occupancy(from: battle.buildings))
                 let wall = WallMesh3D.makeWallNode(library: library, connections: connections)
-                wall.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                wall.position = World3D.footprintCenter(field: cachedField(for: battle.map), origin: building.origin, size: size)
                 if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
                     wall.opacity = 0.55
                 }
@@ -266,7 +306,7 @@ final class Battle3DScene: Scene3DWorld {
                     occupancy: WallMesh3D.occupancy(from: battle.buildings)
                 )
                 tower.addChildNode(WallMesh3D.makeTowerConnectors(library: library, faces: faces))
-                tower.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                tower.position = World3D.footprintCenter(field: cachedField(for: battle.map), origin: building.origin, size: size)
                 if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
                     tower.opacity = 0.55
                 }
@@ -284,7 +324,7 @@ final class Battle3DScene: Scene3DWorld {
                 )
                 box.firstMaterial?.diffuse.contents = UIColor(red: 0.58, green: 0.46, blue: 0.32, alpha: 1)
                 let placeholder = SCNNode(geometry: box)
-                placeholder.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+                placeholder.position = World3D.footprintCenter(field: cachedField(for: battle.map), origin: building.origin, size: size)
                 placeholder.position.y += building.kind == .castle ? 3.2 : 1.6
                 placeholder.castsShadow = true
                 if !battle.fog.isVisible(x: Double(building.origin.x) + 0.5, y: Double(building.origin.y) + 0.5) {
@@ -294,7 +334,7 @@ final class Battle3DScene: Scene3DWorld {
                 buildingRoot.addChildNode(placeholder)
                 continue
             }
-            model.position = World3D.footprintCenter(map: battle.map, origin: building.origin, size: size)
+            model.position = World3D.footprintCenter(field: cachedField(for: battle.map), origin: building.origin, size: size)
             model.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             let damage = 1 - Float(building.hp) / Float(max(1, building.maxHP))
             if damage > 0.2 {
@@ -315,6 +355,9 @@ final class Battle3DScene: Scene3DWorld {
 
     private func refreshUnits(_ battle: BattleState) {
         var seen = Set<Int>()
+        let field = cachedField(for: battle.map)
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
         for unit in battle.units where unit.hp > 0 {
             if !unit.isAttacker && !battle.fog.isVisible(x: unit.x, y: unit.y) {
                 continue
@@ -322,17 +365,14 @@ final class Battle3DScene: Scene3DWorld {
             seen.insert(unit.id)
             let node = resolvedUnit(unit)
             unitNodes[unit.id] = node
-            SCNTransaction.begin()
-            SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
                 map: battle.map,
                 gridX: unit.x + 0.5,
                 gridY: unit.y + 0.5,
                 node: node,
-                field: cachedField(for: battle.map)
+                field: field
             )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(unit.facing), dy: sin(unit.facing))
-            SCNTransaction.commit()
             let moving = unit.destX != nil || unit.destY != nil
             let clip: String
             if unit.attackCooldown > 0.55 {
@@ -355,19 +395,10 @@ final class Battle3DScene: Scene3DWorld {
                     let torus = GroundMarkers3D.selectionRing(radius: 0.7)
                     torus.name = "selectRing"
                     torus.position.y = 0.05
-                    SCNTransaction.begin()
-                    SCNTransaction.disableActions = true
                     node.addChildNode(torus)
-                    SCNTransaction.commit()
                 }
             } else if let ring = node.childNode(withName: "selectRing", recursively: false) {
-                SCNTransaction.begin()
-                SCNTransaction.disableActions = true
                 ring.removeFromParentNode()
-                SCNTransaction.commit()
-            }
-            if !unit.isAttacker {
-                Material3D.prepareLoadedMaterials(on: node, wind: false, tint: UIColor(red: 0.85, green: 0.28, blue: 0.22, alpha: 1))
             }
         }
         for (id, node) in unitNodes where !seen.contains(id) {
@@ -375,6 +406,7 @@ final class Battle3DScene: Scene3DWorld {
             unitNodes.removeValue(forKey: id)
             unitClips.removeValue(forKey: id)
         }
+        SCNTransaction.commit()
     }
 
     private func resolvedUnit(_ unit: BattleUnit) -> SCNNode {
@@ -394,6 +426,9 @@ final class Battle3DScene: Scene3DWorld {
             library.markFallbackPerson(node)
         }
         node.name = "battle-unit-\(unit.id)"
+        if !unit.isAttacker {
+            Material3D.prepareLoadedMaterials(on: node, wind: false, tint: UIColor(red: 0.85, green: 0.28, blue: 0.22, alpha: 1))
+        }
         GroundMarkers3D.attachContactShadow(to: node, radius: 0.58, y: 0.03)
         unitRoot.addChildNode(node)
         library.playCharacterClip(unit.kind == .swordsman ? "ShieldIdle" : "CombatIdle", on: node, female: false)
@@ -401,7 +436,7 @@ final class Battle3DScene: Scene3DWorld {
     }
 
     private func refreshFog(_ battle: BattleState) {
-        let signature = "\(battle.fog.visibleCount):\(battle.fog.exploredCount):\(battle.units.filter { $0.isAttacker }.map { "\(Int($0.x)):\(Int($0.y))" }.joined(separator: ","))"
+        let signature = "\(battle.fog.contentHash)"
         guard signature != fogSignature, let fogNode else { return }
         fogSignature = signature
         Fog3DOverlay.apply(battle.fog, to: fogNode)

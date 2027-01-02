@@ -161,7 +161,10 @@ enum Simulation {
         }
         state.treasury = max(0, state.treasury)
         state.donkeys = max(0, state.donkeys)
-        DesirePaths.sanitize(&state)
+        let pathCount = DesirePaths.tileCount(for: state.map)
+        if state.pathWear.count != pathCount || state.pathGrade.count != pathCount || state.pathIdle.count != pathCount {
+            DesirePaths.sanitize(&state)
+        }
     }
 
     static func tickPathDecay(_ state: inout GameState, dt: Double) {
@@ -260,13 +263,12 @@ enum Simulation {
 
     static func assignWorkers(_ state: inout GameState) {
         let ordered = state.buildings.sorted { $0.buildOrder < $1.buildOrder }
+        let living = Set(state.people.map(\.id))
         for building in ordered where building.canStaffWorkers {
             let needed = Catalog.workers(for: building.kind, level: building.level)
             guard needed > 0, let profession = building.definition.profession else { continue }
             guard let bIndex = state.buildingIndex(id: building.id) else { continue }
-            state.buildings[bIndex].workerIDs.removeAll { id in
-                !state.people.contains { $0.id == id }
-            }
+            state.buildings[bIndex].workerIDs.removeAll { !living.contains($0) }
             while state.buildings[bIndex].workerIDs.count < needed {
                 guard let personIndex = bestIdleWorker(state: state, profession: profession) else { break }
                 let personID = state.people[personIndex].id
@@ -847,10 +849,33 @@ enum Simulation {
         if outing.moving {
             let after = GridPoint(Int(outing.x.rounded()), Int(outing.y.rounded()))
             if after != before {
-                DesirePaths.recordStep(&state, at: after)
+                recordWorkerTravel(&state, building: building, from: before, to: after)
             }
         }
         _ = dt
+    }
+
+    /// Stamp every outing tile crossed this tick so a long frame cannot skip
+    /// meadow wear between the previous tile and the new one.
+    static func recordWorkerTravel(_ state: inout GameState, building: Building, from: GridPoint, to: GridPoint) {
+        guard let source = VillageLife.workTarget(building: building, map: state.map) else {
+            DesirePaths.recordStep(&state, at: to)
+            return
+        }
+        let path = VillageLife.workerRoute(from: building.center, to: source, map: state.map, state: state)
+        if let startIndex = path.firstIndex(of: from), let endIndex = path.firstIndex(of: to), startIndex != endIndex {
+            if startIndex < endIndex {
+                for index in (startIndex + 1)...endIndex {
+                    DesirePaths.recordStep(&state, at: path[index])
+                }
+            } else {
+                for index in endIndex..<startIndex {
+                    DesirePaths.recordStep(&state, at: path[index])
+                }
+            }
+            return
+        }
+        DesirePaths.recordStep(&state, at: to)
     }
 
     static func nearestSourcePoint(building: Building, map: GameMap) -> GridPoint? {
@@ -889,7 +914,7 @@ enum Simulation {
             let target = GridPoint(Int(pose.x.rounded()), Int(pose.y.rounded()))
             let walkableStart = nearestWalkable(to: before, mask: mask, map: state.map) ?? before
             let walkableGoal = nearestWalkable(to: target, mask: mask, map: state.map) ?? target
-            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.occupancySignature)"
+            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.occupancySignature):\(state.pathCostGeneration)"
             let failKey = "builder:\(assignment.personID):\(site.id):\(walkableGoal.x),\(walkableGoal.y)"
             PathSearchMemo.syncWalkability(state.occupancySignature)
             let path: [GridPoint]?
@@ -949,6 +974,8 @@ enum Simulation {
 
         let incoming = pendingIncomingIndex(state)
         var haulKeys = haulKeySet(state)
+        let producers = producerIndex(state)
+        let consumers = consumerIndex(state)
 
         // Building inputs from warehouse or producers
         for building in state.buildings where building.isOperational && !building.isPaused {
@@ -959,8 +986,8 @@ enum Simulation {
             for (good, needed) in recipe.inputs {
                 let have = building.inputBuffer.amount(of: good) + (incoming[building.id]?[good] ?? 0)
                 if have < needed && building.inputBuffer.total < cap {
-                    if let producer = producer(of: good, in: state, excluding: building.id) {
-                        enqueueIfNeeded(&state, good: good, amount: 1, from: producer.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
+                    if let producerID = producers[good]?.first(where: { $0 != building.id }) {
+                        enqueueIfNeeded(&state, good: good, amount: 1, from: producerID, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     } else if state.castleStorage.amount(of: good) > 0 {
                         enqueueIfNeeded(&state, good: good, amount: 1, from: state.castle?.id, to: building.id, purpose: .buildingInput, existing: &haulKeys)
                     }
@@ -975,8 +1002,8 @@ enum Simulation {
             for good in Good.warehouseGoods {
                 let amount = building.outputBuffer.amount(of: good)
                 guard amount > 0 else { continue }
-                if let consumer = consumer(of: good, in: state, excluding: building.id) {
-                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumer.id, purpose: .buildingInput, existing: &haulKeys)
+                if let consumerID = consumers[good]?.first(where: { $0 != building.id }) {
+                    enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: consumerID, purpose: .buildingInput, existing: &haulKeys)
                 } else if let granaryID {
                     enqueueIfNeeded(&state, good: good, amount: 1, from: building.id, to: granaryID, purpose: .warehouse, existing: &haulKeys)
                 } else if let castleID {
@@ -984,6 +1011,31 @@ enum Simulation {
                 }
             }
         }
+    }
+
+    static func producerIndex(_ state: GameState) -> [Good: [Int]] {
+        var index: [Good: [Int]] = [:]
+        for building in state.buildings where building.isOperational {
+            for good in Good.warehouseGoods where building.outputBuffer.amount(of: good) > 0 {
+                index[good, default: []].append(building.id)
+            }
+        }
+        return index
+    }
+
+    static func consumerIndex(_ state: GameState) -> [Good: [Int]] {
+        var index: [Good: [Int]] = [:]
+        for building in state.buildings where building.isOperational {
+            let def = building.definition
+            guard !def.recipes.isEmpty else { continue }
+            let recipe = def.recipes[min(building.recipeIndex, def.recipes.count - 1)]
+            let cap = Catalog.bufferCapacity(base: max(def.inputBufferBase, 20), level: building.level)
+            guard building.inputBuffer.total < cap else { continue }
+            for (good, needed) in recipe.inputs where needed > 0 {
+                index[good, default: []].append(building.id)
+            }
+        }
+        return index
     }
 
     /// Fill the highest-priority site first so spare carriers do not leak materials to later sites
@@ -1021,10 +1073,14 @@ enum Simulation {
     }
 
     static func pruneConstructionHauls(_ state: inout GameState) {
-        let snapshot = state
+        var buildingsByID: [Int: Building] = [:]
+        buildingsByID.reserveCapacity(state.buildings.count)
+        for building in state.buildings {
+            buildingsByID[building.id] = building
+        }
         state.haulQueue.removeAll { request in
             guard request.purpose == .construction else { return false }
-            guard let buildingID = request.toBuildingID, let building = snapshot.building(id: buildingID), building.isQueuedConstruction else {
+            guard let buildingID = request.toBuildingID, let building = buildingsByID[buildingID], building.isQueuedConstruction else {
                 return true
             }
             if request.good == .planks {
@@ -1112,10 +1168,10 @@ enum Simulation {
         var idle = state.people.filter { $0.isIdleCivilian && !busy.contains($0.id) }
         let mask = state.carrierBlockedMask()
         var deferred: [HaulRequest] = []
-        let snapshot = state
-        var orderedHauls = snapshot.haulQueue
-        orderedHauls.sort { BuildQueue.haulRanksHigher($0, $1, state: snapshot) }
-        state.haulQueue = orderedHauls
+        let rankingBuildings = state.buildings
+        state.haulQueue.sort { lhs, rhs in
+            BuildQueue.haulRanksHigher(lhs, rhs, buildings: rankingBuildings)
+        }
         var assignedThisTick = 0
         let assignBudget = fastForwarding ? skipAssignBudget : Pathfinding.tickSearchBudget
         while !idle.isEmpty && !state.haulQueue.isEmpty {

@@ -6,6 +6,7 @@ final class MedievalArtCache {
     static let shared = MedievalArtCache()
 
     private var textures: [String: SKTexture] = [:]
+    private var images: [String: UIImage] = [:]
     private var anchors: [String: CGPoint] = [:]
     private var anchorsLoaded = false
     private let subdirectory = "MedievalArt"
@@ -77,7 +78,12 @@ final class MedievalArtCache {
     }
 
     func uiImage(_ name: String) -> UIImage {
-        loadImage(named: resolveName(name)) ?? loadImage(named: name) ?? fallbackImage()
+        if let cached = images[name] {
+            return cached
+        }
+        let image = loadImage(named: resolveName(name)) ?? loadImage(named: name) ?? fallbackImage()
+        images[name] = image
+        return image
     }
 
     func cgImage(_ name: String) -> CGImage? {

@@ -46,6 +46,17 @@ public struct FogOfWar: Codable, Equatable, Sendable {
         cells.filter { $0 == FogVisibility.visible.rawValue }.count
     }
 
+    /// Content hash so fog overlays rebuild only when a cell actually changes.
+    public var contentHash: Int {
+        var hasher = 2_166_136_261
+        hasher = hasher &* 16_777_619 &+ width
+        hasher = hasher &* 16_777_619 &+ height
+        for cell in cells {
+            hasher = hasher &* 16_777_619 &+ Int(cell)
+        }
+        return hasher
+    }
+
     /// Drop live vision back to explored so the next reveal can paint a fresh radius.
     public mutating func beginFrame() {
         for index in cells.indices where cells[index] == FogVisibility.visible.rawValue {

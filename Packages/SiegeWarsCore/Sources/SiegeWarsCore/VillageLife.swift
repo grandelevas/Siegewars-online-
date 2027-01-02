@@ -158,8 +158,12 @@ public enum VillageLife {
         return (pose.x, pose.y, pose.facing, true, .walk)
     }
 
+    static func workerRoute(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
+        workerPath(from: start, to: goal, map: map, state: state)
+    }
+
     private static func workerPath(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
-        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.occupancySignature ?? "0")"
+        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.occupancySignature ?? "0"):\(state?.pathCostGeneration ?? 0)"
         pathCacheLock.lock()
         if let cached = workerPathCache[key] {
             pathCacheLock.unlock()
@@ -305,7 +309,21 @@ public enum VillageLife {
     }
 
     public static func plantedForestClusters(on map: GameMap) -> [[GridPoint]] {
-        forestClusters(from: Set(map.treeEntities.filter { $0.planted && $0.stage == .mature }.map(\.tile)))
+        let planted = map.treeEntities.filter { $0.planted && $0.stage == .mature }
+        let key = "\(map.seed):\(map.treeEntities.count):\(planted.count)"
+        plantedClusterLock.lock()
+        if plantedClusterCacheKey == key {
+            let hit = plantedClusterCache
+            plantedClusterLock.unlock()
+            return hit
+        }
+        plantedClusterLock.unlock()
+        let built = forestClusters(from: Set(planted.map(\.tile)))
+        plantedClusterLock.lock()
+        plantedClusterCacheKey = key
+        plantedClusterCache = built
+        plantedClusterLock.unlock()
+        return built
     }
 
     public static func forestClusters(on map: GameMap) -> [[GridPoint]] {
@@ -329,6 +347,9 @@ public enum VillageLife {
     private static let clusterLock = NSLock()
     private static var clusterCacheKey = ""
     private static var clusterCache: [[GridPoint]] = []
+    private static let plantedClusterLock = NSLock()
+    private static var plantedClusterCacheKey = ""
+    private static var plantedClusterCache: [[GridPoint]] = []
 
     private static func forestClusters(from mature: Set<GridPoint>) -> [[GridPoint]] {
         var remaining = mature

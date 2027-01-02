@@ -135,7 +135,7 @@ struct ScoutScreen: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            MinimapView(mode: .scout, side: 92)
+            MinimapView(session: session, mode: .scout, side: 92)
                 .padding(.trailing, 10)
                 .padding(.top, 8)
         }
@@ -248,7 +248,7 @@ struct BattleScreen: View {
             .padding(.bottom, 1)
         }
         .overlay(alignment: .topTrailing) {
-            MinimapView(mode: .battle, side: 92)
+            MinimapView(session: session, mode: .battle, side: 92)
                 .padding(.trailing, 10)
                 .padding(.top, 46)
         }

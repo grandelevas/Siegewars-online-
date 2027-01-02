@@ -127,14 +127,21 @@ public enum DesirePaths {
 
     public static func ensureStorage(_ state: inout GameState) {
         let count = tileCount(for: state.map)
+        var resized = false
         if state.pathWear.count != count {
             state.pathWear = Array(repeating: 0, count: count)
+            resized = true
         }
         if state.pathGrade.count != count {
             state.pathGrade = Array(repeating: 0, count: count)
+            resized = true
         }
         if state.pathIdle.count != count {
             state.pathIdle = Array(repeating: 0, count: count)
+            resized = true
+        }
+        if resized {
+            state.notePathCostsChanged()
         }
         if !state.pathDecayElapsed.isFinite || state.pathDecayElapsed < 0 {
             state.pathDecayElapsed = 0
@@ -150,7 +157,11 @@ public enum DesirePaths {
         if seedLegacyIfMissing && missing && state.mapLocked {
             seedLegacyVillageRoads(&state)
         }
-        sanitize(&state)
+        // Live ticks call migrate every frame. Full 10k-tile sanitize is only
+        // required when storage was missing or a legacy seed just ran.
+        if missing {
+            sanitize(&state)
+        }
     }
 
     /// Worn dirt ring around each finished building so nearby traffic merges
@@ -178,14 +189,19 @@ public enum DesirePaths {
             state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
             state.pathGrade[index] = PathSurface.dirt.rawValue
             state.pathIdle[index] = 0
+            state.notePathCostsChanged()
         }
     }
 
     public static func sanitize(_ state: inout GameState) {
         ensureStorage(&state)
+        var gradeChanged = false
         for i in state.pathWear.indices {
             let point = state.map.point(at: i)
             if !canHoldPath(on: state.map, at: point) {
+                if state.pathWear[i] != 0 || state.pathGrade[i] != 0 {
+                    gradeChanged = true
+                }
                 state.pathWear[i] = 0
                 state.pathGrade[i] = 0
                 state.pathIdle[i] = 0
@@ -196,6 +212,7 @@ public enum DesirePaths {
             }
             state.pathWear[i] = min(state.pathWear[i], Catalog.pathMaxWear)
             let grade = PathSurface(rawValue: state.pathGrade[i]) ?? .none
+            let before = state.pathGrade[i]
             if grade == .stone {
                 state.pathGrade[i] = PathSurface.stone.rawValue
                 state.pathWear[i] = max(state.pathWear[i], Catalog.pathEstablishedWear)
@@ -206,6 +223,12 @@ public enum DesirePaths {
             } else {
                 state.pathGrade[i] = PathSurface.none.rawValue
             }
+            if state.pathGrade[i] != before {
+                gradeChanged = true
+            }
+        }
+        if gradeChanged {
+            state.notePathCostsChanged()
         }
     }
 
@@ -217,6 +240,7 @@ public enum DesirePaths {
             state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
             if state.pathGrade[index] < PathSurface.dirt.rawValue {
                 state.pathGrade[index] = PathSurface.dirt.rawValue
+                state.notePathCostsChanged()
             }
             state.pathIdle[index] = 0
         }
@@ -316,7 +340,11 @@ public enum DesirePaths {
                 state.pathGrade[index] = PathSurface.faint.rawValue
             }
         }
-        return surface(on: state, at: point) != before
+        let changed = surface(on: state, at: point) != before
+        if changed {
+            state.notePathCostsChanged()
+        }
+        return changed
     }
 
     /// Unused trails lose wear on a coarse timer. Building aprons stay fresh
@@ -364,6 +392,9 @@ public enum DesirePaths {
             if state.pathGrade[i] != before {
                 gradeChanged = true
             }
+        }
+        if gradeChanged {
+            state.notePathCostsChanged()
         }
         return gradeChanged
     }
@@ -456,6 +487,7 @@ public enum DesirePaths {
             state.pathWear[index] = max(state.pathWear[index], Catalog.pathEstablishedWear)
             state.pathIdle[index] = 0
         }
+        state.notePathCostsChanged()
         return inspect(state, at: point)
     }
 
@@ -480,6 +512,9 @@ public enum DesirePaths {
                 state.pathIdle[index] = 0
                 paved.append(point)
             }
+        }
+        if !paved.isEmpty {
+            state.notePathCostsChanged()
         }
         return paved
     }

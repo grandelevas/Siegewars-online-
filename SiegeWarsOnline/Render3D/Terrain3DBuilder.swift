@@ -153,7 +153,7 @@ enum Terrain3DBuilder {
             ],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
-        geometry.materials = [overlay ? overlayMaterial(diffuse: transparentContents()) : meadowMaterial()]
+        geometry.materials = [overlay ? overlayMaterial(diffuse: transparentContents()) : sharedMeadowMaterial]
 
         let node = SCNNode(geometry: geometry)
         node.name = overlay ? "pathOverlay-\(chunkX)-\(chunkY)" : "terrainChunk-\(chunkX)-\(chunkY)"
@@ -197,7 +197,7 @@ enum Terrain3DBuilder {
 
     private static let fallbackColor = UIColor(red: 0.38, green: 0.58, blue: 0.24, alpha: 1)
 
-    private static func meadowMaterial() -> SCNMaterial {
+    private static let sharedMeadowMaterial: SCNMaterial = {
         let material = SCNMaterial()
         material.lightingModel = .lambert
         material.diffuse.contents = immediateGrassContents()
@@ -208,7 +208,7 @@ enum Terrain3DBuilder {
         material.locksAmbientWithDiffuse = true
         material.isDoubleSided = true
         return material
-    }
+    }()
 
     private static func overlayMaterial(diffuse: Any) -> SCNMaterial {
         let material = SCNMaterial()

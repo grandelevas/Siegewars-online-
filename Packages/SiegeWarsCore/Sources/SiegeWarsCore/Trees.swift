@@ -159,10 +159,12 @@ public enum ForestEcology {
     }
 
     public static func advanceGrowth(_ map: inout GameMap, dt: Double) {
-        var remaining: [TreeEntity] = []
-        remaining.reserveCapacity(map.treeEntities.count)
+        var write = 0
+        var flagsChanged = false
         var matured = false
-        for var tree in map.treeEntities {
+        for read in map.treeEntities.indices {
+            var tree = map.treeEntities[read]
+            let previousStage = tree.stage
             switch tree.stage {
             case .sapling:
                 tree.growth += dt / Catalog.saplingGrowSeconds
@@ -180,16 +182,24 @@ public enum ForestEcology {
             case .stump:
                 tree.growth += dt / Catalog.stumpClearSeconds
                 if tree.growth >= 1 {
+                    flagsChanged = true
                     continue
                 }
             case .mature:
-                break
+                map.treeEntities[write] = tree
+                write += 1
+                continue
             }
-            remaining.append(tree)
+            if tree.stage != previousStage {
+                flagsChanged = true
+            }
+            map.treeEntities[write] = tree
+            write += 1
         }
-        let flagsChanged = remaining.count != map.treeEntities.count
-            || zip(remaining, map.treeEntities).contains { $0.stage != $1.stage || $0.tile != $1.tile }
-        map.treeEntities = remaining
+        if write != map.treeEntities.count {
+            map.treeEntities.removeLast(map.treeEntities.count - write)
+            flagsChanged = true
+        }
         if flagsChanged {
             map.syncTreeFlags()
         }

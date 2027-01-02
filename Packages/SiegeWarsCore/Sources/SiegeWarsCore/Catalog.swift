@@ -13,9 +13,12 @@ public enum Catalog {
     public static let carrierSpeedFoot: Double = 0.48
     public static let carrierSpeedDonkey: Double = 0.70
     /// Foot-traffic wear needed before a faint trail shows in the grass.
-    public static let pathFaintWear: UInt8 = 6
-    /// Wear that turns a trail into a permanent dirt path (`Ścieżka`).
-    public static let pathEstablishedWear: UInt8 = 18
+    /// Two stamps is one worker round-trip on a tile, so the first return trip
+    /// already leaves a visible ślad.
+    public static let pathFaintWear: UInt8 = 2
+    /// Wear that turns a trail into a dirt path (`Wydeptana ścieżka`).
+    /// Six stamps is three worker round-trips on the same meadow tile.
+    public static let pathEstablishedWear: UInt8 = 6
     public static let pathMaxWear: UInt8 = 80
     public static let pathDirtSpeedBonusPercent = 10
     public static let pathStoneSpeedBonusPercent = 35
