@@ -368,7 +368,7 @@ final class Castle3DScene: Scene3DWorld {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             treeSignature = ""
-        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 1.0 {
+        } else if pathSig != pathSignature, Date().timeIntervalSince(lastPathBakeAt) >= 0.45 {
             pathSignature = pathSig
             lastPathBakeAt = Date()
             if let built = terrainRoot.childNode(withName: "terrain3D", recursively: false) {

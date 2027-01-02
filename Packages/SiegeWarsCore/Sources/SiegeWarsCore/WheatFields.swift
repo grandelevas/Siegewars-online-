@@ -174,7 +174,7 @@ public enum WheatFields {
     }
 
     private static let farmerRouteLock = NSLock()
-    private static var farmerRoutes: [Int: (target: GridPoint, path: [GridPoint])] = [:]
+    private static var farmerRoutes: [Int: (target: GridPoint, path: [GridPoint], generation: UInt64)] = [:]
 
     private static func walkFarmer(_ state: inout GameState, personIndex: Int, toward target: GridPoint, dt: Double) {
         let start = GridPoint(Int(state.people[personIndex].x.rounded()), Int(state.people[personIndex].y.rounded()))
@@ -183,7 +183,7 @@ public enum WheatFields {
         farmerRouteLock.lock()
         let cachedRoute = farmerRoutes[personID]
         farmerRouteLock.unlock()
-        if let route = cachedRoute, route.target == target, let index = route.path.firstIndex(of: start) {
+        if let route = cachedRoute, route.target == target, route.generation == state.pathCostGeneration, let index = route.path.firstIndex(of: start) {
             path = Array(route.path[index...])
         } else if start == target {
             path = [start]
@@ -198,7 +198,7 @@ public enum WheatFields {
                     if farmerRoutes.count > 200 {
                         farmerRoutes.removeAll(keepingCapacity: true)
                     }
-                    farmerRoutes[personID] = (target, path)
+                    farmerRoutes[personID] = (target, path, state.pathCostGeneration)
                     farmerRouteLock.unlock()
                 } else {
                     path = [start, target]

@@ -158,8 +158,12 @@ public enum VillageLife {
         return (pose.x, pose.y, pose.facing, true, .walk)
     }
 
+    static func workerRoute(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
+        workerPath(from: start, to: goal, map: map, state: state)
+    }
+
     private static func workerPath(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
-        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.occupancySignature ?? "0")"
+        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.occupancySignature ?? "0"):\(state?.pathCostGeneration ?? 0)"
         pathCacheLock.lock()
         if let cached = workerPathCache[key] {
             pathCacheLock.unlock()

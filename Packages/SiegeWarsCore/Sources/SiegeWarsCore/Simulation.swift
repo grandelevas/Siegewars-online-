@@ -849,10 +849,33 @@ enum Simulation {
         if outing.moving {
             let after = GridPoint(Int(outing.x.rounded()), Int(outing.y.rounded()))
             if after != before {
-                DesirePaths.recordStep(&state, at: after)
+                recordWorkerTravel(&state, building: building, from: before, to: after)
             }
         }
         _ = dt
+    }
+
+    /// Stamp every outing tile crossed this tick so a long frame cannot skip
+    /// meadow wear between the previous tile and the new one.
+    static func recordWorkerTravel(_ state: inout GameState, building: Building, from: GridPoint, to: GridPoint) {
+        guard let source = VillageLife.workTarget(building: building, map: state.map) else {
+            DesirePaths.recordStep(&state, at: to)
+            return
+        }
+        let path = VillageLife.workerRoute(from: building.center, to: source, map: state.map, state: state)
+        if let startIndex = path.firstIndex(of: from), let endIndex = path.firstIndex(of: to), startIndex != endIndex {
+            if startIndex < endIndex {
+                for index in (startIndex + 1)...endIndex {
+                    DesirePaths.recordStep(&state, at: path[index])
+                }
+            } else {
+                for index in endIndex..<startIndex {
+                    DesirePaths.recordStep(&state, at: path[index])
+                }
+            }
+            return
+        }
+        DesirePaths.recordStep(&state, at: to)
     }
 
     static func nearestSourcePoint(building: Building, map: GameMap) -> GridPoint? {
@@ -891,7 +914,7 @@ enum Simulation {
             let target = GridPoint(Int(pose.x.rounded()), Int(pose.y.rounded()))
             let walkableStart = nearestWalkable(to: before, mask: mask, map: state.map) ?? before
             let walkableGoal = nearestWalkable(to: target, mask: mask, map: state.map) ?? target
-            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.occupancySignature)"
+            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.occupancySignature):\(state.pathCostGeneration)"
             let failKey = "builder:\(assignment.personID):\(site.id):\(walkableGoal.x),\(walkableGoal.y)"
             PathSearchMemo.syncWalkability(state.occupancySignature)
             let path: [GridPoint]?
