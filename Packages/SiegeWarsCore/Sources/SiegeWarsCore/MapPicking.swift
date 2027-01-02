@@ -128,6 +128,12 @@ public enum MapPicking {
         return tMin
     }
 
+    /// Far enough to cover a zoomed-out 100×100 village, short of the 2200 m camera far plane.
+    public static func pickingMaxDistance(mapSize: Int) -> Double {
+        let span = Heightfield3D.worldSize(mapSize: max(mapSize, 1))
+        return min(Camera3DMath.cameraZFar, max(720, span * 3.2))
+    }
+
     public static func heightfieldHit(
         origin: Camera3DMath.WorldPoint,
         direction: Camera3DMath.WorldPoint,
@@ -136,7 +142,7 @@ public enum MapPicking {
     ) -> (point: Camera3DMath.WorldPoint, distance: Double)? {
         guard let dir = Camera3DMath.normalize(direction) else { return nil }
         let limit = min(Camera3DMath.cameraZFar, max(1, Camera3DMath.finite(maxDistance, fallback: Camera3DMath.cameraZFar)))
-        let step = 0.4
+        let step = 1.0
         var previousT = 0.0
         var previousY = Camera3DMath.finite(origin.y)
         var previousH = sampleHeight(field: field, origin: origin, direction: dir, distance: 0)
@@ -392,7 +398,12 @@ public enum MapPicking {
         map: GameMap,
         field: Heightfield3D.Field
     ) -> Hit? {
-        guard let hit = heightfieldHit(origin: ray.origin, direction: ray.direction, field: field) else {
+        guard let hit = heightfieldHit(
+            origin: ray.origin,
+            direction: ray.direction,
+            field: field,
+            maxDistance: pickingMaxDistance(mapSize: map.size)
+        ) else {
             return nil
         }
         let tile = Heightfield3D.tile(

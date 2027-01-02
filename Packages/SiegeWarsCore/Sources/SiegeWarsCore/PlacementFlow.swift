@@ -33,11 +33,12 @@ public enum PlacementFlow {
         rotation: Int,
         state: GameState
     ) -> GridPoint {
+        let occupied = state.occupiedTiles()
         if kind == .castle {
-            if Placement.validate(kind: .castle, origin: cameraTile, rotation: 0, state: state) == nil {
+            if Placement.validate(kind: .castle, origin: cameraTile, rotation: 0, state: state, occupied: occupied) == nil {
                 return cameraTile
             }
-        } else if Placement.validate(kind: kind, origin: cameraTile, rotation: rotation, state: state) == nil {
+        } else if Placement.validate(kind: kind, origin: cameraTile, rotation: rotation, state: state, occupied: occupied) == nil {
             return cameraTile
         }
 
@@ -51,9 +52,9 @@ public enum PlacementFlow {
                     let origin = GridPoint(cameraTile.x + dx, cameraTile.y + dy)
                     let valid: Bool
                     if kind == .castle {
-                        valid = Placement.validate(kind: .castle, origin: origin, rotation: 0, state: state) == nil
+                        valid = Placement.validate(kind: .castle, origin: origin, rotation: 0, state: state, occupied: occupied) == nil
                     } else {
-                        valid = Placement.validate(kind: kind, origin: origin, rotation: rotation, state: state) == nil
+                        valid = Placement.validate(kind: kind, origin: origin, rotation: rotation, state: state, occupied: occupied) == nil
                     }
                     if valid {
                         let dist = cameraTile.manhattan(to: origin)
