@@ -12,13 +12,37 @@ enum World3D {
         )
     }
 
+    /// Cached heightfield sample. Placement ghosts and unit grounding must use
+    /// this path so a drag never re-runs shoreline scans on the live map.
+    static func position(field: Heightfield3D.Field, gridX: Double, gridY: Double, lift: Float = 0) -> SCNVector3 {
+        let height = field.height(gridX: gridX, gridY: gridY)
+        return SCNVector3(
+            Float(Heightfield3D.worldX(gridX: gridX)),
+            Float(height) + lift,
+            Float(Heightfield3D.worldZ(gridY: gridY))
+        )
+    }
+
     static func tileCenter(map: GameMap, _ point: GridPoint, lift: Float = 0) -> SCNVector3 {
         position(map: map, gridX: Double(point.x) + 0.5, gridY: Double(point.y) + 0.5, lift: lift)
+    }
+
+    static func tileCenter(field: Heightfield3D.Field, _ point: GridPoint, lift: Float = 0) -> SCNVector3 {
+        position(field: field, gridX: Double(point.x) + 0.5, gridY: Double(point.y) + 0.5, lift: lift)
     }
 
     static func footprintCenter(map: GameMap, origin: GridPoint, size: GridSize, lift: Float = 0) -> SCNVector3 {
         position(
             map: map,
+            gridX: Double(origin.x) + Double(size.width) * 0.5,
+            gridY: Double(origin.y) + Double(size.height) * 0.5,
+            lift: lift
+        )
+    }
+
+    static func footprintCenter(field: Heightfield3D.Field, origin: GridPoint, size: GridSize, lift: Float = 0) -> SCNVector3 {
+        position(
+            field: field,
             gridX: Double(origin.x) + Double(size.width) * 0.5,
             gridY: Double(origin.y) + Double(size.height) * 0.5,
             lift: lift

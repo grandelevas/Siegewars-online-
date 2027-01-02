@@ -36,6 +36,6 @@ final class LayoutEditStatusTests: XCTestCase {
             contentsOf: root.appendingPathComponent("SiegeWarsOnline/UI/LoadingScreenView.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(loading.contains("v2.0.22"))
+        XCTAssertTrue(loading.contains("v2.0.23"))
     }
 }

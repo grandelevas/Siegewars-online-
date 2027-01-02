@@ -3,7 +3,7 @@ import UIKit
 
 struct LoadingScreenView: View {
     var progress: Double
-    var version: String = "v2.0.22"
+    var version: String = "v2.0.23"
 
     var body: some View {
         GeometryReader { geo in

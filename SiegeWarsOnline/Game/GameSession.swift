@@ -8,14 +8,15 @@ final class GameSession: ObservableObject {
     @Published var selectedBuildingID: Int?
     @Published var placingKind: BuildingKind?
     @Published var placingRotation: Int = 0
-    @Published var previewOrigin: GridPoint?
-    @Published var wallLineStart: GridPoint?
-    @Published var wallLineEnd: GridPoint?
-    @Published var wallLineAwaitingEnd = false
+    /// Live ghost origin. Unpublished so a finger tile move cannot rebuild SwiftUI.
+    var previewOrigin: GridPoint?
+    var wallLineStart: GridPoint?
+    var wallLineEnd: GridPoint?
+    var wallLineAwaitingEnd = false
     @Published var layoutEditMode = false
     @Published var relocatingBuildingID: Int?
     @Published var relocatingRotation: Int = 0
-    @Published var draggingBuilding = false
+    var draggingBuilding = false
     var dragGrabOffset = GridPoint(0, 0)
     @Published var selectedFieldUnitID: Int?
     @Published var selectedHunterID: Int?
@@ -39,7 +40,13 @@ final class GameSession: ObservableObject {
     private var lastHUDPublish = Date.distantPast
     private var lastQueuePublish = Date.distantPast
     @Published var queueRows: [BuildQueueRow] = []
-    @Published var placementHint: String?
+    /// Placement chrome. Unpublished; `placementChromeRevision` notifies SwiftUI
+    /// only when confirm validity, hint, or wall summary actually change.
+    var placementHint: String?
+    @Published var placementChromeRevision: Int = 0
+    private var cachedChromeValid: Bool?
+    private var cachedChromeHint: String?
+    private var cachedChromeSummary = ""
     @Published var showBuildMenu = false
     @Published var showBuildQueue = false
     @Published var showWarehouse = false
@@ -217,7 +224,7 @@ final class GameSession: ObservableObject {
                 previewOrigin = point
             }
             placingKind = .castle
-            revision += 1
+            publishPlacementChromeIfNeeded(force: true)
             return
         }
 
@@ -244,7 +251,6 @@ final class GameSession: ObservableObject {
         }
 
         if placingKind != nil {
-            revision += 1
             return
         }
 
@@ -294,6 +300,7 @@ final class GameSession: ObservableObject {
         if let deposit = engine.state.map.terrain(at: point).depositKind {
             inspectedDeposit = point
             placementHint = "\(deposit.polishName)"
+            publishPlacementChromeIfNeeded(force: true)
         } else {
             inspectedDeposit = nil
         }
@@ -478,7 +485,7 @@ final class GameSession: ObservableObject {
 
     func updatePreview(_ point: GridPoint) {
         previewOrigin = point
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func rotatePlacement() {
@@ -487,7 +494,7 @@ final class GameSession: ObservableObject {
         } else {
             placingRotation = (placingRotation + 1) % 4
         }
-        revision += 1
+        publishPlacementChromeIfNeeded(force: true)
     }
 
     func beginPlace(_ kind: BuildingKind) {
@@ -517,7 +524,7 @@ final class GameSession: ObservableObject {
         } else {
             placementHint = nil
         }
-        revision += 1
+        publishPlacementChromeIfNeeded(force: true)
     }
 
     var wallLinePlan: WallLine.Plan? {
@@ -553,7 +560,7 @@ final class GameSession: ObservableObject {
             wallLineAwaitingEnd = false
             placementHint = wallLineSummary
         }
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func beginWallLineDrag(at point: GridPoint) {
@@ -566,7 +573,7 @@ final class GameSession: ObservableObject {
         previewOrigin = point
         wallLineAwaitingEnd = true
         placementHint = "Przeciągnij do końca muru."
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func dragWallLine(to point: GridPoint) {
@@ -580,13 +587,13 @@ final class GameSession: ObservableObject {
         previewOrigin = wallLineStart
         wallLineAwaitingEnd = true
         placementHint = wallLineSummary
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func endWallLineDrag() {
         wallLineAwaitingEnd = false
         placementHint = wallLineSummary
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     var wallLineSummary: String {
@@ -617,6 +624,7 @@ final class GameSession: ObservableObject {
         if previewOrigin == nil {
             previewOrigin = PlacementFlow.beginConstruct(kind: .castle, cameraTile: cameraCenterTile, state: state).origin
         }
+        publishPlacementChromeIfNeeded()
     }
 
     var placementPreviewIsValid: Bool {
@@ -663,6 +671,23 @@ final class GameSession: ObservableObject {
         return valid
     }
 
+    /// Publishes HUD chrome only when confirm validity, hint, or wall cost text change.
+    func publishPlacementChromeIfNeeded(force: Bool = false) {
+        let active = placingKind != nil || relocatingBuildingID != nil || state.phase == .mapSelect
+        let valid = active ? placementPreviewIsValid : false
+        let summary = placingKind == .wall ? wallLineSummary : ""
+        if !force,
+           cachedChromeValid == valid,
+           cachedChromeHint == placementHint,
+           cachedChromeSummary == summary {
+            return
+        }
+        cachedChromeValid = valid
+        cachedChromeHint = placementHint
+        cachedChromeSummary = summary
+        placementChromeRevision += 1
+    }
+
     func confirmPlacement() {
         if state.phase == .mapSelect {
             guard let origin = previewOrigin else { return }
@@ -685,7 +710,7 @@ final class GameSession: ObservableObject {
             let end = wallLineEnd ?? start
             if let error = engine.placeWallLine(from: start, to: end) {
                 alertText = polish(error)
-                revision += 1
+                publishPlacementChromeIfNeeded(force: true)
             } else {
                 clearPlacement()
                 bump()
@@ -694,7 +719,7 @@ final class GameSession: ObservableObject {
         }
         if let error = engine.placeBuilding(kind: kind, origin: origin, rotation: placingRotation) {
             alertText = polish(error)
-            revision += 1
+            publishPlacementChromeIfNeeded(force: true)
         } else {
             clearPlacement()
             bump()
@@ -711,6 +736,10 @@ final class GameSession: ObservableObject {
         draggingBuilding = false
         invalidateWallLineCache()
         invalidatePlacementCache()
+        cachedChromeValid = nil
+        cachedChromeHint = nil
+        cachedChromeSummary = ""
+        placementChromeRevision += 1
     }
 
     private func wallOccupancy() -> Set<GridPoint> {
@@ -761,7 +790,7 @@ final class GameSession: ObservableObject {
         }
         if state.phase == .mapSelect {
             previewOrigin = PlacementFlow.beginConstruct(kind: .castle, cameraTile: cameraCenterTile, state: state).origin
-            revision += 1
+            publishPlacementChromeIfNeeded(force: true)
             return
         }
         clearPlacement()
@@ -778,6 +807,7 @@ final class GameSession: ObservableObject {
         guard let id = selectedBuildingID, let kind = state.building(id: id)?.kind, kind == .forester || kind == .wheatFarm else { return }
         designatingPlantingZone = true
         placementHint = kind == .wheatFarm ? "Wskaż środek pola pszenicy." : "Wskaż środek obszaru sadzenia."
+        publishPlacementChromeIfNeeded(force: true)
         revision += 1
     }
 
@@ -814,7 +844,7 @@ final class GameSession: ObservableObject {
         previewOrigin = nil
         selectedBuildingID = nil
         draggingBuilding = false
-        revision += 1
+        publishPlacementChromeIfNeeded(force: true)
     }
 
     func beginRelocate(_ buildingID: Int) {
@@ -836,7 +866,7 @@ final class GameSession: ObservableObject {
         guard layoutEditMode, let buildingID = relocatingBuildingID, let origin = previewOrigin else { return }
         if let error = engine.moveBuilding(id: buildingID, to: origin, rotation: relocatingRotation) {
             alertText = polish(error)
-            revision += 1
+            publishPlacementChromeIfNeeded(force: true)
             return
         }
         relocatingBuildingID = nil
@@ -865,7 +895,6 @@ final class GameSession: ObservableObject {
         }
 
         if relocatingBuildingID != nil {
-            revision += 1
             return
         }
 
@@ -892,7 +921,7 @@ final class GameSession: ObservableObject {
         guard let origin = previewOrigin, ghostIsMovable else { return }
         draggingBuilding = true
         dragGrabOffset = PlacementFlow.grabOffset(origin: origin, finger: fingerTile)
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func dragBuilding(to fingerTile: GridPoint) {
@@ -904,7 +933,7 @@ final class GameSession: ObservableObject {
         let origin = PlacementFlow.origin(finger: fingerTile, grabOffset: dragGrabOffset)
         if previewOrigin == origin { return }
         previewOrigin = origin
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     func endBuildingDrag() {
@@ -914,7 +943,7 @@ final class GameSession: ObservableObject {
             return
         }
         draggingBuilding = false
-        revision += 1
+        publishPlacementChromeIfNeeded()
     }
 
     var ghostIsMovable: Bool {

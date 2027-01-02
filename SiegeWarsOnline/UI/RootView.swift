@@ -284,6 +284,7 @@ struct PlacementBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
+        let _ = session.placementChromeRevision
         if session.placingKind == .wall {
             wallLineStatusPill
         } else {
@@ -337,6 +338,7 @@ struct PlacementConfirmBar: View {
     var confirmTitle: String
 
     var body: some View {
+        let _ = session.placementChromeRevision
         HStack(spacing: 6) {
             if session.placingKind != .wall {
                 MedievalTileButton(title: "Obróć", systemImage: "rotate.right", tint: MedievalTheme.goldSoft, compact: true) {

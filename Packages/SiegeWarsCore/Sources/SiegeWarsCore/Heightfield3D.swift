@@ -175,7 +175,31 @@ public enum Heightfield3D {
         }
 
         public func height(gridX: Double, gridY: Double) -> Double {
-            sample(gridX: gridX, gridY: gridY).height
+            let x = finite(gridX)
+            let y = finite(gridY)
+            let x0 = Int(floor(x))
+            let y0 = Int(floor(y))
+            let tx = x - Double(x0)
+            let ty = y - Double(y0)
+            let h00 = cornerHeight(x: x0, y: y0)
+            let h10 = cornerHeight(x: x0 + 1, y: y0)
+            let h01 = cornerHeight(x: x0, y: y0 + 1)
+            let h11 = cornerHeight(x: x0 + 1, y: y0 + 1)
+            let h0 = h00 + (h10 - h00) * tx
+            let h1 = h01 + (h11 - h01) * tx
+            return h0 + (h1 - h0) * ty
+        }
+
+        private func cornerHeight(x: Int, y: Int) -> Double {
+            var height = 0.0
+            var weight = 0.0
+            for oy in -1...0 {
+                for ox in -1...0 {
+                    height += tileSample(x: x + ox, y: y + oy).height
+                    weight += 1
+                }
+            }
+            return height / max(weight, 1)
         }
     }
 
