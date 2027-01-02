@@ -9,7 +9,9 @@ enum MinimapMode {
 }
 
 struct MinimapView: View {
-    @EnvironmentObject var session: GameSession
+    /// Passed in so the minimap is not invalidated by every GameSession publish.
+    /// TimelineView still refreshes overlays on a 1.5s cadence.
+    var session: GameSession
     var mode: MinimapMode
     var side: CGFloat = 118
 
@@ -130,7 +132,7 @@ private struct MinimapSnapshot {
 
     var terrainCacheKey: String {
         if let fog {
-            return "\(mapSeed):\(mapSize):\(fog.visibleCount):\(fog.exploredCount)"
+            return "\(mapSeed):\(mapSize):\(fog.contentHash)"
         }
         return "\(mapSeed):\(mapSize)"
     }

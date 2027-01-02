@@ -5,6 +5,7 @@ import UIKit
 enum Water3DBuilder {
     static func build(map: GameMap) -> SCNNode {
         let size = map.size
+        let field = Heightfield3D.Field(map: map)
         let verts = size + 1
         var positions: [SCNVector3] = []
         var normals: [SCNVector3] = []
@@ -15,7 +16,7 @@ enum Water3DBuilder {
 
         for y in 0...size {
             for x in 0...size {
-                let sample = Heightfield3D.cornerSample(map: map, x: x, y: y)
+                let sample = field.cornerSample(x: x, y: y)
                 let depth = Float(max(sample.waterDepth, sample.height < 0 ? -sample.height : 0))
                 positions.append(
                     SCNVector3(

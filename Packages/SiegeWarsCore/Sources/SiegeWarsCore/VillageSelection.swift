@@ -55,7 +55,7 @@ public enum VillageSelection {
         }
         let tile = GridPoint(Int(person.x.rounded()), Int(person.y.rounded()))
         if let buildingID = person.buildingID, let building = state.building(id: buildingID) {
-            if building.tiles.contains(tile) || tile == building.center {
+            if building.occupies(tile) || tile == building.center {
                 return true
             }
         }

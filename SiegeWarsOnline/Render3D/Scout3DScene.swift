@@ -152,6 +152,7 @@ final class Scout3DScene: Scene3DWorld {
         heightfield = Heightfield3D.Field(map: map)
         heightfieldSeed = map.seed
         guard library.isReady else { return }
+        let field = cachedField(for: map)
         for tree in map.treeEntities {
             let key: String
             if tree.stage == .stump {
@@ -164,7 +165,8 @@ final class Scout3DScene: Scene3DWorld {
                 key = "nature/pine_\(1 + tree.id % 4)"
             }
             guard let node = library.instantiateStatic(key) else { continue }
-            node.position = World3D.position(map: map, gridX: tree.x, gridY: tree.y)
+            node.position = World3D.position(field: field, gridX: tree.x, gridY: tree.y)
+            node.castsShadow = tree.stage != .sapling
             natureRoot.addChildNode(node)
         }
     }
@@ -221,7 +223,7 @@ final class Scout3DScene: Scene3DWorld {
                 node.position.y += building.kind == .castle ? 3.2 : 1.6
                 node.eulerAngles.y = Float(building.rotation % 4) * (Float.pi / 2)
             }
-            node.position = World3D.footprintCenter(map: map, origin: building.origin, size: size)
+            node.position = World3D.footprintCenter(field: cachedField(for: map), origin: building.origin, size: size)
             if !scout.fog.isVisible(x: Double(building.center.x) + 0.5, y: Double(building.center.y) + 0.5) {
                 node.opacity = 0.55
             }
@@ -243,6 +245,7 @@ final class Scout3DScene: Scene3DWorld {
     private func refreshUnits(_ scout: ScoutState) {
         var seen = Set<Int>()
         let map = scout.opponent.map
+        let field = cachedField(for: map)
         let scoutID = 1
         seen.insert(scoutID)
         let scoutNode = resolvedScoutNode()
@@ -254,11 +257,10 @@ final class Scout3DScene: Scene3DWorld {
             gridX: scout.x + 0.5,
             gridY: scout.y + 0.5,
             node: scoutNode,
-            field: cachedField(for: map)
+            field: field
         )
         scoutNode.eulerAngles.y = World3D.yawFacing(dx: cos(scout.facing), dy: sin(scout.facing))
         scoutNode.opacity = scout.hiddenInForest || scout.stealth ? 0.55 : 1
-        SCNTransaction.commit()
         let scoutSpeed = scout.stealth ? Catalog.scoutStealthSpeed : Catalog.scoutWalkSpeed
         let stickX = sessionProvider?()?.scoutStickX ?? 0
         let stickY = sessionProvider?()?.scoutStickY ?? 0
@@ -283,17 +285,14 @@ final class Scout3DScene: Scene3DWorld {
             seen.insert(pid)
             let node = resolvedPatrolNode(kind: patrol.kind, id: pid)
             unitNodes[pid] = node
-            SCNTransaction.begin()
-            SCNTransaction.disableActions = true
             node.position = World3D.groundedPosition(
                 map: map,
                 gridX: patrol.x + 0.5,
                 gridY: patrol.y + 0.5,
                 node: node,
-                field: cachedField(for: map)
+                field: field
             )
             node.eulerAngles.y = World3D.yawFacing(dx: cos(patrol.facing), dy: sin(patrol.facing))
-            SCNTransaction.commit()
             library.playCharacterClip(
                 "Walk",
                 on: node,
@@ -306,10 +305,11 @@ final class Scout3DScene: Scene3DWorld {
             node.removeFromParentNode()
             unitNodes.removeValue(forKey: id)
         }
+        SCNTransaction.commit()
     }
 
     private func refreshFog(_ scout: ScoutState) {
-        let signature = "\(scout.fog.visibleCount):\(scout.fog.exploredCount):\(Int(scout.x * 4)):\(Int(scout.y * 4))"
+        let signature = "\(scout.fog.contentHash)"
         guard signature != fogSignature, let fogNode else { return }
         fogSignature = signature
         Fog3DOverlay.apply(scout.fog, to: fogNode)

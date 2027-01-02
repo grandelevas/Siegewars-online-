@@ -27,8 +27,9 @@ final class GameSession: ObservableObject {
     @Published var designatingPlantingZone = false
     @Published var inspectedDeposit: GridPoint?
     @Published var cameraCenterTile = GridPoint(50, 50)
-    @Published var scoutStickX: Double = 0
-    @Published var scoutStickY: Double = 0
+    /// Thumbstick values stay unpublished so scout steering cannot rebuild SwiftUI.
+    var scoutStickX: Double = 0
+    var scoutStickY: Double = 0
     var scoutCameraYaw: Double = Camera3DMath.defaultYaw
     var cameraPose = Camera3DMath.Pose(focusX: 150, focusZ: 150, distance: Camera3DMath.defaultDistance, yaw: Camera3DMath.defaultYaw, pitchDegrees: Camera3DMath.defaultPitchDegrees)
     var cameraViewSize = CGSize(width: 844, height: 390)
@@ -39,6 +40,7 @@ final class GameSession: ObservableObject {
     @Published var queueScrollActive = false
     private var lastHUDPublish = Date.distantPast
     private var lastQueuePublish = Date.distantPast
+    private var lastHUDFingerprint = ""
     @Published var queueRows: [BuildQueueRow] = []
     /// Placement chrome. Unpublished; `placementChromeRevision` notifies SwiftUI
     /// only when confirm validity, hint, or wall summary actually change.
@@ -150,8 +152,8 @@ final class GameSession: ObservableObject {
         }
         let nowStamp = Date()
         if nowStamp.timeIntervalSince(lastHUDPublish) >= 0.33 {
-            revision += 1
             lastHUDPublish = nowStamp
+            publishHUDIfChanged()
         }
         refreshQueueRowsIfNeeded(force: false)
         if engine.state.tick % 20 == 0 {
@@ -169,8 +171,52 @@ final class GameSession: ObservableObject {
         invalidateWallLineCache()
         revision += 1
         lastHUDPublish = Date()
+        lastHUDFingerprint = hudFingerprint()
         refreshQueueRowsIfNeeded(force: true)
         save()
+    }
+
+    private func publishHUDIfChanged() {
+        let fingerprint = hudFingerprint()
+        guard fingerprint != lastHUDFingerprint else { return }
+        lastHUDFingerprint = fingerprint
+        revision += 1
+    }
+
+    /// HUD / inspector / scout-battle chrome. Unit world positions stay out so
+    /// walking villagers cannot rebuild SwiftUI; the minimap uses TimelineView.
+    private func hudFingerprint() -> String {
+        let state = engine.state
+        var parts: [String] = [
+            DayNightCycle.clockText(gameTime: state.gameTime),
+            DayNightCycle.villageDayText(ageSeconds: state.villageAgeSeconds),
+            "\(state.castleStorage.amount(of: .planks))",
+            "\(state.castleStorage.amount(of: .stone))",
+            "\(state.castleStorage.amount(of: .bread))",
+            "\(state.castleStorage.amount(of: .meat))",
+            "\(state.castleStorage.amount(of: .fish))",
+            "\(state.assignedWorkerCount)/\(state.people.count)",
+            "\(state.soldiers.count)/\(state.militaryCap)",
+            "\(state.treasury)",
+            "\(state.progress.level)",
+            "\(state.progress.sp)",
+            "\(state.phase.rawValue)",
+            "warn:\(VillageLaborStatus.showsNoFreeCarriersWarning(in: state))",
+            "tut:\(state.tutorial.dismissed):\(state.tutorial.step)",
+            "layout:\(layoutEditMode)",
+            "selB:\(selectedBuildingID ?? -1)",
+            "selU:\(selectedFieldUnitID ?? -1):\(selectedHunterID ?? -1):\(selectedPersonID ?? -1):\(selectedSoldierID ?? -1)"
+        ]
+        if let id = selectedBuildingID, let building = state.building(id: id) {
+            parts.append("b:\(building.phase.rawValue):\(building.level):\(Int(building.progress * 20)):\(building.deliveredPlanks):\(building.deliveredStone):\(building.isPaused):\(building.recipeIndex):\(building.workerIDs.count)")
+        }
+        if let scout = engine.scout {
+            parts.append("scout:\(scout.revealed.count):\(scout.fog.exploredCount):\(scout.hiddenInForest):\(scout.caught):\(scout.stealth):\(Int(scout.reconCooldown * 4)):\(Int(scout.dashCooldown * 4))")
+        }
+        if let battle = engine.battle {
+            parts.append("battle:\(Int(BattleEngine.destructionPercent(battle))):\(battle.finished):\(battle.selectedIDs.count)")
+        }
+        return parts.joined(separator: "|")
     }
 
     func refreshQueueRowsIfNeeded(force: Bool) {

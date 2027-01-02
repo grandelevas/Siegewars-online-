@@ -50,6 +50,8 @@ public struct GameState: Codable, Equatable, Sendable {
     public var pathDecayElapsed: Double
     public var wheatPatches: [WheatPatch]
     public var nextWheatID: Int
+    /// Runtime generation bumped whenever path grades change. Not saved.
+    public var pathCostGeneration: UInt64 = 0
     public struct NextIDs: Codable, Equatable, Sendable {
         public var building: Int
         public var person: Int
@@ -118,7 +120,8 @@ public struct GameState: Codable, Equatable, Sendable {
         pathIdle: [Float] = [],
         pathDecayElapsed: Double = 0,
         wheatPatches: [WheatPatch] = [],
-        nextWheatID: Int = 1
+        nextWheatID: Int = 1,
+        pathCostGeneration: UInt64 = 0
     ) {
         self.map = map
         self.mapLocked = mapLocked
@@ -164,6 +167,7 @@ public struct GameState: Codable, Equatable, Sendable {
         self.pathDecayElapsed = pathDecayElapsed
         self.wheatPatches = wheatPatches
         self.nextWheatID = nextWheatID
+        self.pathCostGeneration = pathCostGeneration
     }
 
     public init(from decoder: Decoder) throws {
@@ -225,6 +229,7 @@ public struct GameState: Codable, Equatable, Sendable {
         pathDecayElapsed = try c.decodeIfPresent(Double.self, forKey: .pathDecayElapsed) ?? 0
         wheatPatches = try c.decodeIfPresent([WheatPatch].self, forKey: .wheatPatches) ?? []
         nextWheatID = try c.decodeIfPresent(Int.self, forKey: .nextWheatID) ?? 1
+        pathCostGeneration = 0
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -436,6 +441,10 @@ public struct GameState: Codable, Equatable, Sendable {
     }
 
     public var occupancySignature: String {
+        "\(occupancyHash)"
+    }
+
+    public var occupancyHash: Int {
         var hasher = 2_166_136_261
         hasher = hasher &* 16_777_619 &+ Int(map.seed % 1_000_000_007)
         hasher = hasher &* 16_777_619 &+ buildings.count
@@ -445,10 +454,13 @@ public struct GameState: Codable, Equatable, Sendable {
             hasher = hasher &* 16_777_619 &+ building.origin.y
             hasher = hasher &* 16_777_619 &+ building.rotation
         }
-        return "\(hasher)"
+        return hasher
     }
 
     public func occupiedTiles(excludingBuildingID: Int? = nil) -> Set<GridPoint> {
+        if excludingBuildingID == nil {
+            return Set(BuildingLookupCache.occupancyMap(for: self).keys)
+        }
         var set: Set<GridPoint> = []
         for building in buildings where building.id != excludingBuildingID {
             for tile in building.tiles {
@@ -459,13 +471,7 @@ public struct GameState: Codable, Equatable, Sendable {
     }
 
     public func occupancyMap() -> [GridPoint: Int] {
-        var map: [GridPoint: Int] = [:]
-        for building in buildings {
-            for tile in building.tiles {
-                map[tile] = building.id
-            }
-        }
-        return map
+        BuildingLookupCache.occupancyMap(for: self)
     }
 
     public func isCarrierBlocked(_ point: GridPoint) -> Bool {
@@ -493,7 +499,11 @@ public struct GameState: Codable, Equatable, Sendable {
     }
 
     public func building(at point: GridPoint) -> Building? {
-        buildings.first { $0.tiles.contains(point) }
+        BuildingLookupCache.building(at: point, in: self)
+    }
+
+    public mutating func notePathCostsChanged() {
+        pathCostGeneration &+= 1
     }
 
     public mutating func allocateBuildingID() -> Int {
@@ -540,6 +550,67 @@ public struct GameState: Codable, Equatable, Sendable {
     }
 }
 
+private enum BuildingLookupCache {
+    private static let lock = NSLock()
+    private static var key = 0
+    private static var occupancy: [GridPoint: Int] = [:]
+    private static var indexByID: [Int: Int] = [:]
+
+    static func occupancyMap(for state: GameState) -> [GridPoint: Int] {
+        rebuildIfNeeded(state)
+        lock.lock()
+        let hit = occupancy
+        lock.unlock()
+        return hit
+    }
+
+    static func building(at point: GridPoint, in state: GameState) -> Building? {
+        rebuildIfNeeded(state)
+        lock.lock()
+        let id = occupancy[point]
+        let index = id.flatMap { indexByID[$0] }
+        lock.unlock()
+        if let index, state.buildings.indices.contains(index), state.buildings[index].id == id {
+            return state.buildings[index]
+        }
+        return state.buildings.first { $0.occupies(point) }
+    }
+
+    private static func rebuildIfNeeded(_ state: GameState) {
+        let nextKey = cacheKey(state)
+        lock.lock()
+        if key == nextKey, !occupancy.isEmpty || state.buildings.isEmpty {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+
+        var built: [GridPoint: Int] = [:]
+        var ids: [Int: Int] = [:]
+        built.reserveCapacity(state.buildings.count * 4)
+        ids.reserveCapacity(state.buildings.count)
+        for (index, building) in state.buildings.enumerated() {
+            ids[building.id] = index
+            let size = building.footprint
+            for dy in 0..<size.height {
+                for dx in 0..<size.width {
+                    built[GridPoint(building.origin.x + dx, building.origin.y + dy)] = building.id
+                }
+            }
+        }
+
+        lock.lock()
+        key = nextKey
+        occupancy = built
+        indexByID = ids
+        lock.unlock()
+    }
+
+    private static func cacheKey(_ state: GameState) -> Int {
+        state.occupancyHash
+    }
+}
+
 private enum BlockedMaskCache {
     private static let lock = NSLock()
     private static var key = ""
@@ -582,15 +653,6 @@ private enum BlockedMaskCache {
     }
 
     private static func cacheKey(_ state: GameState) -> String {
-        var hasher = 2_166_136_261
-        hasher = hasher &* 16_777_619 &+ Int(state.map.seed % 1_000_000_007)
-        hasher = hasher &* 16_777_619 &+ state.buildings.count
-        for building in state.buildings {
-            hasher = hasher &* 16_777_619 &+ building.id
-            hasher = hasher &* 16_777_619 &+ building.origin.x
-            hasher = hasher &* 16_777_619 &+ building.origin.y
-            hasher = hasher &* 16_777_619 &+ building.rotation
-        }
-        return "\(hasher)"
+        state.occupancySignature
     }
 }

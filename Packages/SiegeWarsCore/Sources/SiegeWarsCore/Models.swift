@@ -86,14 +86,24 @@ public struct Building: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var tiles: [GridPoint] {
-        var result: [GridPoint] = []
         let size = footprint
+        var result: [GridPoint] = []
+        result.reserveCapacity(max(0, size.width * size.height))
         for dy in 0..<size.height {
             for dx in 0..<size.width {
                 result.append(GridPoint(origin.x + dx, origin.y + dy))
             }
         }
         return result
+    }
+
+    /// Axis-aligned footprint test. Avoids allocating `tiles` on hot lookups.
+    public func occupies(_ point: GridPoint) -> Bool {
+        let size = footprint
+        return point.x >= origin.x
+            && point.y >= origin.y
+            && point.x < origin.x + size.width
+            && point.y < origin.y + size.height
     }
 
     public var center: GridPoint {
