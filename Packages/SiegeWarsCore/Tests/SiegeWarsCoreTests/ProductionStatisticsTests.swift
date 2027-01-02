@@ -87,8 +87,14 @@ final class ProductionStatisticsTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/UI/Menus.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(menus.contains("title: \"Statystyki\""))
+        XCTAssertTrue(menus.contains("CastleStockTab"))
+        XCTAssertTrue(menus.contains("castleTabStrip"))
         XCTAssertTrue(menus.contains("Wolni tragarze"))
+        let stock = try String(
+            contentsOf: repoRoot().appendingPathComponent("Packages/SiegeWarsCore/Sources/SiegeWarsCore/CastleStock.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(stock.contains("return \"Statystyki\""))
         let hud = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/UI/RootView.swift"),
             encoding: .utf8

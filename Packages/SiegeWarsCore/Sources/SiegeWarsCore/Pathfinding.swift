@@ -9,10 +9,14 @@ public enum Pathfinding {
     public static let maxExpansions = 2_400
     /// Live village ticks may start only a few new A* searches.
     public static let tickSearchBudget = 4
+    /// Failed searches stay cached this long unless walkability changes.
+    public static let failureCooldownSeconds: Double = 3
 
     private static let budgetLock = NSLock()
     private static var budgetRemaining = Int.max
     private static var budgetSkip = false
+    private static let statsLock = NSLock()
+    public private(set) static var completedSearchCount = 0
 
     public static var tickBudgetExhausted: Bool {
         budgetLock.lock()
@@ -38,6 +42,19 @@ public enum Pathfinding {
         budgetRemaining = Int.max
         budgetSkip = false
         budgetLock.unlock()
+    }
+
+    public static func resetSearchStats() {
+        statsLock.lock()
+        completedSearchCount = 0
+        statsLock.unlock()
+        PathSearchMemo.reset()
+    }
+
+    private static func recordCompletedSearch() {
+        statsLock.lock()
+        completedSearchCount += 1
+        statsLock.unlock()
     }
 
     private static func consumeSearchBudget() -> Bool {
@@ -93,6 +110,7 @@ public enum Pathfinding {
         if start == goal { return [start] }
         guard map.inBounds(start), map.inBounds(goal) else { return nil }
         guard consumeSearchBudget() else { return nil }
+        recordCompletedSearch()
 
         let buffers = SearchBuffers.current()
         let count = map.size * map.size
@@ -202,6 +220,10 @@ public enum Pathfinding {
 
     public static func blockedMask(for state: GameState) -> [Bool] {
         state.carrierBlockedMask()
+    }
+
+    public static func walkabilityKey(for state: GameState) -> String {
+        state.occupancySignature
     }
 
     /// Orthogonal enter-cost per tile. Stone is cheapest, then dirt, faint trail, grass.
@@ -415,5 +437,45 @@ public enum Pathfinding {
                 i = smallest
             }
         }
+    }
+}
+
+/// Remembers failed A* goals so unreachable mines and blocked sites do not
+/// rerun a 2,400-node search every tick.
+public enum PathSearchMemo {
+    private static let lock = NSLock()
+    private static var walkabilityKey = ""
+    private static var retryAfter: [String: Double] = [:]
+
+    public static func reset() {
+        lock.lock()
+        walkabilityKey = ""
+        retryAfter.removeAll(keepingCapacity: true)
+        lock.unlock()
+    }
+
+    public static func syncWalkability(_ key: String) {
+        lock.lock()
+        if walkabilityKey != key {
+            walkabilityKey = key
+            retryAfter.removeAll(keepingCapacity: true)
+        }
+        lock.unlock()
+    }
+
+    public static func isCoolingDown(_ key: String, gameTime: Double) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let until = retryAfter[key] else { return false }
+        return gameTime < until
+    }
+
+    public static func rememberFailure(_ key: String, gameTime: Double) {
+        lock.lock()
+        if retryAfter.count > 400 {
+            retryAfter.removeAll(keepingCapacity: true)
+        }
+        retryAfter[key] = gameTime + Pathfinding.failureCooldownSeconds
+        lock.unlock()
     }
 }

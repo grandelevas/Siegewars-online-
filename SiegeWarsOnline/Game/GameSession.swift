@@ -61,6 +61,11 @@ final class GameSession: ObservableObject {
     private var cachedWallLinePlanStart: GridPoint?
     private var cachedWallLinePlanEnd: GridPoint?
     private var cachedWallLinePlanBuildingCount = -1
+    private var cachedPlacementOccupancy: Set<GridPoint>?
+    private var cachedPlacementOccupancyKey = ""
+    private var cachedPlacementExcludeID: Int?
+    private var cachedPreviewValid: Bool?
+    private var cachedPreviewKey = ""
 
     let engine = GameEngine()
     private var timer: Timer?
@@ -153,6 +158,8 @@ final class GameSession: ObservableObject {
     }
 
     func bump() {
+        invalidatePlacementCache()
+        invalidateWallLineCache()
         revision += 1
         lastHUDPublish = Date()
         refreshQueueRowsIfNeeded(force: true)
@@ -614,16 +621,46 @@ final class GameSession: ObservableObject {
 
     var placementPreviewIsValid: Bool {
         guard let origin = previewOrigin else { return false }
+        let previewKey = [
+            state.occupancySignature,
+            "\(origin.x),\(origin.y)",
+            "\(placingKind?.rawValue ?? "-")",
+            "\(placingRotation)",
+            "\(relocatingBuildingID ?? -1)",
+            "\(relocatingRotation)",
+            "\(layoutEditMode)",
+            "\(state.phase == .mapSelect)"
+        ].joined(separator: "|")
+        if cachedPreviewKey == previewKey, let cachedPreviewValid {
+            return cachedPreviewValid
+        }
+        let valid: Bool
         if layoutEditMode, let building = relocatingBuilding {
-            return Relocation.validate(building: building, origin: origin, rotation: relocatingRotation, state: state) == nil
-                && engine.canEditVillageLayout()
+            valid = Relocation.validate(
+                building: building,
+                origin: origin,
+                rotation: relocatingRotation,
+                state: state,
+                occupied: placementOccupancy(excluding: building.id)
+            ) == nil && engine.canEditVillageLayout()
+        } else {
+            let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
+            guard let kind else { return false }
+            if kind == .wall {
+                valid = wallLinePlan?.canConfirm(in: state) == true
+            } else {
+                valid = Placement.validate(
+                    kind: kind,
+                    origin: origin,
+                    rotation: kind == .castle ? 0 : placingRotation,
+                    state: state,
+                    occupied: placementOccupancy()
+                ) == nil
+            }
         }
-        let kind = placingKind ?? (state.phase == .mapSelect ? .castle : nil)
-        guard let kind else { return false }
-        if kind == .wall {
-            return wallLinePlan?.canConfirm(in: state) == true
-        }
-        return Placement.validate(kind: kind, origin: origin, rotation: kind == .castle ? 0 : placingRotation, state: state) == nil
+        cachedPreviewKey = previewKey
+        cachedPreviewValid = valid
+        return valid
     }
 
     func confirmPlacement() {
@@ -673,6 +710,7 @@ final class GameSession: ObservableObject {
         wallLineAwaitingEnd = false
         draggingBuilding = false
         invalidateWallLineCache()
+        invalidatePlacementCache()
     }
 
     private func wallOccupancy() -> Set<GridPoint> {
@@ -692,6 +730,28 @@ final class GameSession: ObservableObject {
         cachedWallLinePlanStart = nil
         cachedWallLinePlanEnd = nil
         cachedWallLinePlanBuildingCount = -1
+    }
+
+    private func placementOccupancy(excluding buildingID: Int? = nil) -> Set<GridPoint> {
+        let key = state.occupancySignature
+        if cachedPlacementOccupancyKey == key,
+           cachedPlacementExcludeID == buildingID,
+           let cachedPlacementOccupancy {
+            return cachedPlacementOccupancy
+        }
+        let occupied = state.occupiedTiles(excludingBuildingID: buildingID)
+        cachedPlacementOccupancy = occupied
+        cachedPlacementOccupancyKey = key
+        cachedPlacementExcludeID = buildingID
+        return occupied
+    }
+
+    private func invalidatePlacementCache() {
+        cachedPlacementOccupancy = nil
+        cachedPlacementOccupancyKey = ""
+        cachedPlacementExcludeID = nil
+        cachedPreviewValid = nil
+        cachedPreviewKey = ""
     }
 
     func cancelPlacement() {
@@ -793,9 +853,7 @@ final class GameSession: ObservableObject {
     }
 
     var relocationPreviewIsValid: Bool {
-        guard let building = relocatingBuilding, let origin = previewOrigin else { return false }
-        return Relocation.validate(building: building, origin: origin, rotation: relocatingRotation, state: state) == nil
-            && engine.canEditVillageLayout()
+        placementPreviewIsValid
     }
 
     private func handleLayoutTap(_ point: GridPoint) {
@@ -843,7 +901,9 @@ final class GameSession: ObservableObject {
             return
         }
         guard draggingBuilding, ghostIsMovable else { return }
-        previewOrigin = PlacementFlow.origin(finger: fingerTile, grabOffset: dragGrabOffset)
+        let origin = PlacementFlow.origin(finger: fingerTile, grabOffset: dragGrabOffset)
+        if previewOrigin == origin { return }
+        previewOrigin = origin
         revision += 1
     }
 

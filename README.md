@@ -53,10 +53,10 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 
 - Przeciąganie przesuwa kamerę, szczypanie przybliża i oddala mapę. Dwa palce też przesuwają widok. Domyślna kamera jest odsunięta strategicznie, a pełne oddalenie pokazuje szeroki fragment mapy.
 - Na starcie losuj mapę, ustaw podgląd zamku i zatwierdź miejsce. Puszczenie palca nic nie buduje.
-- **Buduj** otwiera zakładki jak w przeglądarce i od razu pokazuje półprzezroczysty budynek. Złap zielony cień palcem i przesuń go; pusty teren przesuwa kamerę. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku. Przy każdej pozycji widać, ile takich budynków już stoi.
+- **Buduj** otwiera zakładki jak w przeglądarce i od razu pokazuje półprzezroczysty budynek. Złap zielony cień palcem i przesuń go; pusty teren przesuwa kamerę. **Obróć**, **Buduj** i **Anuluj** są na dolnym pasku. Przy każdej pozycji widać, ile takich budynków już stoi. **Kuźnia broni**, **Płatnerz** i **Łuczarz** są w zakładce **Wojsko**.
 - **Mur** stawia się linią: wskaż początek i koniec albo przeciągnij palcem. Podgląd pokazuje cały ciąg, zielone wolne pola, czerwone zajęte oraz liczbę odcinków i koszt kamienia. **Buduj** kolejkuje wszystkie wolne segmenty naraz.
 - Menu **Buduj**, **Kolejka**, **Zamek**, **Wojsko** i **Atakuj** jest pionowym paskiem przy lewej krawędzi. **Układ** i **Opcje** są w górnym HUD.
-- **Edycja układu** jest jednym przyciskiem w HUD. Złap zamek, budynek albo mur palcem i przesuń za darmo, z obrotem i zatwierdzeniem.
+- **Edycja układu** jest jednym przyciskiem w HUD. Złap zamek, budynek albo mur palcem i przesuń za darmo, z obrotem i zatwierdzeniem. Po zaznaczeniu widać samą polską nazwę budynku.
 - **Kolejka** pokazuje place budowy po lewej, a po prawej cztery kafelki: **Na start**, **Góra** (dokładnie o jedno miejsce), **Dół** i **Anuluj**. Plac na pozycji 1 dostaje materiały i budowniczych jako pierwszy.
 - Ukończony budynek produkcyjny można **wstrzymać**. Pracownicy wracają do puli tragarzy, a nad budynkiem unosi się animowane **Zzz**. Gdy nie ma wolnych tragarzy, HUD i kolejka pokazują ostrzeżenie.
 - Zaznacz zwiadowcę na własnej mapie, wskaż pole ruchu i włącz **Skradanie**. W lesie zwiadowca chowa się między drzewami.
@@ -70,4 +70,4 @@ Workflow CI uruchamia `swift test` na Linuxie i macOS oraz buduje aplikację na 
 - W fazie zwiadu lewy joystick prowadzi zwiadowcę po mapie przeciwnika, kamera podąża za nim, a mgła wojny odsłania teren. Prawe przyciski to Skradanie, Sprint, Zwiad i Powrót.
 - Samouczek jest na razie wyłączony (`Catalog.tutorialEnabled = false`).
 - Góry mają szlaki: wojsko i zwiadowca mogą nimi iść, a zasadzka w przełęczy daje premię do pierwszego ciosu.
-- Magazyn nie ma limitu pojemności. Panel Zamku pokazuje Skarbiec / Surowce, Transport / Stajnię i Wojsko jako kafelki z ikonami.
+- Magazyn nie ma limitu pojemności. Panel Zamku dzieli zapasy na zakładki **Surowce**, **Żywność**, **Transport**, **Wojsko** i **Statystyki**.

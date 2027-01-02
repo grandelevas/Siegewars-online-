@@ -435,6 +435,19 @@ public struct GameState: Codable, Equatable, Sendable {
         buildings.firstIndex { $0.id == id }
     }
 
+    public var occupancySignature: String {
+        var hasher = 2_166_136_261
+        hasher = hasher &* 16_777_619 &+ Int(map.seed % 1_000_000_007)
+        hasher = hasher &* 16_777_619 &+ buildings.count
+        for building in buildings {
+            hasher = hasher &* 16_777_619 &+ building.id
+            hasher = hasher &* 16_777_619 &+ building.origin.x
+            hasher = hasher &* 16_777_619 &+ building.origin.y
+            hasher = hasher &* 16_777_619 &+ building.rotation
+        }
+        return "\(hasher)"
+    }
+
     public func occupiedTiles(excludingBuildingID: Int? = nil) -> Set<GridPoint> {
         var set: Set<GridPoint> = []
         for building in buildings where building.id != excludingBuildingID {

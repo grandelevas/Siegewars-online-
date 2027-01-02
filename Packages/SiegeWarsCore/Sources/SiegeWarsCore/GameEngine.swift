@@ -541,7 +541,7 @@ public final class GameEngine: @unchecked Sendable {
                     }
                 } else if let building = person.buildingID.flatMap({ state.building(id: $0) }),
                           building.isOperational, !building.isPaused {
-                    let pose = VillageLife.workerOuting(person: person, building: building, map: state.map)
+                    let pose = VillageLife.workerOuting(person: person, building: building, map: state.map, state: state)
                     action = pose.action
                     moving = pose.moving
                     facing = pose.facing

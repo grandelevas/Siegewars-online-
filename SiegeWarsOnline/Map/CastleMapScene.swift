@@ -21,6 +21,7 @@ final class CastleMapScene: SKScene {
     private var lastPan: CGPoint?
     private var didPan = false
     private var draggingGhost = false
+    private var lastGhostDragTile: GridPoint?
     private var suppressTap = false
     private var cameraGesturing = false
     private var cameraGestureCount = 0
@@ -162,9 +163,11 @@ final class CastleMapScene: SKScene {
             if previewContains(session, point: point) || nearGhost(session, point: point) {
                 draggingGhost = true
                 session.beginBuildingDrag(fingerTile: point, hitBuildingID: session.state.building(at: point)?.id)
+                lastGhostDragTile = point
             } else if session.layoutEditMode, let building = session.state.building(at: point) {
                 draggingGhost = true
                 session.beginBuildingDrag(fingerTile: point, hitBuildingID: building.id)
+                lastGhostDragTile = point
             }
         }
     }
@@ -179,8 +182,11 @@ final class CastleMapScene: SKScene {
                 didPan = true
                 let location = touch.location(in: terrainNode)
                 let point = IsoLayout.tile(at: location, tileWidth: tileW, tileHeight: tileH)
-                Task { @MainActor in
-                    self.sessionProvider?()?.dragBuilding(to: point)
+                if lastGhostDragTile != point {
+                    lastGhostDragTile = point
+                    Task { @MainActor in
+                        self.sessionProvider?()?.dragBuilding(to: point)
+                    }
                 }
                 lastPan = current
             }

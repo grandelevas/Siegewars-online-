@@ -159,13 +159,20 @@ public enum VillageLife {
     }
 
     private static func workerPath(from start: GridPoint, to goal: GridPoint, map: GameMap, state: GameState?) -> [GridPoint] {
-        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.buildings.count ?? 0)"
+        let key = "\(map.seed):\(start.x),\(start.y):\(goal.x),\(goal.y):\(state?.occupancySignature ?? "0")"
         pathCacheLock.lock()
         if let cached = workerPathCache[key] {
             pathCacheLock.unlock()
             return cached
         }
         pathCacheLock.unlock()
+        let failKey = "worker:\(start.x),\(start.y):\(goal.x),\(goal.y)"
+        if let state {
+            PathSearchMemo.syncWalkability(state.occupancySignature)
+            if PathSearchMemo.isCoolingDown(failKey, gameTime: state.gameTime) {
+                return [start, goal]
+            }
+        }
         let mask: [Bool]
         if let state {
             mask = state.unitBlockedMask()
@@ -188,6 +195,9 @@ public enum VillageLife {
         } else if Pathfinding.lastSearchSkippedBudget {
             return [start, goal]
         } else {
+            if let state {
+                PathSearchMemo.rememberFailure(failKey, gameTime: state.gameTime)
+            }
             path = [start, goal]
         }
         pathCacheLock.lock()

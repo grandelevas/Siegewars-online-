@@ -1,11 +1,30 @@
 import Foundation
 
 public enum Deposits {
+    private static let cacheLock = NSLock()
+    private static var cachedSeed: UInt64?
+    private static var cachedKind: DepositKind?
+    private static var cachedTiles: [GridPoint] = []
+
     public static func tiles(of kind: DepositKind, on map: GameMap) -> [GridPoint] {
+        cacheLock.lock()
+        if cachedSeed == map.seed, cachedKind == kind {
+            let hit = cachedTiles
+            cacheLock.unlock()
+            return hit
+        }
+        cacheLock.unlock()
+
         var result: [GridPoint] = []
         for terrain in kind.matchingTerrains {
             result.append(contentsOf: map.points(of: terrain))
         }
+
+        cacheLock.lock()
+        cachedSeed = map.seed
+        cachedKind = kind
+        cachedTiles = result
+        cacheLock.unlock()
         return result
     }
 
