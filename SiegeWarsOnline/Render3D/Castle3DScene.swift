@@ -424,11 +424,20 @@ final class Castle3DScene: Scene3DWorld {
         hasher = hasher &* 16_777_619 &+ map.treeEntities.count
         for tree in map.treeEntities {
             hasher = hasher &* 16_777_619 &+ tree.id
-            hasher = hasher &* 16_777_619 &+ Int(tree.stage.rawValue)
+            hasher = hasher &* 16_777_619 &+ Self.treeStageCode(tree.stage)
             hasher = hasher &* 16_777_619 &+ Int(tree.x * 10)
             hasher = hasher &* 16_777_619 &+ Int(tree.y * 10)
         }
         return "\(map.treeEntities.count):\(hasher)"
+    }
+
+    private static func treeStageCode(_ stage: TreeStage) -> Int {
+        switch stage {
+        case .sapling: return 1
+        case .growing: return 2
+        case .mature: return 3
+        case .stump: return 4
+        }
     }
 
     private func refreshWheat(_ session: GameSession) {
