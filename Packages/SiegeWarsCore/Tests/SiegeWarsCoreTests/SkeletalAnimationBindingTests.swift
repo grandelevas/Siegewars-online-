@@ -158,7 +158,7 @@ final class SkeletalAnimationBindingTests: XCTestCase {
             contentsOf: repoRoot().appendingPathComponent("project.yml"),
             encoding: .utf8
         )
-        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.21\""))
+        XCTAssertTrue(project.contains("MARKETING_VERSION: \"2.0.22\""))
 
         let village = try String(
             contentsOf: repoRoot().appendingPathComponent("SiegeWarsOnline/Render3D/Castle3DScene.swift"),

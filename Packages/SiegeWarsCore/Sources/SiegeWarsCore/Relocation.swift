@@ -28,3 +28,11 @@ public enum Relocation {
         return nil
     }
 }
+
+/// Compact layout-mode status copy. When a building is selected, the HUD
+/// shows only its Polish catalog name.
+public enum LayoutEditStatus {
+    public static func selectedBuildingName(_ kind: BuildingKind?) -> String? {
+        kind?.polishName
+    }
+}

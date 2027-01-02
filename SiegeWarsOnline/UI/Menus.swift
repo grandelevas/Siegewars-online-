@@ -9,10 +9,10 @@ struct BuildMenuView: View {
 
     private let tabs: [(String, [BuildingKind])] = [
         ("Surowce", [.woodcutter, .forester, .hunter, .fisher, .quarry, .coalMine, .ironMine, .goldMine, .wheatFarm, .waterworks, .pigFarm, .donkeyFarm]),
-        ("Przetwórstwo", [.sawmill, .mill, .bakery, .butcher, .ironSmelter, .goldSmelter, .mint, .weaponsmith, .armorer, .bowyer]),
+        ("Przetwórstwo", [.sawmill, .mill, .bakery, .butcher, .ironSmelter, .goldSmelter, .mint]),
         ("Wioska", [.granary, .smallHouse, .mediumHouse, .largeHouse]),
         ("Obrona", [.wall, .gate, .defenseTower]),
-        ("Wojsko", [.barracks])
+        ("Wojsko", [.barracks, .weaponsmith, .armorer, .bowyer])
     ]
 
     var body: some View {
@@ -347,45 +347,18 @@ private struct QueueActionButton: View {
 struct WarehouseView: View {
     @EnvironmentObject var session: GameSession
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedTab: CastleStockTab = .materials
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-    private let resourceGoods: [Good] = [
-        .logs, .planks, .stone, .coal, .ironOre, .goldOre, .iron, .gold,
-        .wheat, .flour, .bread, .water, .pig, .meat, .fish,
-        .sword, .spear, .bow, .shield, .armor, .lightArmor, .arrows
-    ]
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    MedievalTileButton(
-                        title: "Skarbiec",
-                        systemImage: "shippingbox.fill",
-                        tint: MedievalTheme.goldSoft,
-                        selected: !session.warehouseShowsStatistics,
-                        compact: true
-                    ) {
-                        session.warehouseShowsStatistics = false
-                    }
-                    MedievalTileButton(
-                        title: "Statystyki",
-                        systemImage: "chart.bar.fill",
-                        tint: MedievalTheme.slate,
-                        selected: session.warehouseShowsStatistics,
-                        compact: true
-                    ) {
-                        session.warehouseShowsStatistics = true
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-
-                if session.warehouseShowsStatistics {
+            VStack(spacing: 0) {
+                castleTabStrip
+                if selectedTab == .statistics {
                     ProductionStatisticsView()
                 } else {
-                    castleStockScroll
+                    castleTabContent
                 }
             }
             .background(MedievalSheetBackground())
@@ -400,69 +373,152 @@ struct WarehouseView: View {
         }
         .preferredColorScheme(.light)
         .tint(MedievalTheme.gold)
+        .onAppear {
+            selectedTab = session.warehouseShowsStatistics ? .statistics : .materials
+        }
+        .onChange(of: session.warehouseShowsStatistics) { _, showsStatistics in
+            if showsStatistics {
+                selectedTab = .statistics
+            } else if selectedTab == .statistics {
+                selectedTab = .materials
+            }
+        }
     }
 
-    private var castleStockScroll: some View {
+    private var castleTabStrip: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(CastleStockTab.allCases, id: \.self) { tab in
+                Button {
+                    selectedTab = tab
+                    session.warehouseShowsStatistics = tab == .statistics
+                } label: {
+                    Text(tab.polishName)
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(selectedTab == tab ? MedievalTheme.woodDark : MedievalTheme.parchment)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, selectedTab == tab ? 9 : 7)
+                        .background(
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: 10,
+                                bottomLeadingRadius: 0,
+                                bottomTrailingRadius: 0,
+                                topTrailingRadius: 10,
+                                style: .continuous
+                            )
+                            .fill(selectedTab == tab ? Color(red: 0.93, green: 0.84, blue: 0.62) : MedievalTheme.woodDark.opacity(0.82))
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.polishName)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
+        .background(MedievalTheme.woodDark)
+    }
+
+    private var castleTabContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                sectionCard("Skarbiec / Surowce") {
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        IconTile(icon: "icon_coins", title: "Pieniądze", count: session.state.treasury)
-                        ForEach(resourceGoods, id: \.self) { good in
-                            IconTile(icon: iconName(for: good), title: good.polishName, count: session.state.castleStorage.amount(of: good))
-                        }
-                    }
-                }
-
-                sectionCard("Transport / Stajnia") {
-                    let donkeyCarriers = session.state.assignedDonkeyPersonIDs.count
-                    let footCarriers = max(0, session.state.idleCivilians.count - donkeyCarriers)
-                    let haul = footCarriers * Catalog.carrierCapacityFoot + donkeyCarriers * Catalog.carrierCapacityDonkey
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        IconTile(icon: "icon_donkey", title: "Osły", count: session.state.donkeys)
-                        IconTile(icon: "unit_donkey_0", title: "Przy pracy", count: donkeyCarriers)
-                        IconTile(icon: "icon_carrier", title: "Tragarze", count: session.state.idleCivilians.count)
-                        IconTile(icon: "icon_planks", title: "Udźwig", count: haul)
-                    }
-                }
-
-                sectionCard("Wojsko") {
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        Button {
-                            if let scout = session.state.fieldUnits.first(where: { $0.kind == .scout }) {
-                                session.selectedFieldUnitID = scout.id
-                                session.selectedBuildingID = nil
-                                session.bump()
-                                dismiss()
-                            }
-                        } label: {
-                            IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
-                        }
-                        .buttonStyle(.plain)
-                        armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
-                        armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
-                        armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
-                    }
-                    MedievalTileButton(title: "Otwórz baraki", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, fillsWidth: true) {
-                        dismiss()
-                        session.showBarracks = true
-                    }
-                    .padding(.top, 4)
+                switch selectedTab {
+                case .materials:
+                    castleOverviewCard
+                    goodsGrid(CastleStockTab.materials.goods, includeTreasury: true)
+                case .food:
+                    goodsGrid(CastleStockTab.food.goods, includeTreasury: false)
+                case .transport:
+                    transportGrid
+                case .military:
+                    goodsGrid(CastleStockTab.military.goods, includeTreasury: false)
+                    armyOverview
+                case .statistics:
+                    EmptyView()
                 }
             }
             .padding(14)
         }
+        .background(Color(red: 0.93, green: 0.84, blue: 0.62))
     }
 
-    private func sectionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(MedievalTheme.gold)
-            content()
+    private var castleOverviewCard: some View {
+        Group {
+            if let castle = session.state.castle {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Zamek · poz. \(castle.level)")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(MedievalTheme.gold)
+                        Text("Magazyn \(Catalog.warehouseCapacity(for: .castle, level: castle.level)) · Miejsca \(Catalog.housing(for: .castle, level: castle.level))")
+                            .font(.caption)
+                            .foregroundStyle(MedievalTheme.parchment)
+                    }
+                    Spacer(minLength: 8)
+                    if castle.phase == .active, castle.level < castle.definition.maxLevel {
+                        MedievalTileButton(title: "Ulepsz", systemImage: "arrow.up.circle.fill", tint: MedievalTheme.moss, compact: true) {
+                            _ = session.engine.upgrade(buildingID: castle.id)
+                            session.bump()
+                        }
+                    }
+                }
+                .padding(12)
+                .medievalPanel(corner: 14)
+            }
         }
-        .padding(12)
-        .medievalPanel(corner: 14)
+    }
+
+    private func goodsGrid(_ goods: [Good], includeTreasury: Bool) -> some View {
+        LazyVGrid(columns: columns, spacing: 10) {
+            if includeTreasury {
+                IconTile(icon: "icon_coins", title: "Pieniądze", count: session.state.treasury)
+            }
+            ForEach(goods, id: \.self) { good in
+                IconTile(
+                    icon: iconName(for: good),
+                    title: good.polishName,
+                    count: session.state.castleStorage.amount(of: good)
+                )
+            }
+        }
+    }
+
+    private var transportGrid: some View {
+        let donkeyCarriers = session.state.assignedDonkeyPersonIDs.count
+        let footCarriers = max(0, session.state.idleCivilians.count - donkeyCarriers)
+        let haul = footCarriers * Catalog.carrierCapacityFoot + donkeyCarriers * Catalog.carrierCapacityDonkey
+        return LazyVGrid(columns: columns, spacing: 10) {
+            IconTile(icon: "icon_donkey", title: "Osły", count: session.state.donkeys)
+            IconTile(icon: "unit_donkey_0", title: "Przy pracy", count: donkeyCarriers)
+            IconTile(icon: "icon_carrier", title: "Tragarze", count: session.state.idleCivilians.count)
+            IconTile(icon: "icon_planks", title: "Udźwig", count: haul)
+        }
+    }
+
+    private var armyOverview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 10) {
+                Button {
+                    if let scout = session.state.fieldUnits.first(where: { $0.kind == .scout }) {
+                        session.selectedFieldUnitID = scout.id
+                        session.selectedBuildingID = nil
+                        session.bump()
+                        dismiss()
+                    }
+                } label: {
+                    IconTile(icon: "unit_scout_0", title: "Zwiadowca", count: session.state.fieldUnits.filter { $0.kind == .scout }.count)
+                }
+                .buttonStyle(.plain)
+                armyTile("Miecznik", session.state.soldiers.filter { $0.kind == .swordsman }.count, "unit_swordsman_0")
+                armyTile("Włócznik", session.state.soldiers.filter { $0.kind == .spearman }.count, "unit_spearman_0")
+                armyTile("Łucznik", session.state.soldiers.filter { $0.kind == .archer }.count, "unit_archer_0")
+            }
+            MedievalTileButton(title: "Otwórz baraki", systemImage: "shield.lefthalf.filled", tint: MedievalTheme.royal, fillsWidth: true) {
+                dismiss()
+                session.showBarracks = true
+            }
+        }
     }
 
     private func armyTile(_ title: String, _ count: Int, _ icon: String) -> some View {

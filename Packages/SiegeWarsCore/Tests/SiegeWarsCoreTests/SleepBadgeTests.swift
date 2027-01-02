@@ -104,6 +104,8 @@ final class SleepBadgeTests: XCTestCase {
         XCTAssertTrue(BuildingKind.defenseTower.isFortification)
         XCTAssertTrue(BuildingKind.barracks.isMilitary)
         XCTAssertFalse(BuildingKind.weaponsmith.isMilitary)
+        XCTAssertFalse(BuildingKind.armorer.isMilitary)
+        XCTAssertFalse(BuildingKind.bowyer.isMilitary)
     }
 
     func testConstructingFortificationsNeverShowNightSleepBadge() {

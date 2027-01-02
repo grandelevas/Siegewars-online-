@@ -402,20 +402,50 @@ struct LayoutEditBar: View {
     @EnvironmentObject var session: GameSession
 
     var body: some View {
+        if let name = selectedBuildingName {
+            selectedBuildingStatusPill(name)
+        } else {
+            idleLayoutHint
+        }
+    }
+
+    /// Prefer the building being moved; fall back to the current layout selection.
+    private var selectedBuildingName: String? {
+        if let building = session.relocatingBuilding {
+            return LayoutEditStatus.selectedBuildingName(building.kind)
+        }
+        if let id = session.selectedBuildingID, let building = session.state.building(id: id) {
+            return LayoutEditStatus.selectedBuildingName(building.kind)
+        }
+        return nil
+    }
+
+    private func selectedBuildingStatusPill(_ name: String) -> some View {
+        HStack {
+            Spacer(minLength: 0)
+            Text(name)
+                .font(.system(size: 13, weight: .heavy))
+                .clashText()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .medievalPanel(corner: 14)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: 420)
+                .accessibilityLabel(name)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var idleLayoutHint: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(hint)
+            Text("Złap zamek, budynek albo mur palcem i przesuń. Pusty teren przesuwa kamerę.")
                 .font(.caption.bold())
                 .clashText()
         }
         .padding(10)
         .medievalPanel(corner: 10)
-    }
-
-    private var hint: String {
-        if let building = session.relocatingBuilding {
-            return "Przesuń: \(building.kind.polishName). Złap zielony cień palcem, obróć i zatwierdź."
-        }
-        return "Złap zamek, budynek albo mur palcem i przesuń. Pusty teren przesuwa kamerę."
     }
 }
 
