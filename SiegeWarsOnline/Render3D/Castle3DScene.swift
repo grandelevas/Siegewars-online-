@@ -15,12 +15,20 @@ final class Castle3DScene: Scene3DWorld {
     private let buildingRoot = SCNNode()
     private let unitRoot = SCNNode()
     private let overlayRoot = SCNNode()
+    private let depositHighlightRoot = SCNNode()
+    private let ghostRoot = SCNNode()
     private let wallGhostRoot = SCNNode()
     private let statusRoot = SCNNode()
     private let markerRoot = SCNNode()
     private var wallGhostPool: [SCNNode] = []
     private var wallGhostSignature = ""
-    private var lastWallDragTile: GridPoint?
+    private var lastBuildingDragTile: GridPoint?
+    private var depositHighlightKind: BuildingKind?
+    private var cachedGhostNode: SCNNode?
+    private var cachedGhostKind: BuildingKind?
+    private var cachedGhostRotation = -1
+    private var cachedGhostValid: Bool?
+    private var ghostMarkerPool: [SCNNode] = []
     private var mapSeed: UInt64?
     private var treeSignature = ""
     private var buildingSignature = ""
@@ -72,9 +80,11 @@ final class Castle3DScene: Scene3DWorld {
 
     init() {
         lighting.install(in: scnScene)
-        [terrainRoot, waterRoot, natureRoot, wheatRoot, buildingRoot, unitRoot, overlayRoot, wallGhostRoot, statusRoot, markerRoot].forEach {
+        [terrainRoot, waterRoot, natureRoot, wheatRoot, buildingRoot, unitRoot, overlayRoot, depositHighlightRoot, ghostRoot, wallGhostRoot, statusRoot, markerRoot].forEach {
             scnScene.rootNode.addChildNode($0)
         }
+        depositHighlightRoot.name = "depositHighlightRoot"
+        ghostRoot.name = "ghostRoot"
         wallGhostRoot.name = "wallGhostRoot"
         terrainRoot.name = "terrain3D"
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -103,7 +113,9 @@ final class Castle3DScene: Scene3DWorld {
         recenterOnVillageIfNeeded(session)
         refreshBuildings(session, time: time)
         refreshUnits(session, time: time)
+        refreshDepositHighlights(session)
         refreshOverlay(session)
+        refreshBuildingGhost(session)
         refreshWallLineGhost(session)
         refreshStatusOverlays(session)
         refreshGroundMarkers(session)
@@ -247,7 +259,7 @@ final class Castle3DScene: Scene3DWorld {
             field: field
         ) else { return }
         if began {
-            lastWallDragTile = tile
+            lastBuildingDragTile = tile
             var hitID: Int?
             if session.layoutEditMode {
                 hitID = Scene3DHit.village(
@@ -261,16 +273,16 @@ final class Castle3DScene: Scene3DWorld {
             }
             session.beginBuildingDrag(fingerTile: tile, hitBuildingID: hitID)
         } else if ended {
-            if session.placingKind != .wall || lastWallDragTile != tile {
+            if lastBuildingDragTile != tile {
                 session.dragBuilding(to: tile)
             }
-            lastWallDragTile = nil
+            lastBuildingDragTile = nil
             session.endBuildingDrag()
         } else {
-            if session.placingKind == .wall, lastWallDragTile == tile {
+            if lastBuildingDragTile == tile {
                 return
             }
-            lastWallDragTile = tile
+            lastBuildingDragTile = tile
             session.dragBuilding(to: tile)
         }
     }
@@ -1127,19 +1139,113 @@ final class Castle3DScene: Scene3DWorld {
         SCNTransaction.commit()
     }
 
+    private func refreshDepositHighlights(_ session: GameSession) {
+        let kind = session.placingKind.flatMap { DepositKind.matching(building: $0) != nil ? $0 : nil }
+        guard kind != depositHighlightKind else { return }
+        depositHighlightKind = kind
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        depositHighlightRoot.childNodes.forEach { $0.removeFromParentNode() }
+        if let kind {
+            for tile in Deposits.highlightTiles(for: kind, on: session.state.map) {
+                depositHighlightRoot.addChildNode(
+                    tileMarker(map: session.state.map, tile: tile, color: UIColor(red: 0.95, green: 0.82, blue: 0.3, alpha: 0.45))
+                )
+            }
+        }
+        SCNTransaction.commit()
+    }
+
+    private func refreshBuildingGhost(_ session: GameSession) {
+        let kind: BuildingKind?
+        let origin: GridPoint?
+        let rotation: Int
+        let valid: Bool
+        if session.layoutEditMode, let building = session.relocatingBuilding, building.kind != .wall, let preview = session.previewOrigin {
+            kind = building.kind
+            origin = preview
+            rotation = session.relocatingRotation
+            valid = session.relocationPreviewIsValid
+        } else if session.placingKind != .wall,
+                  let preview = session.previewOrigin,
+                  let placing = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
+            kind = placing
+            origin = preview
+            rotation = placing == .castle ? 0 : session.placingRotation
+            valid = session.placementPreviewIsValid
+        } else {
+            kind = nil
+            origin = nil
+            rotation = 0
+            valid = false
+        }
+
+        SCNTransaction.begin()
+        SCNTransaction.disableActions = true
+        guard let kind, let origin else {
+            ghostRoot.childNodes.forEach { $0.removeFromParentNode() }
+            cachedGhostNode = nil
+            cachedGhostKind = nil
+            cachedGhostRotation = -1
+            cachedGhostValid = nil
+            ghostMarkerPool.forEach { $0.isHidden = true }
+            SCNTransaction.commit()
+            return
+        }
+
+        let size = Catalog.definition(for: kind).footprint.rotated(rotation)
+        if cachedGhostKind != kind || cachedGhostRotation != rotation || cachedGhostNode == nil {
+            ghostRoot.childNodes.forEach { $0.removeFromParentNode() }
+            let ghost = library.instantiateStatic("buildings/\(kind.rawValue)") ?? SCNNode(geometry: SCNBox(width: 2, height: 2, length: 2, chamferRadius: 0))
+            fit(ghost, footprint: size, fill: kind == .defenseTower ? 1.02 : 0.92)
+            Material3D.applyGhost(ghost, valid: valid)
+            ghost.name = "ghost"
+            ghostRoot.addChildNode(ghost)
+            cachedGhostNode = ghost
+            cachedGhostKind = kind
+            cachedGhostRotation = rotation
+            cachedGhostValid = valid
+        } else if cachedGhostValid != valid, let ghost = cachedGhostNode {
+            Material3D.applyGhost(ghost, valid: valid)
+            cachedGhostValid = valid
+        }
+
+        let position = World3D.footprintCenter(map: session.state.map, origin: origin, size: size)
+        cachedGhostNode?.position = position
+        cachedGhostNode?.eulerAngles.y = Float(rotation % 4) * (Float.pi / 2)
+
+        let tiles = Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation).filter { session.state.map.inBounds($0) }
+        ensureGhostMarkerPool(count: tiles.count, map: session.state.map)
+        let color = valid ? UIColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 0.4) : UIColor(red: 0.85, green: 0.2, blue: 0.18, alpha: 0.4)
+        for (index, tile) in tiles.enumerated() {
+            let marker = ghostMarkerPool[index]
+            marker.isHidden = false
+            marker.position = World3D.tileCenter(map: session.state.map, tile, lift: 0.06)
+            marker.geometry?.firstMaterial?.diffuse.contents = color
+            marker.geometry?.firstMaterial?.emission.contents = color
+        }
+        if ghostMarkerPool.count > tiles.count {
+            for index in tiles.count..<ghostMarkerPool.count {
+                ghostMarkerPool[index].isHidden = true
+            }
+        }
+        SCNTransaction.commit()
+    }
+
+    private func ensureGhostMarkerPool(count: Int, map: GameMap) {
+        while ghostMarkerPool.count < count {
+            let marker = tileMarker(map: map, tile: GridPoint(0, 0), color: .green)
+            marker.name = "ghostMarker"
+            ghostRoot.addChildNode(marker)
+            ghostMarkerPool.append(marker)
+        }
+    }
+
     private func refreshOverlay(_ session: GameSession) {
         let signature = [
-            "\(session.placingKind?.rawValue ?? "-")",
-            "\(session.placingRotation)",
-            "\(session.previewOrigin?.x ?? -1),\(session.previewOrigin?.y ?? -1)",
             "\(session.selectedBuildingID ?? -1)",
-            "\(session.relocatingBuildingID ?? -1)",
-            "\(session.relocatingRotation)",
-            "\(session.layoutEditMode)",
             "\(session.waypoint?.x ?? -1),\(session.waypoint?.y ?? -1)",
-            "\(session.placementPreviewIsValid)",
-            "\(session.relocationPreviewIsValid)",
-            "ready:\(library.isReady)"
+            "\(session.layoutEditMode)"
         ].joined(separator: "|")
         guard signature != overlaySignature else { return }
         overlaySignature = signature
@@ -1147,11 +1253,6 @@ final class Castle3DScene: Scene3DWorld {
         SCNTransaction.disableActions = true
         overlayRoot.childNodes.forEach { $0.removeFromParentNode() }
 
-        if let kind = session.placingKind, DepositKind.matching(building: kind) != nil {
-            for tile in Deposits.highlightTiles(for: kind, on: session.state.map) {
-                overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: tile, color: UIColor(red: 0.95, green: 0.82, blue: 0.3, alpha: 0.45)))
-            }
-        }
         if let zone = session.selectedBuildingID.flatMap({ session.state.plantingZone(for: $0) }) {
             overlayRoot.addChildNode(tileMarker(map: session.state.map, tile: zone.center, color: UIColor(red: 0.4, green: 0.7, blue: 0.3, alpha: 0.35), radius: Float(zone.radius) * 1.4))
         }
@@ -1159,18 +1260,6 @@ final class Castle3DScene: Scene3DWorld {
             let marker = GroundMarkers3D.moveMarker()
             marker.position = World3D.tileCenter(map: session.state.map, waypoint, lift: 0.08)
             overlayRoot.addChildNode(marker)
-        }
-        if session.layoutEditMode, let building = session.relocatingBuilding, let origin = session.previewOrigin {
-            if building.kind != .wall {
-                addGhost(session: session, kind: building.kind, origin: origin, rotation: session.relocatingRotation, valid: session.relocationPreviewIsValid)
-            }
-            SCNTransaction.commit()
-            return
-        }
-        if session.placingKind != .wall,
-           let origin = session.previewOrigin,
-           let kind = session.placingKind ?? (session.state.phase == .mapSelect ? .castle : nil) {
-            addGhost(session: session, kind: kind, origin: origin, rotation: kind == .castle ? 0 : session.placingRotation, valid: session.placementPreviewIsValid)
         }
         SCNTransaction.commit()
     }
@@ -1277,38 +1366,6 @@ final class Castle3DScene: Scene3DWorld {
         return box
     }()
 
-    private func addGhost(session: GameSession, kind: BuildingKind, origin: GridPoint, rotation: Int, valid: Bool) {
-        let size = Catalog.definition(for: kind).footprint.rotated(rotation)
-        let ghost = library.instantiateStatic("buildings/\(kind.rawValue)") ?? SCNNode(geometry: SCNBox(width: 2, height: 2, length: 2, chamferRadius: 0))
-        fit(ghost, footprint: size, fill: kind == .defenseTower ? 1.02 : 0.92)
-        Material3D.applyGhost(ghost, valid: valid)
-        ghost.position = World3D.footprintCenter(map: session.state.map, origin: origin, size: size)
-        ghost.eulerAngles.y = Float(rotation % 4) * (Float.pi / 2)
-        ghost.name = "ghost"
-        overlayRoot.addChildNode(ghost)
-        if kind == .defenseTower {
-            let faces = WallLink.towerFaceConnections(
-                origin: origin,
-                size: size,
-                occupancy: WallMesh3D.occupancy(from: session.state.buildings)
-            )
-            let connectors = WallMesh3D.makeTowerConnectors(library: library, faces: faces)
-            Material3D.applyGhost(connectors, valid: valid)
-            connectors.position = ghost.position
-            connectors.name = "ghost"
-            overlayRoot.addChildNode(connectors)
-        }
-        for tile in Placement.footprintTiles(kind: kind, origin: origin, rotation: rotation) where session.state.map.inBounds(tile) {
-            overlayRoot.addChildNode(
-                tileMarker(
-                    map: session.state.map,
-                    tile: tile,
-                    color: valid ? UIColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 0.4) : UIColor(red: 0.85, green: 0.2, blue: 0.18, alpha: 0.4)
-                )
-            )
-        }
-    }
-
     private func tileMarker(map: GameMap, tile: GridPoint, color: UIColor, radius: Float = 1.35) -> SCNNode {
         let plane = SCNCylinder(radius: CGFloat(radius), height: 0.04)
         plane.firstMaterial?.diffuse.contents = color
@@ -1324,7 +1381,8 @@ final class Castle3DScene: Scene3DWorld {
             let stall = BuildingMapStatus.stall(for: building, in: session.state)?.rawValue ?? "-"
             let wait = BuildingMapStatus.constructionWait(for: building, in: session.state)?.rawValue ?? "-"
             let sleep = BuildingMapStatus.showsSleepBadge(for: building, in: session.state)
-            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(Int(building.progress * 20)):\(stall):\(wait):\(building.isPaused):\(sleep):\(building.workerIDs.count):\(building.origin.x),\(building.origin.y)"
+            let progressBucket = building.materialsReady ? Int(building.progress * 10) : 0
+            return "\(building.id):\(building.phase.rawValue):\(building.level):\(building.deliveredPlanks):\(building.deliveredStone):\(progressBucket):\(stall):\(wait):\(building.isPaused):\(sleep):\(building.workerIDs.count):\(building.origin.x),\(building.origin.y)"
         }.joined(separator: "|") + "|night:\(night)|pop:\(session.state.people.count)"
         guard signature != statusSignature else { return }
         statusSignature = signature

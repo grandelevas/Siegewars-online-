@@ -43,7 +43,25 @@ public enum Placement {
                 }
             }
         }
+        if kind != .wall && kind != .gate && !hasCarrierAccess(tiles: tiles, occupied: occupied, map: state.map) {
+            return .invalidTerrain
+        }
         return nil
+    }
+
+    /// Carriers walk plains only. A mine tucked against cliffs still needs one free plains tile on its rim.
+    public static func hasCarrierAccess(tiles: [GridPoint], occupied: Set<GridPoint>, map: GameMap) -> Bool {
+        let footprint = Set(tiles)
+        for tile in tiles {
+            for neighbor in tile.neighbors4 {
+                guard map.inBounds(neighbor), !footprint.contains(neighbor) else { continue }
+                if occupied.contains(neighbor) { continue }
+                if map.terrain(at: neighbor).isWalkableForCarrier {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     public static func needsNearbySource(kind: BuildingKind) -> Bool {

@@ -9,12 +9,13 @@ public enum Relocation {
         building: Building,
         origin: GridPoint,
         rotation: Int,
-        state: GameState
+        state: GameState,
+        occupied: Set<GridPoint>? = nil
     ) -> RelocationError? {
         guard state.mapLocked, state.castle != nil else { return .castleRequired }
 
         let tiles = Placement.footprintTiles(kind: building.kind, origin: origin, rotation: rotation)
-        let occupied = state.occupiedTiles(excludingBuildingID: building.id)
+        let occupied = occupied ?? state.occupiedTiles(excludingBuildingID: building.id)
         for tile in tiles {
             if !state.map.inBounds(tile) { return .outOfBounds }
             if occupied.contains(tile) { return .occupied }
@@ -23,6 +24,10 @@ public enum Relocation {
 
         if Placement.needsNearbySource(kind: building.kind)
             && !Placement.hasNearbySource(kind: building.kind, tiles: tiles, map: state.map) {
+            return .invalidTerrain
+        }
+        if building.kind != .wall && building.kind != .gate
+            && !Placement.hasCarrierAccess(tiles: tiles, occupied: occupied, map: state.map) {
             return .invalidTerrain
         }
         return nil

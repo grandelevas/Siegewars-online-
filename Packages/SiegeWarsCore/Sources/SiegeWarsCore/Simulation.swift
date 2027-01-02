@@ -889,13 +889,17 @@ enum Simulation {
             let target = GridPoint(Int(pose.x.rounded()), Int(pose.y.rounded()))
             let walkableStart = nearestWalkable(to: before, mask: mask, map: state.map) ?? before
             let walkableGoal = nearestWalkable(to: target, mask: mask, map: state.map) ?? target
-            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.buildings.count)"
+            let cacheKey = "\(assignment.personID):\(walkableStart.x),\(walkableStart.y):\(walkableGoal.x),\(walkableGoal.y):\(state.occupancySignature)"
+            let failKey = "builder:\(assignment.personID):\(site.id):\(walkableGoal.x),\(walkableGoal.y)"
+            PathSearchMemo.syncWalkability(state.occupancySignature)
             let path: [GridPoint]?
             builderPathLock.lock()
             let cachedBuilderPath = builderPathCache[cacheKey]
             builderPathLock.unlock()
             if let cachedBuilderPath {
-                path = cachedBuilderPath
+                path = cachedBuilderPath.isEmpty ? nil : cachedBuilderPath
+            } else if PathSearchMemo.isCoolingDown(failKey, gameTime: state.gameTime) {
+                path = nil
             } else if let found = Pathfinding.findPath(from: walkableStart, to: walkableGoal, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 builderPathLock.lock()
                 if builderPathCache.count > 300 {
@@ -905,6 +909,12 @@ enum Simulation {
                 builderPathLock.unlock()
                 path = found
             } else {
+                if !Pathfinding.lastSearchSkippedBudget {
+                    builderPathLock.lock()
+                    builderPathCache[cacheKey] = []
+                    builderPathLock.unlock()
+                    PathSearchMemo.rememberFailure(failKey, gameTime: state.gameTime)
+                }
                 path = nil
             }
             if let path, path.count >= 2 {
@@ -1182,11 +1192,20 @@ enum Simulation {
             }
             return nil
         }
+        PathSearchMemo.syncWalkability(state.occupancySignature)
         for tile in tiles.prefix(3) {
             if Pathfinding.tickBudgetExhausted { return nil }
+            let failKey = "haul:\(start.x),\(start.y):\(buildingID):\(tile.x),\(tile.y)"
+            if PathSearchMemo.isCoolingDown(failKey, gameTime: state.gameTime) {
+                continue
+            }
             if let path = Pathfinding.findPath(from: start, to: tile, state: state, blockedMask: mask, allowGoalBlocked: true) {
                 return path
             }
+            if Pathfinding.lastSearchSkippedBudget {
+                return nil
+            }
+            PathSearchMemo.rememberFailure(failKey, gameTime: state.gameTime)
         }
         return nil
     }
